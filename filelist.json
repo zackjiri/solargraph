@@ -250,6 +250,23 @@
       "label": "2026_H2_GEN-III",
       "images": [
         {
+          "index": 6,
+          "layers": [
+            0,
+            1,
+            2
+          ],
+          "metadata": {
+            "exposure_start": "2026-07-05",
+            "exposure_end": "2026-11-25",
+            "location": "Brno, Czechia",
+            "chmi_wsi_station": "0-20000-0-11723",
+            "chmi_extra": [
+              "T"
+            ]
+          }
+        },
+        {
           "index": 7,
           "layers": [
             0,
