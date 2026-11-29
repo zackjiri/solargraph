@@ -1,6 +1,6 @@
 // ─── Calibration segments: a can turned during its exposure ────────────────────────────────────
 // A preset (presets.json) may carry `changes`: a list, ordered by date, of the calibration keys that
-// changed on a day of the exposure ({from, until?, note?, yaw_deg?, pitch_deg?, roll_deg?,
+// changed on a day of the exposure ({from, until?, approx?, note?, yaw_deg?, pitch_deg?, roll_deg?,
 // horizon_mm?, radius_mm?}). The preset's own values hold from the start of the exposure; each
 // change starts a new segment that takes the keys it lists and inherits the others from the segment
 // before it. With `until` the change happened somewhere in from..until and the new values apply from
@@ -63,6 +63,7 @@ function _calSegInit(preset, key) {
     changes.push({
       from: c.from,
       until: typeof c.until === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(c.until) && c.until > c.from ? c.until : null,
+      approx: c.approx === true,   // the date is a guess: 'around 25 Aug' / '~25 Aug' in the texts
       note: typeof c.note === 'string' ? c.note : '', own });
   }
   changes.sort((a, b) => (a.from < b.from ? -1 : a.from > b.from ? 1 : 0));
@@ -161,6 +162,8 @@ function _calSegDateDoy(s) {
 }
 // "25 Aug"
 function _calSegFmtDate(s) { return Number(s.slice(8, 10)) + ' ' + MONTH_NAMES[Number(s.slice(5, 7)) - 1]; }
+// A change's date for a label: '~25 Aug' when it is approximate (approx: true, no until window)
+function _calSegFmtChange(ch, s) { return (ch.approx && !ch.until ? '~' : '') + _calSegFmtDate(s); }
 function _calSegDayBefore(s) {
   const t = new Date(Date.UTC(Number(s.slice(0, 4)), Number(s.slice(5, 7)) - 1, Number(s.slice(8, 10)) - 1));
   return String(t.getUTCFullYear()).padStart(4, '0') + '-' + _calSegPad(t.getUTCMonth() + 1) + '-' + _calSegPad(t.getUTCDate());
@@ -240,7 +243,7 @@ function _calSegHint(i, model) {
   const ch = m.changes[i], a = segs[i], b = segs[i + 1];
   const diffs = CAL_SEG_KEYS.filter(k => a[k] !== b[k])
     .map(k => CAL_SEG_NAMES[k] + ' ' + _calSegFmtVal(k, a[k]) + ' → ' + _calSegFmtVal(k, b[k]));
-  const when = ch.until ? _calSegFmtDate(ch.from) + ' to ' + _calSegFmtDate(ch.until) : _calSegFmtDate(ch.from);
+  const when = ch.until ? _calSegFmtDate(ch.from) + ' to ' + _calSegFmtDate(ch.until) : (ch.approx ? 'around ' : '') + _calSegFmtDate(ch.from);
   return 'Can turned ' + when + ': ' + (diffs.length ? diffs.join(', ') : 'no change') + (ch.note ? ' · ' + ch.note : '');
 }
 
@@ -249,8 +252,8 @@ function _calSegHint(i, model) {
 function _calSegLabels(m) {
   const out = [];
   for (let i = 0; i <= m.changes.length; i++) {
-    if (i === 0) out.push('to ' + _calSegFmtDate(_calSegDayBefore(_calSegStart(m.changes[0]))));
-    else out.push('from ' + _calSegFmtDate(_calSegStart(m.changes[i - 1])));
+    if (i === 0) out.push('to ' + _calSegFmtChange(m.changes[0], _calSegDayBefore(_calSegStart(m.changes[0]))));
+    else out.push('from ' + _calSegFmtChange(m.changes[i - 1], _calSegStart(m.changes[i - 1])));
   }
   return out;
 }
@@ -300,6 +303,7 @@ function _calSegExport() {
   const changes = m.changes.map((ch, i) => {
     const o = { from: ch.from };
     if (ch.until) o.until = ch.until;
+    if (ch.approx) o.approx = true;
     if (ch.note) o.note = ch.note;
     for (const k of CAL_SEG_KEYS) if (segs[i + 1][k] !== segs[i][k]) o[k] = segs[i + 1][k];
     return o;
@@ -336,7 +340,7 @@ function _calSegDrawDividers(W, H) {
   if (!m) return;
   const op = dispOpacity;
   m.changes.forEach((ch, i) => {
-    const label = 'turned ' + _calSegFmtDate(ch.from);
+    const label = 'turned ' + _calSegFmtChange(ch, ch.from);
     [[i, ch.from], [i + 1, _calSegStart(ch)]].forEach(([segIdx, date], j) => {
       const doy = _calSegDateDoy(date);
       const lines = _calSegWith(segIdx, () => _calSegPathPoints(W, doy));
