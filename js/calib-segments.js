@@ -372,8 +372,9 @@ function _calSegDrawDividers(W, H) {
     });
   });
 }
-// Hover over the photo near a divider: the hint next to the crosshair and as the canvas title.
-// Called right after drawCrosshair (render-2d.js draw / _draw2dHover).
+// Hover over the photo near a divider: the hint drawn next to the crosshair (no canvas title: the
+// browser would show it again later as its own tooltip). Called right after drawCrosshair
+// (render-2d.js draw / _draw2dHover).
 function _calSegPhotoHover(W, H) {
   let best = null, bestD = 7;
   if (mouseX >= 0 && _calSegLive()) {
@@ -385,10 +386,6 @@ function _calSegPhotoHover(W, H) {
     }
   }
   const text = best ? _calSegHint(best.change) : '';
-  if (canvas.title !== text && (text || canvas.dataset.calSegTitle)) {
-    canvas.title = text;
-    canvas.dataset.calSegTitle = text ? '1' : '';
-  }
   if (!text) return;
   ctx.save();
   ctx.font = "11px 'Share Tech Mono'";
