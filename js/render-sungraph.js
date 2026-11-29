@@ -282,8 +282,12 @@ function _sgRayCtx(doy) {
   };
 }
 
-// Contiguous green (state 2) and red (state 1) intervals [t0,t1] (solar time) for one day.
+// Contiguous green (state 2) and red (state 1) intervals [t0,t1] (solar time) for one day, with the
+// calibration segment of that day (calib-segments.js; the current globals without changes).
 function _sgDayRuns(doy, N) {
+  return _calSegWith(_calSegForDoy(doy), () => _sgDayRunsAt(doy, N));
+}
+function _sgDayRunsAt(doy, N) {
   const ctx  = _sgRayCtx(doy);
   const ev = solarEvents(doy, 'day');
   const green = [], red = [];
@@ -306,7 +310,8 @@ let _sgYearRuns = null, _sgYearKey = '';
 function _sgEnsureYearRuns() {
   const key = [LAT, hemisphere, yawDeg, pitchDeg, rollDeg, horizonMm, radius, scanWmm,
                canvas.width, canvas.height, solarLeapLayout, solarYear,
-               currentExposure ? currentExposure.startYear + '-' + currentExposure.endYear : ''].join(',');
+               currentExposure ? currentExposure.startYear + '-' + currentExposure.endYear + '-' + currentExposure.startDoy + '-' + currentExposure.endDoy : '',
+               _calSegKey()].join(',');
   if (key === _sgYearKey && _sgYearRuns) return _sgYearRuns;
   _sgYearKey  = key;
   _sgYearRuns = new Array(solarDaysInYear() + 1);
@@ -864,6 +869,9 @@ function _sgDraw(cv, src) {
       });
     });
   }
+
+  // ── Calibration change: the can turned during the exposure (calib-segments.js) ──
+  if (src.solar) _calSegSgDraw(ctx, { px0, py0, pw, ph, dayToX, showLabels: src.showLabels });
 
   // ── Day markers in the plot ──────────────────────────────────────────────────
   // A day is the column [dayToX(d), dayToX(d+1)], snapped to whole pixels (as the Night Sky Moon

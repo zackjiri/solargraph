@@ -1131,9 +1131,15 @@ function updateSunFill() {
 // Rebuild the gradient only when a relevant parameter changed (cheap key check)
 let _sunFillKey = '';
 function maybeUpdateSunFill() {
-  const key = [customMonth, customDay, LAT, hemisphere, yawDeg, pitchDeg, rollDeg,
-               horizonMm, radius, scanWmm, canvas.width, canvas.height].join(',');
-  if (key !== _sunFillKey) { _sunFillKey = key; updateSunFill(); }
+  // The fill belongs to the Custom date, so it uses that date's calibration segment (calib-segments.js).
+  // With segments the key leaves out the calibration globals: callers run inside the Custom date's
+  // segment (draw) or with the active one (draw3D, refreshSunTimeRange), and _calSegKey() plus the
+  // segment index already describe both, so the key stays the same for every caller.
+  const segIdx = _calSegForDoy(dayOfYear(customMonth, customDay));
+  const segKey = _calSegKey();
+  const cal = segKey ? [segKey, segIdx] : [yawDeg, pitchDeg, rollDeg, horizonMm, radius];
+  const key = [customMonth, customDay, LAT, hemisphere, scanWmm, canvas.width, canvas.height].concat(cal).join(',');
+  if (key !== _sunFillKey) { _sunFillKey = key; _calSegWith(segIdx, updateSunFill); }
 }
 // Show/hide the day-animation controls and refresh their range + fill.
 // Visible in theater (with Sun path on) OR in Analyzer with Custom date + Sun path on.

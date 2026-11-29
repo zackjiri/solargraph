@@ -922,13 +922,14 @@ function drawSunArc(W, H, month, day, style) {
   }
 }
 
-// Draw full set of solar arcs
+// Draw full set of solar arcs. Each path is drawn with the calibration segment of the exposure day it
+// belongs to (_calSegDrawArc, calib-segments.js); without calibration changes that is plain drawSunArc.
 function drawAllSunArcs(W, H) {
   const op = dispOpacity;
   // Intermediate arcs – thin yellow, no labels
   const thin = `rgba(255, 220, 60, ${Math.min(1, op * 0.40)})`;
   [[1,21],[2,21],[4,21],[5,21]].forEach(([m,d]) => {
-    drawSunArc(W, H, m, d, { color: thin, lineWidth: 0.8,
+    _calSegDrawArc(W, H, m, d, { color: thin, lineWidth: 0.8,
       showHourDots: false, showHourLabels: false, edgeLabel: null });
   });
 
@@ -939,20 +940,20 @@ function drawAllSunArcs(W, H) {
   // low-sun shape through the convention's always-positive latitude - drop either one and the
   // southern curves render backwards (see the note on pathDeclination() in core.js).
   const winterMonth = hemisphere >= 0 ? 12 : 6;
-  drawSunArc(W, H, winterMonth, 21, {
+  _calSegDrawArc(W, H, winterMonth, 21, {
     color: `rgba(60, 180, 255, ${Math.min(1, op * 0.85)})`, lineWidth: 1.5,
     showHourDots: false, showHourLabels: false, edgeLabel: 'solstice'
   });
 
   // Equinox – yellow (with hour dots + labels)
-  drawSunArc(W, H, 3, 21, {
+  _calSegDrawArc(W, H, 3, 21, {
     color: `rgba(255, 220, 60, ${Math.min(1, op * 0.85)})`, lineWidth: 1.5,
     showHourDots: true, showHourLabels: true, edgeLabel: 'equinox'
   });
 
   // Local summer solstice – red
   const summerMonth = hemisphere >= 0 ? 6 : 12;
-  drawSunArc(W, H, summerMonth, 21, {
+  _calSegDrawArc(W, H, summerMonth, 21, {
     color: `rgba(255, 100, 60, ${Math.min(1, op * 0.85)})`, lineWidth: 1.5,
     showHourDots: false, showHourLabels: false, edgeLabel: 'solstice'
   });

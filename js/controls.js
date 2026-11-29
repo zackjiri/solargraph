@@ -308,6 +308,7 @@ function doCalibReset() {
   // 1. Reset ALL global state first – no draw call until everything is in final state
   yawDeg = 0; pitchDeg = 0; rollDeg = 0; radius = 33; hScale = 1.0; horizonMm = 0;
   scanWmm = 178;
+  _calSegClear();   // no calibration changes either (calib-segments.js)
   if (canvasLW > 0) scale = canvasLW / scanWmm;
   LAT = 50.0;
   hemisphere = 1;
@@ -370,6 +371,15 @@ function exportPreset() {
     longitude:  Math.round(lonHemisphere * LONG * 1e6) / 1e6,
     time_zone:  timeZoneHours
   };
+  // Calibration changes (calib-segments.js): the base values from the start of the exposure, then
+  // the changes and period_default, whichever segment the sliders are on.
+  const seg = _calSegExport();
+  if (seg) {
+    preset.yaw_deg = seg.base.yaw_deg; preset.pitch_deg = seg.base.pitch_deg; preset.roll_deg = seg.base.roll_deg;
+    preset.horizon_mm = seg.base.horizon_mm; preset.radius_mm = seg.base.radius_mm;
+    if (seg.periodDefault !== 1) preset.period_default = seg.periodDefault;
+    preset.changes = seg.changes;
+  }
   const blob = new Blob([JSON.stringify(preset, null, 2)], { type: 'application/json' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
@@ -440,6 +450,7 @@ function importPreset(file) {
     document.getElementById('btnW').className = lonHemisphere <  0 ? 'ns-btn active-s' : 'ns-btn';
     applyTimeZone(preset.time_zone ?? 1);
 
+    _calSegInit(preset, imgGalleryKey);   // changes / period_default of the imported preset, if any
     refreshCalibLimits();
     draw(); draw3D();
   };
@@ -935,6 +946,7 @@ document.getElementById('btnScanWInc').addEventListener('click', () => applyScan
 
 function loadImage(file) {
   imgGalleryKey      = null;   // an uploaded scan, not a Gallery image
+  _calSegClear();              // its calibration changes belonged to the Gallery image
   currentExposure    = null;   // uploaded image has no filelist metadata → no exposure overlay
   setSolarLeapLayout(false);   // no exposure → the plain 365-day layout (core.js)
   updateSolarYearField();      // the Year field is the user's own again
@@ -1728,6 +1740,9 @@ function applyGalleryPreset(genId, imageIndex) {
   document.getElementById('lblHorizon').textContent = (horizonMm >= 0 ? '+' : '') + horizonMm.toFixed(1) + ' mm';
   document.getElementById('lblHScale').textContent     = radius.toFixed(1) + ' mm';
 
+  // Calibration changes during the exposure (calib-segments.js): the switch, and period_default's
+  // segment in the globals and sliders.
+  _calSegInit(preset, key);
   _applyPresetLocation(preset);
   refreshCalibLimits();
   // Sky Dome Planetarium's "RENDER PANO" split button only makes sense for the pairs of images shot

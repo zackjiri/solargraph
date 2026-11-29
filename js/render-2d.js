@@ -22,7 +22,7 @@ function _draw2dHover() {
   ctx.clearRect(0, 0, canvas.width, canvas.height);
   ctx.drawImage(B.cv, 0, 0);
   ctx.setTransform(canvasRES, 0, 0, canvasRES, 0, 0);
-  if (mouseX >= 0 && !splitActive) drawCrosshair(canvasLW, canvasLH);
+  if (mouseX >= 0 && !splitActive) { drawCrosshair(canvasLW, canvasLH); _calSegPhotoHover(canvasLW, canvasLH); }
 }
 let _draw2dHoverRaf = 0;
 function _draw2dHoverSoon() {
@@ -62,7 +62,9 @@ function draw() {
   if (showSunArc) {
     drawAllSunArcs(W, H);
     if (showAnalemma) drawAnalemma(W, H);
-  }
+    // The can turned during the exposure: the change day's path in the periods' colours (calib-segments.js)
+    _calSegDrawDividers(W, H);
+  } else _calSegPhotoLines = [];
 
   // Whole-period CHMI mosaic tiles the entire exposure interval - unlike the single-day gradient
   // below, it isn't really "about" the Custom Path date, so it stays visible even with "Custom
@@ -76,7 +78,9 @@ function draw() {
   // Custom Path day (a halo under the green line wasn't legible - same curve, coloured by measured
   // sunshine) or the whole-exposure mosaic (drawn above already, so there's nothing further to do
   // here for it besides the label/sun marker below).
-  if (showCustomArc) {
+  // The Custom date's path, label and Sun symbol use the calibration segment of that date
+  // (calib-segments.js; a date outside the exposure takes the nearest segment in time).
+  if (showCustomArc) _calSegWith(_calSegForDoy(dayOfYear(customMonth, customDay)), () => {
     const op = dispOpacity;
     if (chmiOn && chmiDisplayMode === 'whole') {
       // Mosaic (+ its own highlight) already drawn above - nothing more needed for the arc itself.
@@ -155,14 +159,14 @@ function draw() {
         }
       }
     }
-  }
+  });
 
   // The picture without the crosshair kept for the hover (_draw2dHover): a mouse move then copies it
   // back and draws only the crosshair, every other change goes through draw() and renews it.
   _draw2dKeepBase();
 
   // Cursor crosshair – hide in split mode
-  if (mouseX >= 0 && !splitActive) drawCrosshair(W, H);
+  if (mouseX >= 0 && !splitActive) { drawCrosshair(W, H); _calSegPhotoHover(W, H); }
 
   // Sky Dome shares almost all of this state (custom date, sun time, Display toggles, opacity,
   // lat/lon) - piggyback its redraw on every main-canvas redraw rather than duplicating a redraw
@@ -307,7 +311,7 @@ function _imgChmiEnsureMosaic(W, H) {
   const srcRef = _chmiActiveDataset();
   const keyStr = [yawDeg, pitchDeg, rollDeg, horizonMm, radius, scanWmm, LAT, hemisphere,
                   exp ? exp.startDoy : 'x', exp ? exp.endDoy : 'x',
-                  timeZoneHours, timeDisplayMode, W, H, canvasRES, chmiActiveElement].join(',');
+                  timeZoneHours, timeDisplayMode, W, H, canvasRES, chmiActiveElement, _calSegKey()].join(',');
   if (keyStr === _imgChmiKeyStr && srcRef === _imgChmiSrcRef) return _imgChmiBitmap;
   _imgChmiKeyStr = keyStr;
   _imgChmiSrcRef = srcRef;
@@ -324,10 +328,13 @@ function _imgChmiEnsureMosaic(W, H) {
   // Project every (day, hour-step) pair exactly once; neighbouring days/quads reuse these
   // instead of recomputing (each day's own row also serves as its neighbours' pPrev/pNext).
   const posGrid = new Array(days.length);
+  // Each day with the calibration segment of that day (calib-segments.js).
   for (let i = 0; i < days.length; i++) {
     const delta = pathDeclination(days[i]);
     const row = new Array(nH);
-    for (let j = 0; j < nH; j++) row[j] = _imgChmiPoint(Hsteps[j], delta, phi, W);
+    _calSegWith(_calSegForDoy(days[i]), () => {
+      for (let j = 0; j < nH; j++) row[j] = _imgChmiPoint(Hsteps[j], delta, phi, W);
+    });
     posGrid[i] = row;
   }
 
@@ -452,7 +459,7 @@ function drawChmiMosaic(W, H) {
     ctx.restore();
     ctx.setTransform(canvasRES, 0, 0, canvasRES, 0, 0);
   }
-  if (showCustomArc) _imgChmiHighlightCustomDay(W, H);
+  if (showCustomArc) _calSegWith(_calSegForDoy(dayOfYear(customMonth, customDay)), () => _imgChmiHighlightCustomDay(W, H));
 }
 
 function drawGrid(W, H) {
