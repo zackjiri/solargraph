@@ -3749,6 +3749,17 @@
      own flex/column/gap so the rows inside keep their normal spacing despite being one extra
      level of nesting deep (see index.html's #calibNonLocationGroup). */
   #calibNonLocationGroup { display: flex; flex-direction: column; gap: 8px; }
+  /* Calibration segment switch (js/calib-segments.js), shown only for an image with changes */
+  #calSegSwitch { width: 100%; display: flex; }   /* edge to edge like the sliders, the periods equally wide */
+  #calSegSwitch .ns-btn { flex: 1 1 0; min-width: 0; white-space: nowrap; letter-spacing: 0; padding: 0; font-size: 9px; display: inline-flex; align-items: stretch; overflow: hidden; }
+  #calSegSwitch[hidden] { display: none; }
+  /* Period number cell: the button's whole height from its left edge to where the date's own
+     background starts, white for the active period and grey otherwise like its divider lines
+     (background set inline, calib-segments.js _calSegColor); outlined in the light theme so the
+     white cell stays visible on the light sidebar */
+  #calSegSwitch .cal-seg-chip { display: flex; align-items: center; padding: 2px 4px; color: #000; font-weight: bold; }
+  #calSegSwitch .cal-seg-txt { flex: 1 1 auto; display: flex; align-items: center; justify-content: center; padding: 2px 5px; }
+  body.light #calSegSwitch .cal-seg-chip { box-shadow: inset 0 0 0 1px rgba(0,0,0,0.45); }
   #calibNonLocationGroup.hidden, #btnCalibReset.hidden { display: none; }
 
   /* Night Sky's own Date block, prepended to Calibration (render-nightsky.js: enterNightSky/
