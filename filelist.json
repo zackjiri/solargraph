@@ -299,7 +299,24 @@
               "T"
             ]
           }
-        }
+        },
+        {
+          "index": 8,
+          "layers": [
+            0,
+            1,
+            2
+          ],
+          "metadata": {
+            "exposure_start": "2026-07-08",
+            "exposure_end": "2026-11-27",
+            "location": "Brno, Czechia",
+            "chmi_wsi_station": "0-203-0-11721",
+            "chmi_extra": [
+              "T"
+            ]
+          }
+        }        
       ]
     }
   ]
