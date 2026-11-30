@@ -250,6 +250,23 @@
       "label": "2026_H2_GEN-III",
       "images": [
         {
+          "index": 1,
+          "layers": [
+            0,
+            1,
+            2
+          ],
+          "metadata": {
+            "exposure_start": "2026-06-13",
+            "exposure_end": "2026-11-28",
+            "location": "Rozna, Czechia",
+            "chmi_wsi_station": "0-203-0-11686",
+            "chmi_extra": [
+              "T"
+            ]
+          }
+        },         
+        {
           "index": 2,
           "layers": [
             0,
