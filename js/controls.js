@@ -2217,6 +2217,7 @@ function updateMetaPopup() {
   document.getElementById('metaDuration').textContent = (m.exposure_start && m.exposure_end)
     ? exposureDays(m.exposure_start, m.exposure_end) : '—';
   _expGapMeta(m);
+  _calSegMeta(`GEN-${galleryState.genId}_${galleryState.imageIndex}`);
 }
 
 // Position an anchored popup (metadata "i", CHMI license "i") below-right of its trigger button,

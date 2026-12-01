@@ -64,7 +64,9 @@ function _calSegInit(preset, key) {
       from: c.from,
       until: typeof c.until === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(c.until) && c.until > c.from ? c.until : null,
       approx: c.approx === true,   // the date is a guess: 'around 25 Aug' / '~25 Aug' in the texts
-      note: typeof c.note === 'string' ? c.note : '', own });
+      note: typeof c.note === 'string' ? c.note : '',
+      cause: c.cause === 'dent' ? 'dent' : 'turn',   // what changed the projection: 'turned' / 'dented' in the texts
+      own });
   }
   changes.sort((a, b) => (a.from < b.from ? -1 : a.from > b.from ? 1 : 0));
   if (changes.length) {
@@ -233,7 +235,10 @@ function _calSegDrawArc(W, H, month, day, style) {
 // ── Hint text ───────────────────────────────────────────────────────────────────────────────────
 const CAL_SEG_NAMES = { yaw_deg: 'yaw', pitch_deg: 'pitch', roll_deg: 'roll', horizon_mm: 'horizon', radius_mm: 'radius' };
 function _calSegFmtVal(k, v) { return v.toFixed(1) + (k.endsWith('_deg') ? '°' : ' mm'); }
-// "Can turned 25 Aug: yaw 59.5° → 63.0°, roll -0.2° → -9.7°" (+ " · note").
+// The verb of a change by its cause: 'turned' (default) or 'dented' (cause: 'dent', the can's wall
+// pressed in at the pinhole).
+function _calSegVerb(ch) { return ch.cause === 'dent' ? 'dented' : 'turned'; }
+// "Can turned 25 Aug: yaw 59.5° → 63.0°, roll -0.2° → -9.7°" (+ " · note"); "Can dented ..." by cause.
 // model: the model to describe (the switch passes _calSegModel, which is not live yet while
 // applyGalleryPreset runs, before imgGalleryKey is set); default the live one.
 function _calSegHint(i, model) {
@@ -244,7 +249,7 @@ function _calSegHint(i, model) {
   const diffs = CAL_SEG_KEYS.filter(k => a[k] !== b[k])
     .map(k => CAL_SEG_NAMES[k] + ' ' + _calSegFmtVal(k, a[k]) + ' → ' + _calSegFmtVal(k, b[k]));
   const when = ch.until ? _calSegFmtDate(ch.from) + ' to ' + _calSegFmtDate(ch.until) : (ch.approx ? 'around ' : '') + _calSegFmtDate(ch.from);
-  return 'Can turned ' + when + ': ' + (diffs.length ? diffs.join(', ') : 'no change') + (ch.note ? ' · ' + ch.note : '');
+  return 'Can ' + _calSegVerb(ch) + ' ' + when + ': ' + (diffs.length ? diffs.join(', ') : 'no change') + (ch.note ? ' · ' + ch.note : '');
 }
 
 // ── Calibration panel switch ────────────────────────────────────────────────────────────────────
@@ -304,6 +309,7 @@ function _calSegExport() {
     const o = { from: ch.from };
     if (ch.until) o.until = ch.until;
     if (ch.approx) o.approx = true;
+    if (ch.cause === 'dent') o.cause = 'dent';
     if (ch.note) o.note = ch.note;
     for (const k of CAL_SEG_KEYS) if (segs[i + 1][k] !== segs[i][k]) o[k] = segs[i + 1][k];
     return o;
@@ -340,7 +346,7 @@ function _calSegDrawDividers(W, H) {
   if (!m) return;
   const op = dispOpacity;
   m.changes.forEach((ch, i) => {
-    const label = 'turned ' + _calSegFmtChange(ch, ch.from);
+    const label = _calSegVerb(ch) + ' ' + _calSegFmtChange(ch, ch.from);
     [[i, ch.from], [i + 1, _calSegStart(ch)]].forEach(([segIdx, date], j) => {
       const doy = _calSegDateDoy(date);
       const lines = _calSegWith(segIdx, () => _calSegPathPoints(W, doy));
@@ -419,7 +425,7 @@ function _calSegPhotoHover(W, H) {
 // ── Divider in the Sun Graph ────────────────────────────────────────────────────────────────────
 // A vertical at the change day (with `until` a shaded band over from..until and the line at
 // `until`), dashed, white when the period that starts there is the active one and grey otherwise;
-// "can turned" at its foot (the top right of the plot is under the info panel).
+// "can turned" (or "can dented") at its foot (the top right of the plot is under the info panel).
 // The x positions are kept for the hover title.
 let _calSegSgMarks = [];
 function _calSegSgDraw(c, g) {
@@ -443,7 +449,7 @@ function _calSegSgDraw(c, g) {
     if (g.showLabels) {
       c.font = "10px 'Share Tech Mono', monospace";
       c.textBaseline = 'bottom';
-      const txt = 'can turned', tw = c.measureText(txt).width;
+      const txt = 'can ' + _calSegVerb(ch), tw = c.measureText(txt).width;
       const right = x1 + 4 + tw > g.px0 + g.pw;
       c.textAlign = right ? 'right' : 'left';
       const tx = right ? x1 - 4 : x1 + 4, ty = g.py0 + g.ph - 4;
@@ -471,3 +477,32 @@ function _calSegSgDraw(c, g) {
     if (cv.title !== text) cv.title = text;
   });
 })();
+
+// ── Metadata popup ──────────────────────────────────────────────────────────────────────────────
+// One row per change of the Gallery image's preset ("Can dented" ~Aug 25 2026) with its note under
+// it. Read from PRESETS directly: the popup can open before the model is live.
+function _calSegMeta(key) {
+  const box = document.getElementById('metaChanges');
+  if (!box) return;
+  box.innerHTML = '';
+  const pr = typeof PRESETS !== 'undefined' && PRESETS && key ? PRESETS[key] : null;
+  const list = pr && Array.isArray(pr.changes) ? pr.changes.filter(c => c && typeof c.from === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(c.from)) : [];
+  list.sort((a, b) => (a.from < b.from ? -1 : a.from > b.from ? 1 : 0));
+  for (const c of list) {
+    const until = typeof c.until === 'string' && c.until > c.from ? c.until : null;
+    const row = document.createElement('div');
+    row.className = 'meta-row';
+    const lab = document.createElement('span'); lab.className = 'meta-label';
+    lab.textContent = 'Can ' + _calSegVerb(c);
+    const val = document.createElement('span'); val.className = 'meta-val';
+    val.textContent = until ? formatMetaDate(c.from) + ' to ' + formatMetaDate(until) : (c.approx === true ? '~' : '') + formatMetaDate(c.from);
+    row.append(lab, val);
+    box.appendChild(row);
+    if (typeof c.note === 'string' && c.note) {
+      const n = document.createElement('div');
+      n.className = 'meta-note';
+      n.textContent = c.note;
+      box.appendChild(n);
+    }
+  }
+}
