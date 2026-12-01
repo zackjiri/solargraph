@@ -85,10 +85,10 @@
   },
   "GEN-2_2": {
     "yaw_deg": 25.0,
-    "pitch_deg": 0.5,
+    "pitch_deg": 1.0,
     "roll_deg": 0.0,
-    "horizon_mm": -2.9,
-    "radius_mm": 33.0,
+    "horizon_mm": -3.5,
+    "radius_mm": 32.0,
     "scan_w_mm": 178,
     "latitude": 49.2,
     "hemisphere": "N",
