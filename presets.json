@@ -223,5 +223,28 @@
     "hemisphere": "N",
     "longitude": 16.6,
     "time_zone": 1
-  }
+  },
+  "GEN-3_8": {
+    "yaw_deg": -10.5,
+    "pitch_deg": 8.5,
+    "roll_deg": 0.0,
+    "horizon_mm": 12.5,
+    "radius_mm": 32.0,
+    "scan_w_mm": 178,
+    "latitude": 49.2,
+    "hemisphere": "N",
+    "longitude": 16.6,
+    "time_zone": 1,
+    "period_default": 1,
+    "changes": [
+      {
+        "from": "2026-09-01",
+        "approx": true,
+        "pitch_deg": 10.0,
+        "roll_deg": 1.9,
+        "horizon_mm": 13.5,
+        "radius_mm": 30.0
+      }
+    ]    
+  }  
 }
