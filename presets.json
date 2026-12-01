@@ -167,6 +167,18 @@
     "longitude": 16.6,
     "time_zone": 1
   },
+  "GEN-3_1": {
+    "yaw_deg": -29.0,
+    "pitch_deg": 8.5,
+    "roll_deg": 3.5,
+    "horizon_mm": -5.0,
+    "radius_mm": 30.0,
+    "scan_w_mm": 178,
+    "latitude": 49.5,
+    "hemisphere": "N",
+    "longitude": 16.2,
+    "time_zone": 1
+  },   
   "GEN-3_2": {
     "yaw_deg": -13.5,
     "pitch_deg": 19.5,
