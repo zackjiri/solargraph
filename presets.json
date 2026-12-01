@@ -207,8 +207,7 @@
       {
         "from": "2026-08-25",
         "approx": true,
-        "cause": "dent",
-        "note": "a light dent around the pinhole changed the projection",
+        "note": "someone moved the can slightly but left it intact in its place",
         "yaw_deg": 63.0,
         "roll_deg": -10.2
       }
@@ -242,6 +241,8 @@
       {
         "from": "2026-09-01",
         "approx": true,
+        "cause": "dent",
+        "note": "a light dent around the pinhole changed the projection",
         "pitch_deg": 10.0,
         "roll_deg": 1.9,
         "horizon_mm": 13.5,
