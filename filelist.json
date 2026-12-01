@@ -194,7 +194,13 @@
             "chmi_wsi_station": "0-20000-0-11723",
             "chmi_extra": [
               "T"
-            ]
+            ],
+            "unexposed": {
+              "from": "2026-02-26",
+              "until": "2026-05-05",
+              "cause": "handled",
+              "note": "probably moved more than once; found on site on 5 May with the pinhole turned away from the view, undamaged, only spray-painted (the paint was aimed mainly at the window it was mounted on)"
+            }
           }
         },
         {

@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Solargraphy Explorer</title>
-  <link rel="stylesheet" href="css/style.css?perfdebug707">
+  <link rel="stylesheet" href="css/style.css?perfdebug709">
 </head>
 <body>
 <!-- Gallery hides the readout row (body.view-gallery, render-route.js _routeSync); set before the
@@ -1559,7 +1559,7 @@
   </div>
   <!-- Days the can did not expose (metadata `unexposed`, js/exposure-gap.js) -->
   <div class="meta-row" id="metaGapRow" style="display:none">
-    <span class="meta-label">Not exposed</span>
+    <span class="meta-label" id="metaGapLabel">Not exposed</span>
     <span class="meta-val" id="metaGap" style="color:#ff69b4"></span>
   </div>
   <div id="metaGapNote" class="meta-note" style="display:none"></div>
@@ -1633,53 +1633,53 @@
   © 2026 <a href="mailto:zack.jiri@gmail.com" style="color:inherit;text-decoration:none;letter-spacing:0.08em">JIRI ZACH</a> &nbsp;•&nbsp; Solargraphy Explorer ver. 6.12.01
 </div>
 
-<script src="js/sky-astro.js?perfdebug707"></script>
-<script src="js/allsky-model.js?perfdebug707"></script>
-<script src="js/core.js?perfdebug707"></script>
-<script src="js/calib-segments.js?perfdebug707"></script>
-<script src="js/exposure-gap.js?perfdebug707"></script>
-<script src="js/render-2d.js?perfdebug707"></script>
-<script src="js/controls.js?perfdebug707"></script>
-<script src="js/render-sungraph.js?perfdebug707"></script>
-<script src="js/render-3d.js?perfdebug707"></script>
-<script src="js/render-skydome.js?perfdebug707"></script>
-<script src="js/render-moon.js?perfdebug707"></script>
-<script src="js/render-planets.js?perfdebug707"></script>
-<script src="js/render-milkyway.js?perfdebug707"></script>
-<script src="js/render-deepsky.js?perfdebug707"></script>
-<script src="js/render-skyglow.js?perfdebug707"></script>
-<script src="js/render-nightsky.js?perfdebug707"></script>
-<script src="js/render-nightsky-equipment.js?perfdebug707"></script>
-<script src="js/render-nightsky-equipment-mount.js?perfdebug707"></script>
-<script src="js/render-nightsky-trails.js?perfdebug707"></script>
-<script src="js/render-nightsky-allsky.js?perfdebug707"></script>
-<script src="js/render-nightsky-sungraph.js?perfdebug707"></script>
-<script src="js/render-nightsky-globe.js?perfdebug707"></script>
-<script src="js/render-nightsky-solar.js?perfdebug707"></script>
-<script src="js/render-search.js?perfdebug707"></script>
-<script src="js/render-locpick-cities.js?perfdebug707"></script>
-<script src="js/render-locpick.js?perfdebug707"></script>
-<script src="js/tz-lookup.js?perfdebug707"></script>
-<script src="js/daylight-model.js?perfdebug707"></script>
-<script src="js/render-locpick-daylight.js?perfdebug707"></script>
-<script src="js/lp-lookup.js?perfdebug707"></script>
-<script src="js/lp-dir.js?perfdebug707"></script>
-<script src="js/render-locpick-glow.js?perfdebug707"></script>
-<script src="js/render-tzsearch.js?perfdebug707"></script>
-<script src="js/render-locplaces.js?perfdebug707"></script>
-<script src="js/render-locpick-bar.js?perfdebug707"></script>
-<script src="js/render-eclipse-map.js?perfdebug707"></script>
-<script src="js/render-export.js?perfdebug707"></script>
-<script src="js/eclipse-data/2026-08-12.js?perfdebug707"></script>
-<script src="js/eclipse-data/2011-01-04.js?perfdebug707"></script>
-<script src="js/eclipse-data/2015-03-20.js?perfdebug707"></script>
-<script src="js/eclipse-data/2021-06-10.js?perfdebug707"></script>
-<script src="js/eclipse-data/2022-10-25.js?perfdebug707"></script>
-<script src="js/eclipse-data/2008-08-01.js?perfdebug707"></script>
-<script src="js/eclipse-data/1999-08-11.js?perfdebug707"></script>
-<script src="js/eclipse-data/2027-08-02.js?perfdebug707"></script>
-<script src="js/render-eclipse.js?perfdebug707"></script>
-<script src="js/render-fullscreen.js?perfdebug707"></script>
-<script src="js/render-route.js?perfdebug707"></script>
+<script src="js/sky-astro.js?perfdebug709"></script>
+<script src="js/allsky-model.js?perfdebug709"></script>
+<script src="js/core.js?perfdebug709"></script>
+<script src="js/calib-segments.js?perfdebug709"></script>
+<script src="js/exposure-gap.js?perfdebug709"></script>
+<script src="js/render-2d.js?perfdebug709"></script>
+<script src="js/controls.js?perfdebug709"></script>
+<script src="js/render-sungraph.js?perfdebug709"></script>
+<script src="js/render-3d.js?perfdebug709"></script>
+<script src="js/render-skydome.js?perfdebug709"></script>
+<script src="js/render-moon.js?perfdebug709"></script>
+<script src="js/render-planets.js?perfdebug709"></script>
+<script src="js/render-milkyway.js?perfdebug709"></script>
+<script src="js/render-deepsky.js?perfdebug709"></script>
+<script src="js/render-skyglow.js?perfdebug709"></script>
+<script src="js/render-nightsky.js?perfdebug709"></script>
+<script src="js/render-nightsky-equipment.js?perfdebug709"></script>
+<script src="js/render-nightsky-equipment-mount.js?perfdebug709"></script>
+<script src="js/render-nightsky-trails.js?perfdebug709"></script>
+<script src="js/render-nightsky-allsky.js?perfdebug709"></script>
+<script src="js/render-nightsky-sungraph.js?perfdebug709"></script>
+<script src="js/render-nightsky-globe.js?perfdebug709"></script>
+<script src="js/render-nightsky-solar.js?perfdebug709"></script>
+<script src="js/render-search.js?perfdebug709"></script>
+<script src="js/render-locpick-cities.js?perfdebug709"></script>
+<script src="js/render-locpick.js?perfdebug709"></script>
+<script src="js/tz-lookup.js?perfdebug709"></script>
+<script src="js/daylight-model.js?perfdebug709"></script>
+<script src="js/render-locpick-daylight.js?perfdebug709"></script>
+<script src="js/lp-lookup.js?perfdebug709"></script>
+<script src="js/lp-dir.js?perfdebug709"></script>
+<script src="js/render-locpick-glow.js?perfdebug709"></script>
+<script src="js/render-tzsearch.js?perfdebug709"></script>
+<script src="js/render-locplaces.js?perfdebug709"></script>
+<script src="js/render-locpick-bar.js?perfdebug709"></script>
+<script src="js/render-eclipse-map.js?perfdebug709"></script>
+<script src="js/render-export.js?perfdebug709"></script>
+<script src="js/eclipse-data/2026-08-12.js?perfdebug709"></script>
+<script src="js/eclipse-data/2011-01-04.js?perfdebug709"></script>
+<script src="js/eclipse-data/2015-03-20.js?perfdebug709"></script>
+<script src="js/eclipse-data/2021-06-10.js?perfdebug709"></script>
+<script src="js/eclipse-data/2022-10-25.js?perfdebug709"></script>
+<script src="js/eclipse-data/2008-08-01.js?perfdebug709"></script>
+<script src="js/eclipse-data/1999-08-11.js?perfdebug709"></script>
+<script src="js/eclipse-data/2027-08-02.js?perfdebug709"></script>
+<script src="js/render-eclipse.js?perfdebug709"></script>
+<script src="js/render-fullscreen.js?perfdebug709"></script>
+<script src="js/render-route.js?perfdebug709"></script>
 </body>
 </html>
