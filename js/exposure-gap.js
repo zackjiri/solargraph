@@ -5,7 +5,7 @@
 // did not, so the Analyzer marks them:
 // - on the photo, with Sun's paths on: a pink half-transparent area between the Sun's paths of
 //   `from` and `until`, edged by those two paths (dashed), labelled with Labels on;
-// - in the Sun Graph: a pink hatched band over the same days, "not exposed" at its foot;
+// - in the Sun Graph: a pink hatched band over the same days, "not exposed" ("handled") at its foot;
 // - a hint on hover over either (the story, with `note`), and rows in the metadata popup.
 // Each path is drawn with the calibration of its own day (calib-segments.js), as the Sun's paths.
 
@@ -22,9 +22,12 @@ function _expGapCurrent() {
   const ok = (s) => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s);
   return u && ok(u.from) && ok(u.until) && u.from <= u.until ? u : null;
 }
-// "Not exposed 19 Feb to 13 Apr: <note>"
+// What the days were: 'Not exposed' (taken down, absent cause) or 'Handled' (cause: 'handled',
+// the can stayed and kept exposing while people moved it, so its traces after `from` are not the scene's).
+function _expGapTitle(u) { return u.cause === 'handled' ? 'Handled' : 'Not exposed'; }
+// "Not exposed 19 Feb to 13 Apr: <note>", "Handled 26 Feb to 5 May: <note>"
 function _expGapHint(u) {
-  return 'Not exposed ' + _calSegFmtDate(u.from) + ' to ' + _calSegFmtDate(u.until) + (u.note ? ': ' + u.note : '');
+  return _expGapTitle(u) + ' ' + _calSegFmtDate(u.from) + ' to ' + _calSegFmtDate(u.until) + (u.note ? ': ' + u.note : '');
 }
 
 // ── Photo ───────────────────────────────────────────────────────────────────────────────────────
@@ -71,7 +74,7 @@ function _expGapDraw(W, H) {
       const x = align === 'left' ? Math.max(2, p.px + 4) : Math.min(W - 2, p.px - 4);
       ctx.strokeText(txt, x, p.py + dy); ctx.fillText(txt, x, p.py + dy);
     };
-    const tFrom = 'taken down ' + _calSegFmtDate(u.from), tUntil = 'found ' + _calSegFmtDate(u.until);
+    const tFrom = (u.cause === 'handled' ? 'handled from ' : 'no traces from ') + _calSegFmtDate(u.from), tUntil = 'found ' + _calSegFmtDate(u.until);
     const lowFirst = a[0].py >= b[0].py;   // which path runs lower on the photo
     const [lo, hi, tLo, tHi] = lowFirst ? [a, b, tFrom, tUntil] : [b, a, tUntil, tFrom];
     put(tLo, lo[0], 'left', -5); put(tLo, lo[lo.length - 1], 'right', -5);
@@ -114,7 +117,7 @@ function _expGapSgDraw(c, g) {
   if (g.showLabels) {
     c.font = "10px 'Share Tech Mono', monospace";
     c.textBaseline = 'bottom'; c.textAlign = 'left';
-    const txt = 'not exposed', tx = x0 + 4, ty = g.py0 + g.ph - 4;
+    const txt = _expGapTitle(u).toLowerCase(), tx = x0 + 4, ty = g.py0 + g.ph - 4;
     c.strokeStyle = 'rgba(0,0,0,0.8)'; c.lineWidth = 2.5; c.strokeText(txt, tx, ty);
     c.fillStyle = EXP_GAP_LINE; c.fillText(txt, tx, ty);
   }
@@ -136,6 +139,7 @@ function _expGapMeta(m) {
   row.style.display = u ? '' : 'none';
   note.style.display = u && u.note ? '' : 'none';
   if (!u) return;
+  document.getElementById('metaGapLabel').textContent = _expGapTitle(u);
   document.getElementById('metaGap').textContent = formatMetaDate(u.from) + ' to ' + formatMetaDate(u.until);
   note.textContent = u.note || '';
 }
