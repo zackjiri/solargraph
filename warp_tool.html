@@ -293,6 +293,20 @@
     border-radius: 3px; color: var(--text);
   }
   .stale { color: var(--accent); font-family: var(--mono); font-size: 12px; }
+  /* Use L1 preset / Pano L2 axis switches: label left, On | Off pill right, in the row height of the sliders */
+  label.chk.off { color: var(--dim); cursor: default; }
+  .toggle-row { display: grid; grid-template-columns: 1fr 110px; gap: 6px; align-items: center; font-size: 14px; }
+  .toggle-row .pill { height: 22px; }
+  .toggle-row.off { color: var(--dim); }
+  .toggle-row.off .pill { opacity: 0.4; pointer-events: none; }
+  #presetLine { font-family: var(--mono); font-size: 11px; color: var(--dim); margin-top: -4px; }
+  #presetLine:empty { display: none; }
+  #presetLine.miss { color: var(--pin-a); }
+  #modelInfo { font-family: var(--mono); font-size: 12px; color: var(--text); line-height: 1.45; }
+  #modelInfo:empty { display: none; }
+  #calibNote { font-size: 12px; line-height: 1.45; color: var(--pin-a); border: 1px solid var(--pin-a); border-radius: 4px; padding: 6px 8px; }
+  #calibNote button { margin-top: 6px; width: 100%; }
+  #modelInfo .dim { color: var(--dim); }
   @media (max-width: 760px) {
     main { flex-direction: column; overflow-y: auto; }
     #views { flex: none; height: 120vw; }
@@ -303,7 +317,7 @@
 <body>
 <header>
   <h1>SOLARGRAPHY WARP</h1>
-  <span class="sub">L2 real scene &rarr; L1 can projection &middot; thin-plate spline</span>
+  <span class="sub">L2 real scene &rarr; L1 can projection &middot; L1 preset + thin-plate spline</span>
 </header>
 <main>
   <div id="views">
@@ -367,9 +381,26 @@
       <div class="slider" title="0 = every blue pin lands exactly on its red twin. Higher values relax that for a smoother warp; the list then shows each pair's residual in L1 px">
         <span>Smoothing</span><input type="range" id="rngSmooth" min="0" max="100" value="0"><output id="outSmooth">0</output>
       </div>
-      <label class="chk" title="Adds 4 corners + 4 edge midpoints mapping the L1 frame onto the L2 frame. Use only when both images show the same field of view; otherwise it fights real pins near the edges"><input type="checkbox" id="chkFrame"> Pin frame edges (8 implicit pairs)</label>
+      <label class="chk" id="lblFrame" title="Set the panorama's width yourself: two lines in L2 mark where L1's left and right edges fall; drag them. The L1 preset model then takes its horizontal scale from the lines and only the horizon row from the pins"><input type="checkbox" id="chkFrame"> Frame width (L1 edges in L2)</label>
+      <div class="toggle-row" title="On: the can calibration of L1 from presets.json (yaw, pitch, roll, horizon, radius) places L2 through a cylindrical panorama model fitted to the pins, and a local correction bends it onto the pins, fading out away from them. Off: the spline through the pins alone">
+        <span>Use L1 preset</span>
+        <div class="pill" id="modelToggle" role="group" aria-label="Use L1 preset">
+          <button data-model="on" class="on" title="L1 calibration plus a local correction at the pins">On</button>
+          <button data-model="off" title="Thin-plate spline only">Off</button>
+        </div>
+      </div>
+      <div id="presetLine"></div>
+      <div class="toggle-row" id="rowAxis" title="The axis the panorama was turned around. Can: around the can's own axis, keeping its tilt; the model uses the can's own angles before yaw, pitch and roll. Level: around the vertical; the model uses world azimuth and elevation">
+        <span>Pano L2 axis</span>
+        <div class="pill" id="axisToggle" role="group" aria-label="Pano L2 axis">
+          <button data-axis="can" class="on" title="Panorama turned around the can's own axis">Can</button>
+          <button data-axis="level" title="Panorama turned around the vertical">Level</button>
+        </div>
+      </div>
+      <div id="calibNote" hidden></div>
       <button id="btnWarp" disabled aria-label="Warp it" title="Bend L2 into the L1 geometry using the pin pairs (needs at least 3 pairs) (W)">WARP IT</button>
       <div id="status"></div>
+      <div id="modelInfo"></div>
     </section>
 
     <section class="sidebar-section">
@@ -392,7 +423,7 @@
       <div class="row halves">
         <div class="field">
           <label class="field-label" for="selFmt">Format</label>
-          <select id="selFmt" title="JPG fills areas outside L2 with black, PNG keeps them transparent"><option value="jpg">JPG</option><option value="png">PNG</option></select>
+          <select id="selFmt" title="Areas where the warp has no L2 data: JPG fills them with black, PNG keeps them transparent"><option value="jpg">JPG</option><option value="png">PNG</option></select>
         </div>
         <div class="field">
           <span class="field-label">Resolution</span>
@@ -422,6 +453,7 @@
 </main>
 <input type="file" id="fileImg" accept="image/*" hidden>
 <input type="file" id="filePins" accept=".json,application/json" hidden>
+<input type="file" id="filePresets" accept=".json,application/json" hidden>
 
 <script>
 'use strict';
@@ -438,6 +470,10 @@ const state = {
   warp: null,                        // canvas with warped L2 at L1 size
   warpStale: false,
   preview: 'off',
+  panoModel: true,                   // Pano model switch (step 3), saved with the pins
+  frameOn: false,                    // Frame width: L1's edges set by hand as two L2 columns
+  frameCols: null,                   // [left, right] in L2 px, saved with the pins as frame_cols
+  panoAxis: 'can',                   // Pano axis switch: 'can' (can's own frame) or 'level' (world)
 };
 const COLOR = { A: '#e84040', B: '#20a0e8' };
 const HILITE = '#ffd23c';   // ring around a hovered / selected pin
@@ -506,6 +542,14 @@ class View {
       this.draw(); return;
     }
     const pad = this.side === 'B' && review ? 3 : 12;   // the inset box needs no margin
+    const bb = this.side === 'B' ? (modelGuideBounds() || frameBounds()) : null;
+    if (bb) {
+      const bw = bb.x1 - bb.x0, bh = bb.y1 - bb.y0;
+      this.scale = Math.min((this.w - 2 * pad) / bw, (this.h - 2 * pad) / bh);
+      this.ox = (this.w - bw * this.scale) / 2 - bb.x0 * this.scale;
+      this.oy = (this.h - bh * this.scale) / 2 - bb.y0 * this.scale;
+      this.draw(); return;
+    }
     this.scale = Math.min((this.w - 2 * pad) / im.width, (this.h - 2 * pad) / im.height);
     this.ox = (this.w - im.width * this.scale) / 2;
     this.oy = (this.h - im.height * this.scale) / 2;
@@ -533,7 +577,7 @@ class View {
       if (!this.img) return;
       e.preventDefault();
       const m = pos(e), k = Math.exp(-e.deltaY * 0.0015);
-      const ns = Math.min(40, Math.max(0.05, this.scale * k));
+      const ns = Math.min(40, Math.max(this.minScale(), this.scale * k));
       this.ox = m.x - (m.x - this.ox) * ns / this.scale;
       this.oy = m.y - (m.y - this.oy) * ns / this.scale;
       this.scale = ns; this.userMoved = true; this.draw();
@@ -542,8 +586,10 @@ class View {
       if (!this.img || e.button !== 0) return;
       const m = pos(e);
       cv.setPointerCapture(e.pointerId);
-      const pin = this.hitPin(m.x, m.y);
-      if (pin) {
+      const pin = this.hitPin(m.x, m.y), fi = pin ? -1 : this.hitFrame(m.x);
+      if (fi >= 0) {
+        this.drag = { kind: 'frame', idx: fi, start: m, orig: state.frameCols[fi], moved: false };
+      } else if (pin) {
         select(pin.id);
         const p = this.pt(pin);
         this.drag = { kind: 'pin', pair: pin, start: m, orig: { ...p }, moved: false };
@@ -562,6 +608,9 @@ class View {
         if (Math.hypot(dx, dy) > 3) d.moved = true;
         if (d.kind === 'pan' && d.moved) {
           this.ox = d.ox + dx; this.oy = d.oy + dy; this.userMoved = true;
+        } else if (d.kind === 'frame' && d.moved) {
+          state.frameCols[d.idx] = d.orig + dx / this.scale;
+          pinsChanged(false);
         } else if (d.kind === 'pin' && d.moved) {
           const f = e.shiftKey ? 0.25 : 1;
           this.setPt(d.pair, clampToImg(this.img, {
@@ -572,6 +621,8 @@ class View {
         const h = this.hitPin(m.x, m.y);
         const hid = h ? h.id : null;
         if (hid !== state.hover) { state.hover = hid; views.B.draw(); views.A.draw(); }
+        const fh = h ? -1 : this.hitFrame(m.x);
+        if (fh !== this.frameHot) this.frameHot = fh;
         cv.style.cursor = this.cursorAt(h);
       }
       this.draw();
@@ -583,7 +634,7 @@ class View {
         placeAt(this.side, clampToImg(this.img, this.toImg(d.start.x, d.start.y)));
       } else if (d && d.kind === 'pan' && !d.moved) {
         select(null);
-      } else if (d && d.kind === 'pin' && d.moved) {
+      } else if (d && (d.kind === 'pin' || d.kind === 'frame') && d.moved) {
         pinsChanged(true);
       }
       this.draw();
@@ -600,11 +651,25 @@ class View {
       this.scale = ns; this.userMoved = true; this.draw();
     });
   }
+  // L2 zooms out much further than L1, so the pano model guides beyond its edges stay reachable
+  minScale() { return this.side === 'B' ? Math.min(0.05, this.fitScale() / 20) : 0.05; }
+  fitScale() {
+    const im = this.img;
+    return im && this.w ? Math.min(this.w / im.width, this.h / im.height) : 0.05;
+  }
+  // index of the Frame width line within 5 px of screen x, or -1 (L2 only)
+  hitFrame(sx) {
+    if (this.side !== 'B' || !frameActive()) return -1;
+    let best = -1, bd = 5;
+    state.frameCols.forEach((c, i) => { const d = Math.abs(c * this.scale + this.ox - sx); if (d <= bd) { bd = d; best = i; } });
+    return best;
+  }
   isPlacingHere() { return state.placing && state.placing.side === this.side; }
   // Pin mode on: crosshair where the next pin goes. Otherwise a hand for panning; pins get a
   // move cursor so dragging one is never mistaken for panning.
   cursorAt(pinUnder) {
     if (pinUnder) return 'move';
+    if (this.mouse && this.hitFrame(this.mouse.x) >= 0) return 'ew-resize';
     return this.isPlacingHere() ? 'crosshair' : 'grab';
   }
 
@@ -654,6 +719,7 @@ class View {
     ctx.strokeRect(Math.round(this.ox) - 1.5, Math.round(this.oy) - 1.5,
       Math.round(this.img.width * this.scale) + 3, Math.round(this.img.height * this.scale) + 3);
     ctx.restore();
+    if (this.side === 'B') { drawModelGuides(this); drawFrameLines(this); }
     this.drawPins(ctx, this.scale, this.ox, this.oy);
 
     // loupe: when dragging a pin or when placing here
@@ -806,7 +872,11 @@ function completePairs() { return state.pairs.filter(p => p.a && p.b); }
 
 function pinsChanged(final) {
   for (const p of state.pairs) p.res = null;
-  if (state.warp) { state.warpStale = true; $('staleNote').hidden = false; }
+  if (state.warp) {
+    const hadGuides = !state.warpStale && state.warpFit && state.warpFit.model;
+    state.warpStale = true; $('staleNote').hidden = false;
+    if (hadGuides) views.B.draw();   // the pano model guides belong to the last warp only
+  }
   if (final) { renderList(); saveLocal(); }
   updateButtons();
 }
@@ -853,12 +923,13 @@ function centreOn(pr) {
   }
 }
 function updateButtons() {
-  const n = completePairs().length + ($('chkFrame').checked ? 8 : 0);
-  $('btnWarp').disabled = !(state.img.A && state.img.B && n >= 3);
+  const n = completePairs().length;
+  $('btnWarp').disabled = !(state.img.A && state.img.B && (n >= 3 || frameActive()));
   $('btnExport').disabled = !state.warp;
   $('btnAdd').disabled = !(state.img.A && state.img.B);
   if (state.warp) { const z = exportSize(); $('exportName').textContent = `${exportName()} · ${z.w}×${z.h}`; }
   else $('exportName').textContent = '';
+  try { updateCalibNote(); updatePresetLine(); } catch (e) {}   // PRESETS is not declared yet during the first calls
 }
 function setStatus(t, cls) { const s = $('status'); s.textContent = t; s.className = cls || ''; }
 
@@ -880,6 +951,7 @@ function loadImage(side, file) {
     if (side === 'B') $('views').style.setProperty('--ratio-b', im.width / im.height);
     for (const m of Object.values(layoutMem)) if (m) m[side] = null;
     state.warp = null; state.warpFit = null; state.warpStale = false; $('staleNote').hidden = true;
+    if (side === 'B' && state.frameOn && !state.frameCols) state.frameCols = [0, im.width];   // Frame width lines at the image edges
     edges.A = edges.B = edges.canvas = null;
     const v = views[side]; v.fit();
     v.el.querySelector('.name').textContent = '· ' + file.name;
@@ -921,7 +993,7 @@ function pinsJSON() {
     tool: 'solargraphy-warp', version: 1,
     l1: { name: state.name.A, w: state.img.A && state.img.A.width, h: state.img.A && state.img.A.height },
     l2: { name: state.name.B, w: state.img.B && state.img.B.width, h: state.img.B && state.img.B.height },
-    smoothing: +$('rngSmooth').value, frame: $('chkFrame').checked,
+    smoothing: +$('rngSmooth').value, frame: state.frameOn, frame_cols: state.frameCols, pano_model: state.panoModel, pano_axis: state.panoAxis,
     pairs: state.pairs.map(p => ({ id: p.id, l1: p.a, l2: p.b })),
   };
 }
@@ -929,9 +1001,14 @@ function applyPins(j) {
   state.pairs = (j.pairs || []).map(p => ({ id: p.id, a: p.l1 || null, b: p.l2 || null, res: null }));
   const dims = d => d && d.w > 0 && d.h > 0 ? { w: d.w, h: d.h } : null;
   state.pinSize = { A: dims(j.l1), B: dims(j.l2) };
+  // Frame width; files from before frame_cols (frame: true meant 8 implicit pairs) start with the
+  // lines at L2's image edges. Set before the rescale below, which treats the lines like L2 pins.
+  state.frameCols = Array.isArray(j.frame_cols) && j.frame_cols.length === 2 && j.frame_cols.every(isFinite) ? j.frame_cols.slice() : null;
   const fitNote = fitPinsToImages();
   if (j.smoothing != null) { $('rngSmooth').value = j.smoothing; $('outSmooth').textContent = j.smoothing; paintSliders(); }
-  if (j.frame != null) $('chkFrame').checked = j.frame;
+  setFrameOn(j.frame === true, false);
+  setPanoModel(j.pano_model !== false);   // pin files from before the switch load with the model on
+  setPanoAxis(j.pano_axis === 'level' ? 'level' : 'can');   // and without an axis, with the can axis
   state.placing = null; state.selected = null;
   pinsChanged(true); renderList(); redraw();
   if (state.pinMode) startPair();
@@ -951,10 +1028,12 @@ function fitPinsToImages() {
     if (!from || (from.w === to.w && from.h === to.h)) continue;
     const L = side === 'A' ? 'L1' : 'L2', sizes = `${from.w}×${from.h} → ${to.w}×${to.h}`;
     const key = side === 'A' ? 'a' : 'b';
-    if (!state.pairs.some(p => p[key])) continue;
+    const lines = side === 'B' && state.frameCols;   // the Frame width lines are L2 columns
+    if (!state.pairs.some(p => p[key]) && !lines) continue;
     if (Math.abs((to.w / to.h) / (from.w / from.h) - 1) > 0.01) { mismatch.push(`${L} ${sizes}`); continue; }
     const sx = to.w / from.w, sy = to.h / from.h;
     for (const p of state.pairs) if (p[key]) p[key] = { x: p[key].x * sx, y: p[key].y * sy };
+    if (lines) state.frameCols = state.frameCols.map(c => c * sx);
     scaled.push(`${L} ${sizes}`);
   }
   if (!scaled.length && !mismatch.length) return null;
@@ -1027,7 +1106,47 @@ function tpsFit(P, Q, lambda) {
   return { P, wx, wy, n };
 }
 function U(dx, dy) { const r2 = dx * dx + dy * dy; return r2 === 0 ? 0 : r2 * Math.log(r2); }
+// Local correction under the pano model: Gaussian bumps at the pins with no affine part, so it
+// fades to zero away from the pins and the model alone sets the shape there (a spline's affine part
+// would undo any linear change of the model, such as Frame width). Width: 1.5 x the median nearest
+// neighbour distance between pins, within 0.08..0.4 of the larger L1 side. Exact when lambda = 0.
+function rbfFit(P, Q, lambda) {
+  const n = P.length;
+  if (!n) return { kind: 'rbf', P, wx: new Float64Array(0), wy: new Float64Array(0), n, s2: 1 };
+  const nn = P.map((p, i) => Math.min(...P.map((q, j) => i === j ? Infinity : Math.hypot(p[0] - q[0], p[1] - q[1]))));
+  nn.sort((a, b) => a - b);
+  const med = n > 1 ? nn[(n - 1) >> 1] : 0.4;
+  const sig = Math.min(0.4, Math.max(0.08, 1.5 * med)), s2 = sig * sig;
+  const A = Array.from({ length: n }, (_, i) => {
+    const r = new Float64Array(n + 2);
+    for (let j = 0; j < n; j++) r[j] = Math.exp(-((P[i][0] - P[j][0]) ** 2 + (P[i][1] - P[j][1]) ** 2) / s2) + (i === j ? lambda : 0);
+    r[n] = Q[i][0]; r[n + 1] = Q[i][1];
+    return r;
+  });
+  for (let c = 0; c < n; c++) {
+    let piv = c;
+    for (let r = c + 1; r < n; r++) if (Math.abs(A[r][c]) > Math.abs(A[piv][c])) piv = r;
+    if (Math.abs(A[piv][c]) < 1e-12) return null;
+    [A[c], A[piv]] = [A[piv], A[c]];
+    for (let r = 0; r < n; r++) {
+      if (r === c) continue;
+      const f = A[r][c] / A[c][c]; if (!f) continue;
+      for (let k = c; k < n + 2; k++) A[r][k] -= f * A[c][k];
+    }
+  }
+  const wx = new Float64Array(n), wy = new Float64Array(n);
+  for (let i = 0; i < n; i++) { wx[i] = A[i][n] / A[i][i]; wy[i] = A[i][n + 1] / A[i][i]; }
+  return { kind: 'rbf', P, wx, wy, n, s2 };
+}
 function tpsEval(t, x, y, out) {
+  if (t.kind === 'rbf') {
+    let fx = 0, fy = 0;
+    for (let i = 0; i < t.n; i++) {
+      const g = Math.exp(-((x - t.P[i][0]) ** 2 + (y - t.P[i][1]) ** 2) / t.s2);
+      fx += t.wx[i] * g; fy += t.wy[i] * g;
+    }
+    out[0] = fx; out[1] = fy; return;
+  }
   const { P, wx, wy, n } = t;
   let fx = wx[n] + wx[n + 1] * x + wx[n + 2] * y;
   let fy = wy[n] + wy[n + 1] * x + wy[n + 2] * y;
@@ -1038,31 +1157,327 @@ function tpsEval(t, x, y, out) {
   out[0] = fx; out[1] = fy;
 }
 
+/* ---------- can geometry (ported from js/core.js, js/calib-segments.js) ---------- */
+// The direction (azimuth, elevation) behind every L1 pixel, computed exactly as the Analyzer's
+// pixelToAzEl does for the image's preset in presets.json. A preset with calibration periods
+// (`changes`) uses the values of its default period (period_default), as the Analyzer does on load.
+const CAN_R = 33;                           // nominal cylinder radius in mm (core.js R)
+const CAL_KEYS = ['yaw_deg', 'pitch_deg', 'roll_deg', 'horizon_mm', 'radius_mm'];
+const D2R = Math.PI / 180;
+let PRESETS = null, presetsByHand = false;
+// From a page opened as a file (file://) the browser blocks the fetch: then the copy last loaded
+// by hand (Load presets.json in step 3, kept in localStorage) stands in for it.
+const PRESETS_LS = 'sgwarp-presets';
+function storedPresets() { try { const j = JSON.parse(localStorage.getItem(PRESETS_LS)); return j && typeof j === 'object' ? j : null; } catch (e) { return null; } }
+const presetsReady = fetch('presets.json', { cache: 'no-cache' }).then(r => r.ok ? r.json() : null).catch(() => null)
+  .then(j => {
+    if (j) PRESETS = j; else { PRESETS = storedPresets(); presetsByHand = !!PRESETS; }
+    updateButtons();
+  });
+// Grey line under Use L1 preset: which preset the calibration comes from and its angles.
+function updatePresetLine() {
+  const el = $('presetLine');
+  const key = state.img.A ? presetKey() : null, pr = PRESETS && key ? PRESETS[key] : null;
+  el.classList.toggle('miss', !!state.img.A && !pr);
+  if (!state.img.A) { el.textContent = ''; return; }
+  if (!pr) { el.textContent = key ? `${key} · no preset` : 'no preset'; return; }
+  const v = presetPeriodValues(pr), n = Array.isArray(pr.changes) ? pr.changes.length : 0;
+  const pd = Number.isInteger(pr.period_default) ? pr.period_default : pr.calib_default;
+  const per = n ? ` · period ${Number.isInteger(pd) ? Math.max(1, Math.min(n + 1, pd)) : 1}/${n + 1}` : '';
+  el.textContent = `${key} · yaw ${v.yaw_deg.toFixed(1)}° pitch ${v.pitch_deg.toFixed(1)}° roll ${v.roll_deg.toFixed(1)}°${per}` + (presetsByHand ? ' · by hand' : '');
+  el.title = `Calibration of ${key} from presets.json${presetsByHand ? ' (loaded by hand)' : ''}: yaw ${v.yaw_deg.toFixed(1)}°, pitch ${v.pitch_deg.toFixed(1)}°, roll ${v.roll_deg.toFixed(1)}°, horizon ${v.horizon_mm} mm, radius ${v.radius_mm} mm${n ? ', default period of ' + (n + 1) : ''}`;
+}
+// Step 3 warning when the pano model is on but has no calibration for the loaded L1.
+function updateCalibNote() {
+  const el = $('calibNote');
+  if (!el) return;
+  const key = state.img.A ? presetKey() : null;
+  let msg = '';
+  if (state.panoModel && state.img.A) {
+    if (!PRESETS) msg = 'L1 preset unavailable: no calibration for this L1. A page opened as a file cannot read presets.json; load it here once (it is kept) or open the tool over http.';
+    else if (!key) msg = `L1 preset unavailable: the L1 file name ${state.name.A || ''} is not GEN-X_Y_L1.*, so it has no preset.`;
+    else if (!PRESETS[key]) msg = `L1 preset unavailable: presets.json has no ${key}.` + (presetsByHand ? ' Load a newer presets.json.' : '');
+  }
+  el.hidden = !msg;
+  if (msg) el.innerHTML = msg + (!PRESETS || presetsByHand ? '<button id="btnPresets">Load presets.json</button>' : '');
+}
+document.addEventListener('click', e => { if (e.target && e.target.id === 'btnPresets') { $('filePresets').value = ''; $('filePresets').click(); } });
+$('filePresets').addEventListener('change', async e => {
+  const f = e.target.files[0]; if (!f) return;
+  try {
+    const j = JSON.parse(await f.text());
+    if (!j || typeof j !== 'object' || !Object.keys(j).some(k => /^GEN-\d+_\d+$/.test(k))) throw new Error('no GEN-X_Y presets');
+    PRESETS = j; presetsByHand = true;
+    try { localStorage.setItem(PRESETS_LS, JSON.stringify(j)); } catch (err) {}
+    setStatus(`presets.json loaded (${Object.keys(j).length} presets)`, 'ok');
+    updateButtons();
+    if (state.warp && !$('btnWarp').disabled) warpIt();
+  } catch (err) { setStatus('Not a presets.json file', 'err'); }
+});
+
+// The image key GEN-X_Y: from ?gen=&image= when the tool was opened from the viewer, else from the L1 name.
+// The L1 file name decides (GEN-X_Y_L1.*), not ?gen=&image=: an L1 loaded by hand never borrows
+// the calibration of the image the tool was opened for. A name without that pattern has no preset.
+function presetKey() {
+  const p = parseName(state.name.A);
+  return p && p.layer === 1 ? `GEN-${p.gen}_${p.idx}` : null;
+}
+// Calibration values of the preset's default period (period 1 is the preset itself, each change
+// takes the keys it lists and inherits the others from the period before it).
+function presetPeriodValues(pr) {
+  const v = { yaw_deg: pr.yaw_deg ?? 0, pitch_deg: pr.pitch_deg ?? 0, roll_deg: pr.roll_deg ?? 0,
+    horizon_mm: pr.horizon_mm ?? 0, radius_mm: pr.radius_mm ?? 33 };
+  const list = Array.isArray(pr.changes) ? pr.changes : [];
+  const ch = list.filter(c => c && typeof c.from === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(c.from))
+    .sort((a, b) => (a.from < b.from ? -1 : a.from > b.from ? 1 : 0));
+  if (!ch.length) return v;
+  const pd = Number.isInteger(pr.period_default) ? pr.period_default : pr.calib_default;
+  const def = Number.isInteger(pd) ? Math.max(1, Math.min(ch.length + 1, pd)) : 1;
+  for (let i = 0; i < def - 1; i++) for (const k of CAL_KEYS) if (typeof ch[i][k] === 'number') v[k] = ch[i][k];
+  return v;
+}
+// Geometry for the loaded L1, or null without a preset. Pixel units are L1 image pixels; the
+// Analyzer works on a resized canvas, but every quantity scales with the width, so it is the same map.
+function canGeometry() {
+  const A = state.img.A, key = presetKey(), pr = PRESETS && key ? PRESETS[key] : null;
+  if (!A || !pr) return null;
+  const v = presetPeriodValues(pr), radius = v.radius_mm;
+  // scan width as applyScanW clamps it: 80..300 mm and at most the can's circumference
+  const scanW = Math.min(Math.round(Math.max(80, Math.min(300, pr.scan_w_mm ?? 178))), Math.floor(2 * Math.PI * radius));
+  const W = A.width, H = A.height, s = W / scanW;
+  const lat = (pr.latitude ?? 50) * (pr.hemisphere === 'S' ? -1 : 1);
+  return { key, W, H, s, cx: W / 2, cyE: H / 2 + v.horizon_mm * s, f: 2 * CAN_R * (radius / CAN_R),
+    yaw: v.yaw_deg, pitch: v.pitch_deg * D2R, roll: v.roll_deg * D2R, lat };
+}
+// Pitch: rotation in the south-up plane (core.js applyPitch); roll: in the west-up plane (applyRoll).
+function rotPitch(b, t, p) {
+  if (p === 0) return { b, t };
+  const dx = Math.cos(t) * Math.cos(b), dy = Math.cos(t) * Math.sin(b), dz = Math.sin(t);
+  const dx2 = dx * Math.cos(p) + dz * Math.sin(p), dz2 = -dx * Math.sin(p) + dz * Math.cos(p);
+  return { b: Math.atan2(dy, dx2), t: Math.asin(Math.max(-1, Math.min(1, dz2))) };
+}
+function rotRoll(b, t, r) {
+  if (r === 0) return { b, t };
+  const dx = Math.cos(t) * Math.cos(b), dy = Math.cos(t) * Math.sin(b), dz = Math.sin(t);
+  const dy2 = dy * Math.cos(r) - dz * Math.sin(r), dz2 = dy * Math.sin(r) + dz * Math.cos(r);
+  return { b: Math.atan2(dy2, dx), t: Math.asin(Math.max(-1, Math.min(1, dz2))) };
+}
+// L1 pixel -> world azimuth (degrees from north, clockwise) and elevation (degrees), as core.js pixelToAzEl.
+// L1 pixel -> the can's own angles before yaw, pitch and roll (radians): bl around the can axis
+// (linear in x), tl above the can's own horizon plane (y = 2r cos bl tan tl, horizon_mm offset).
+function pixelToLocal(g, px, py) {
+  const sx = (px - g.cx) / g.s, sy = (g.cyE - py) / g.s;
+  const bl = sx / g.f;
+  return { bl, tl: Math.atan(sy / (g.f * Math.cos(bl))) };
+}
+function pixelToAzEl(g, px, py) {
+  const { bl, tl } = pixelToLocal(g, px, py);
+  const r1 = rotPitch(bl, tl, -g.pitch), r2 = rotRoll(r1.b, r1.t, -g.roll);
+  return { az: ((180 + r2.b / D2R + g.yaw) + 360) % 360, el: r2.t / D2R };
+}
+// Direction of an L1 pixel in the model's frame, in degrees: h horizontal, v elevation.
+// 'can': the can's own angles (bl, tl); 'level': world azimuth and elevation.
+function pixelDir(g, frame, px, py) {
+  if (frame === 'can') { const l = pixelToLocal(g, px, py); return { h: l.bl / D2R, v: l.tl / D2R }; }
+  const d = pixelToAzEl(g, px, py); return { h: d.az, v: d.el };
+}
+// World azimuth / elevation (degrees) -> the model's frame: for 'can' roll first, then pitch, as
+// core.js azElToPixel does.
+function worldToFrame(g, frame, az, el) {
+  if (frame !== 'can') return { h: az, v: el };
+  const r1 = rotRoll((az - 180 - g.yaw) * D2R, el * D2R, g.roll), r2 = rotPitch(r1.b, r1.t, g.pitch);
+  return { h: r2.b / D2R, v: r2.t / D2R };
+}
+const wrap180 = d => d - 360 * Math.round(d / 360);
+
+/* ---------- pano model ---------- */
+// The camera panorama is taken as a cylindrical projection: L2 col = a + b * alpha and
+// L2 row = c - b * tan(phi), alpha the azimuth in radians, phi the elevation. a and b come from a
+// least-squares line through the pins' (alpha, col); the vertical scale shares b (one focal
+// length), so the pins' rows only give c. Azimuths are unwrapped around the pins' mean direction.
+// Horizontal angles (degrees) of L1's left and right edge columns at L1's horizon row, unwrapped
+// continuously from its centre, in the model's frame.
+function l1EdgeAngles(g, frame) {
+  const mid = pixelDir(g, frame, g.cx, g.cyE).h;
+  const at = x => mid + wrap180(pixelDir(g, frame, x, g.cyE).h - mid);
+  return { mid, left: at(0), right: at(g.W) };
+}
+// Frame width: active only with the pano model on and an L2 to draw the lines on.
+function frameActive() { return state.frameOn && state.panoModel && !!state.img.B && !!state.frameCols; }
+// Turns Frame width on or off. Switching it on places missing lines where the last model warp put
+// L1's edges, or at L2's image edges before any model warp.
+function setFrameOn(on, byUser) {
+  state.frameOn = on;
+  $('chkFrame').checked = on;
+  if (on && !state.frameCols && state.img.B) {
+    const m = state.warpFit && state.warpFit.model;
+    if (m && byUser) {
+      const e = l1EdgeAngles(m.g, m.frame);
+      state.frameCols = [m.a + m.b * (m.ref + wrap180(e.left - m.ref)) * D2R, m.a + m.b * (m.ref + wrap180(e.right - m.ref)) * D2R];
+    } else state.frameCols = [0, state.img.B.width];
+  }
+  updateButtons();
+  if (views.B) views.B.draw();
+}
+// Pins whose direction lies more than MODEL_MAX_EL degrees above or below the horizon (L1's far
+// left and right edges, where the can's elevation runs away) are left out of the fit.
+const MODEL_MAX_EL = 80, MODEL_MIN_SPREAD = 3;   // degrees; spread = std of the pins' azimuths
+// cols: [left, right] L2 columns of L1's edges (Frame width), or null. With them a and b come from
+// the two lines exactly (the edge columns' horizontal angles at L1's horizon row) and the pins give c only.
+function fitPanoModel(pairs, g, frame, cols) {
+  const all = pairs.map(p => { const d = pixelDir(g, frame, p.a.x, p.a.y); return { az: d.h, el: d.v, u: p.b.x, v: p.b.y }; });
+  const pts = all.filter(q => isFinite(q.az) && isFinite(q.el) && Math.abs(q.el) <= MODEL_MAX_EL);
+  const excluded = all.length - pts.length;
+  if (cols) {
+    const e = l1EdgeAngles(g, frame), ref = e.mid;
+    const b = (cols[1] - cols[0]) / ((e.right - e.left) * D2R), a = cols[0] - b * e.left * D2R, bv = Math.abs(b);
+    if (!isFinite(a) || !isFinite(b) || bv === 0) return { err: 'got no width from the frame lines' };
+    const vf = fitVertical(pts, bv), c = pts.length ? vf.c : state.img.B.height / 2;
+    if (!isFinite(c)) return { err: 'gave no finite fit' };
+    const m = { a, b, bv: vf.bv, c, ref, g, frame, excluded, fromFrame: true, spanDeg: e.right - e.left, noPinsForC: !pts.length, vOwn: vf.own, bh: bv };
+    const res = pts.map(q => { const al = (ref + wrap180(q.az - ref)) * D2R; return Math.hypot(q.u - (a + b * al), q.v - (c - m.bv * Math.tan(q.el * D2R))); });
+    m.resMean = res.length ? res.reduce((x, r) => x + r, 0) / res.length : NaN;
+    m.resMax = res.length ? Math.max(...res) : NaN;
+    return m;
+  }
+  if (pts.length < 2) return { err: `needs 2 pin pairs within ${MODEL_MAX_EL}° of the horizon` };
+  let sn = 0, cs = 0;
+  for (const q of pts) { sn += Math.sin(q.az * D2R); cs += Math.cos(q.az * D2R); }
+  const ref = Math.atan2(sn, cs) / D2R;
+  for (const q of pts) q.al = (ref + wrap180(q.az - ref)) * D2R;
+  const n = pts.length, ma = pts.reduce((m, q) => m + q.al, 0) / n, mu = pts.reduce((m, q) => m + q.u, 0) / n;
+  let sxx = 0, sxy = 0;
+  for (const q of pts) { sxx += (q.al - ma) ** 2; sxy += (q.al - ma) * (q.u - mu); }
+  if (!(Math.sqrt(sxx / n) >= MODEL_MIN_SPREAD * D2R)) return { err: `needs pins spread over more azimuth (std ${MODEL_MIN_SPREAD}° or more)` };
+  const b = sxy / sxx, a = mu - b * ma, vf = fitVertical(pts, Math.abs(b)), bv = vf.bv, c = vf.c;
+  if (![a, b, c].every(isFinite) || bv === 0) return { err: 'gave no finite fit' };
+  const m = { a, b, bv, c, ref, g, frame, excluded, vOwn: vf.own, bh: Math.abs(b) };
+  const res = pts.map(q => Math.hypot(q.u - (a + b * q.al), q.v - (c - bv * Math.tan(q.el * D2R))));
+  m.resMean = res.reduce((x, r) => x + r, 0) / n;
+  m.resMax = Math.max(...res);
+  return m;
+}
+// Vertical part of the model, row = c - bv·tan(el): a panorama is often taller or shorter per degree
+// than wide (stitcher, lens), so bv gets its own fit when the pins differ enough in height (std of
+// tan(el) at least tan 4°) and the fit stays within 0.5..2x the horizontal scale bh; otherwise bv = bh.
+const MODEL_MIN_VSPREAD = Math.tan(4 * Math.PI / 180);
+function fitVertical(pts, bh) {
+  const n = pts.length;
+  const cFor = bv => n ? pts.reduce((m, q) => m + q.v + bv * Math.tan(q.el * D2R), 0) / n : NaN;
+  if (n >= 2) {
+    const ts = pts.map(q => Math.tan(q.el * D2R)), mt = ts.reduce((x, t) => x + t, 0) / n, mv = pts.reduce((x, q) => x + q.v, 0) / n;
+    let stt = 0, stv = 0;
+    pts.forEach((q, i) => { stt += (ts[i] - mt) ** 2; stv += (ts[i] - mt) * (q.v - mv); });
+    const bv = -stv / stt;
+    if (Math.sqrt(stt / n) >= MODEL_MIN_VSPREAD && isFinite(bv) && bv >= 0.5 * bh && bv <= 2 * bh) return { bv, c: cFor(bv), own: true };
+  }
+  return { bv: bh, c: cFor(bh), own: false };
+}
+// Direction -> L2 point by the model; NaN near the zenith or nadir, where the cylinder has no image.
+function modelAzEl(m, az, el, out) {
+  if (Math.abs(el) > 85) { out[0] = out[1] = NaN; return; }
+  out[0] = m.a + m.b * (m.ref + wrap180(az - m.ref)) * D2R;
+  out[1] = m.c - m.bv * Math.tan(el * D2R);
+}
+function modelAt(m, x, y, out) { const d = pixelDir(m.g, m.frame, x, y); modelAzEl(m, d.h, d.v, out); }
+// The full L1 -> L2 map of a warp: the spline alone, or the pano model plus the local correction on the residuals.
+function mapL1(fit, x, y, out) {
+  tpsEval(fit.t, x / fit.norm, y / fit.norm, out);
+  out[0] *= fit.norm; out[1] *= fit.norm;
+  if (fit.model) { const o = [0, 0]; modelAt(fit.model, x, y, o); out[0] += o[0]; out[1] += o[1]; }
+}
+
 /* ---------- WARP IT ---------- */
-function warpIt() {
+function setPanoAxis(axis) {
+  state.panoAxis = axis;
+  document.querySelectorAll('#axisToggle button').forEach(b => b.classList.toggle('on', b.dataset.axis === axis));
+}
+document.querySelectorAll('#axisToggle button').forEach(b => b.addEventListener('click', () => {
+  if (b.dataset.axis === state.panoAxis) return;
+  setPanoAxis(b.dataset.axis); pinsChanged(true); rewarpAfterToggle();
+}));
+function setPanoModel(on) {
+  state.panoModel = on;
+  $('chkFrame').disabled = !on;
+  $('lblFrame').classList.toggle('off', !on);
+  $('rowAxis').classList.toggle('off', !on);   // the axis only matters to the model
+  document.querySelectorAll('#axisToggle button').forEach(b => { b.disabled = !on; });
+  $('lblFrame').title = on
+    ? "Set the panorama's width yourself: two lines in L2 mark where L1's left and right edges fall; drag them. The L1 preset model then takes its horizontal scale from the lines and only the horizon row from the pins"
+    : 'Needs the L1 preset: switch Use L1 preset on to set the frame width';
+  if (views.B) views.B.draw();
+  document.querySelectorAll('#modelToggle button').forEach(b => b.classList.toggle('on', (b.dataset.model === 'on') === on));
+}
+document.querySelectorAll('#modelToggle button').forEach(b => b.addEventListener('click', () => {
+  const on = b.dataset.model === 'on';
+  if (on === state.panoModel) return;
+  setPanoModel(on); pinsChanged(true); rewarpAfterToggle(); updateCalibNote();
+}));
+// After a warp, the model switches warp again at once so their effect shows without WARP IT.
+function rewarpAfterToggle() { if (state.warp && !$('btnWarp').disabled) warpIt(); }
+async function warpIt() {
   const A = state.img.A, B = state.img.B;
   const pairs = completePairs();
-  // inverse mapping: for every L1 pixel find where to sample L2
-  const src = pairs.map(p => [p.a.x, p.a.y]), dst = pairs.map(p => [p.b.x, p.b.y]);
-  if ($('chkFrame').checked) {
-    for (const [u, v] of [[0,0],[0.5,0],[1,0],[1,0.5],[1,1],[0.5,1],[0,1],[0,0.5]]) {
-      src.push([u * A.width, v * A.height]); dst.push([u * B.width, v * B.height]);
+  // the model, when switched on and possible
+  let model = null, modelNote = '';
+  if (state.panoModel) {
+    await presetsReady;
+    const g = canGeometry();
+    if (!g) modelNote = 'L1 preset not used: no calibration for this L1, plain spline.';
+    else {
+      const m = fitPanoModel(pairs, g, state.panoAxis, frameActive() ? state.frameCols : null);
+      if (m.err) modelNote = `L1 preset not used: the panorama model ${m.err}, plain spline.`;
+      else model = m;
     }
   }
   const norm = Math.max(A.width, A.height);
-  const Pn = src.map(p => [p[0] / norm, p[1] / norm]);
-  const Qn = dst.map(p => [p[0] / norm, p[1] / norm]);
   const sv = +$('rngSmooth').value / 100, lambda = sv * sv * 0.05;
-  const t = tpsFit(Pn, Qn, lambda);
+  // inverse mapping: for every L1 pixel find where to sample L2; with the model the spline maps
+  // L1 to the remainder (pin's L2 position minus the model's prediction). Pins beyond the model's
+  // elevation limit have no usable remainder and are left out of the spline.
+  function splineFit(model) {
+    const o2 = [0, 0], src = [], dst = [];
+    let skipped = 0;
+    const add = (x, y, u, v, isPin) => {
+      if (model) {
+        const d = pixelDir(model.g, model.frame, x, y);
+        modelAzEl(model, d.h, d.v, o2);
+        if (Math.abs(d.v) > MODEL_MAX_EL || !isFinite(o2[0]) || !isFinite(o2[1])) { if (isPin) skipped++; return; }
+        u -= o2[0]; v -= o2[1];
+      }
+      src.push([x, y]); dst.push([u, v]);
+    };
+    for (const p of pairs) add(p.a.x, p.a.y, p.b.x, p.b.y, true);
+    // under the model a local correction (any number of pins, none with the frame lines); alone the spline
+    if (model && (src.length || model.fromFrame)) {
+      const t = rbfFit(src.map(p => [p[0] / norm, p[1] / norm]), dst.map(p => [p[0] / norm, p[1] / norm]), lambda * 5);
+      const ok = t && [...t.wx, ...t.wy].every(isFinite);
+      return { t: ok ? t : null, src, skipped };
+    }
+    if (src.length < 3) return { t: null, src, skipped };
+    const t = tpsFit(src.map(p => [p[0] / norm, p[1] / norm]), dst.map(p => [p[0] / norm, p[1] / norm]), lambda);
+    const ok = t && [...t.wx, ...t.wy].every(isFinite);
+    return { t: ok ? t : null, src, skipped };
+  }
+  let sf = splineFit(model);
+  if (model && !sf.t) {
+    // the model's remainder gave no usable spline: plain spline instead, and say so
+    model = null; sf = splineFit(null);
+    modelNote = 'L1 preset not used: the correction on its remainder had no finite solution, plain spline.';
+  }
+  const t = sf.t, src = sf.src;
   if (!t) { setStatus('Degenerate pin layout (collinear or duplicate pins).', 'err'); return; }
+  if (model && sf.skipped) modelNote = `${sf.skipped} pin pair${sf.skipped > 1 ? 's' : ''} more than ${MODEL_MAX_EL}° from the horizon left out of the model and the spline.`;
 
   setStatus('Warping...');
   setTimeout(() => {
     const t0 = performance.now();
     const W = A.width, H = A.height;
-    const { canvas: out, gx, gy, gw, gh, STEP } = renderWarp({ t, norm }, W, H);
+    const fit = { t, norm, model };
+    const { canvas: out, gx, gy, gw, gh, STEP } = renderWarp(fit, W, H);
     state.warp = out; state.warpStale = false; $('staleNote').hidden = true;
-    state.warpFit = { t, norm, scale: l2Density(gx, gy, gw, gh, STEP) };
+    fit.scale = l2Density(gx, gy, gw, gh, STEP);
+    state.warpFit = fit;
     edges.B = null; edges.canvas = null;
 
     // residuals in L1 px: the miss between the blue pin and where the fitted map sends its red twin
@@ -1070,37 +1485,67 @@ function warpIt() {
     // differences, 1 L1 px apart). Unlike L2 px, the figure doesn't depend on the photo's resolution.
     const o = [0, 0], px = [0, 0], mx = [0, 0], py = [0, 0], my = [0, 0];
     for (const p of pairs) {
-      const ax = p.a.x / norm, ay = p.a.y / norm, h = 0.5 / norm;
-      tpsEval(t, ax, ay, o);
-      tpsEval(t, ax + h, ay, px); tpsEval(t, ax - h, ay, mx);
-      tpsEval(t, ax, ay + h, py); tpsEval(t, ax, ay - h, my);
-      const j11 = (px[0] - mx[0]) * norm, j21 = (px[1] - mx[1]) * norm;   // d(L2)/d(L1 x), per L1 px
-      const j12 = (py[0] - my[0]) * norm, j22 = (py[1] - my[1]) * norm;   // d(L2)/d(L1 y)
-      const ex = p.b.x - o[0] * norm, ey = p.b.y - o[1] * norm;           // miss in L2 px
+      const ax = p.a.x, ay = p.a.y, h = 0.5;
+      mapL1(fit, ax, ay, o);
+      mapL1(fit, ax + h, ay, px); mapL1(fit, ax - h, ay, mx);
+      mapL1(fit, ax, ay + h, py); mapL1(fit, ax, ay - h, my);
+      const j11 = px[0] - mx[0], j21 = px[1] - mx[1];   // d(L2)/d(L1 x), per L1 px
+      const j12 = py[0] - my[0], j22 = py[1] - my[1];   // d(L2)/d(L1 y)
+      const ex = p.b.x - o[0], ey = p.b.y - o[1];       // miss in L2 px
       const det = j11 * j22 - j12 * j21;
       p.res = Math.abs(det) > 1e-12
         ? Math.hypot((j22 * ex - j12 * ey) / det, (j11 * ey - j21 * ex) / det)
         : Math.hypot(ex, ey);
+      if (!isFinite(p.res)) p.res = null;   // a pin where the model has no direction: no figure
     }
-    const maxRes = Math.max(0, ...pairs.map(p => p.res));
+    const maxRes = Math.max(0, ...pairs.map(p => p.res || 0));
+    showModelInfo(model, modelNote);
     setLayout('review');
     if (state.preview === 'off') setPreview('split');
+    if (!views.B.userMoved) views.B.fit();   // the fit now includes the projected L1 range
     renderList(); redraw(); updateButtons();
     setStatus(`L2 warped to ${W}×${H} from ${src.length} pairs in ${Math.round(performance.now() - t0)} ms` +
+      (model ? ' with the L1 preset' : state.panoModel ? ' with the plain spline, L1 preset not used' : '') +
       (lambda > 0 ? ` · max residual ${maxRes.toFixed(1)} px (L1)` : ''), 'ok');
   }, 20);
 }
+// Step 3 line after a warp: the panorama estimate and how far the pins sit from the model alone.
+function showModelInfo(m, note) {
+  const el = $('modelInfo');
+  if (!m) { el.innerHTML = note ? `<span class="dim">${note}</span>` : ''; return; }
+  const pxDeg = m.bh * D2R, span = state.img.B.width / pxDeg;
+  const fromFrame = m.fromFrame ? `<br>width from frame lines · ${Math.abs(m.spanDeg).toFixed(0)}°${m.noPinsForC ? ' · no pins for the horizon, set to L2\'s middle' : ''}` : '';
+  const vInfo = m.vOwn ? ` · <span title="The pins' heights give the panorama its own vertical scale, this many times the horizontal one">height ×${(m.bv / m.bh).toFixed(2)}</span>` : '';
+  el.innerHTML = `pano ${Math.round(span)}° · ${pxDeg.toFixed(1)} px/° · ${m.frame === 'can' ? 'can horizon' : 'horizon'} y ${Math.round(m.c)} · ${m.frame === 'can' ? 'can' : 'level'} axis` + vInfo +
+    `<br><span class="dim" title="Distance of each blue pin from where the L1 preset model alone puts its red twin, in L2 px; the local correction takes up this remainder">model residual mean ${isFinite(m.resMean) ? m.resMean.toFixed(1) : '-'} · max ${isFinite(m.resMax) ? m.resMax.toFixed(1) : '-'} px (L2)</span>` +
+    fromFrame + (note ? `<br><span class="dim">${note}</span>` : '');
+}
 // Resamples L2 into the L1 geometry at Wout×Hout output pixels (L1 size, or scaled up for export).
-// The spline is evaluated on a coarse grid in output pixels and interpolated bilinearly in between.
+// The map is evaluated on a coarse grid in output pixels and interpolated bilinearly in between.
+// Output pixels whose L2 point falls outside L2 (or has no model direction) stay transparent.
 function renderWarp(fit, Wout, Hout) {
-  const { t, norm } = fit, A = state.img.A, B = state.img.B;
+  const { t, norm, model } = fit, A = state.img.A, B = state.img.B;
   const STEP = 4, kx = A.width / Wout, ky = A.height / Hout;   // output px -> L1 px
   const W = Wout, H = Hout;
   const gw = Math.ceil(W / STEP) + 1, gh = Math.ceil(H / STEP) + 1;
-  const gx = new Float32Array(gw * gh), gy = new Float32Array(gw * gh), o = [0, 0];
+  const gx = new Float32Array(gw * gh), gy = new Float32Array(gw * gh), o = [0, 0], om = [0, 0];
   for (let j = 0; j < gh; j++) for (let i = 0; i < gw; i++) {
     tpsEval(t, (i * STEP * kx) / norm, (j * STEP * ky) / norm, o);
-    gx[j * gw + i] = o[0] * norm; gy[j * gw + i] = o[1] * norm;
+    if (!model) { gx[j * gw + i] = o[0] * norm; gy[j * gw + i] = o[1] * norm; continue; }
+    modelAt(model, i * STEP * kx, j * STEP * ky, om);
+    gx[j * gw + i] = o[0] * norm + om[0]; gy[j * gw + i] = o[1] * norm + om[1];
+  }
+  // with the model, a grid cell across the azimuth seam (half a turn from the pins) or without a
+  // direction is not interpolated
+  let bad = null;
+  if (model) {
+    const seam = 180 * D2R * (model.bh || model.bv);
+    bad = new Uint8Array(gw * gh);
+    for (let j = 0; j < gh - 1; j++) for (let i = 0; i < gw - 1; i++) {
+      const k = j * gw + i, xs = [gx[k], gx[k + 1], gx[k + gw], gx[k + gw + 1]];
+      if (xs.some(v => !isFinite(v)) || !isFinite(gy[k] + gy[k + 1] + gy[k + gw] + gy[k + gw + 1])
+        || Math.max(...xs) - Math.min(...xs) > seam) bad[k] = 1;
+    }
   }
   // source pixels
   const sc = document.createElement('canvas'); sc.width = B.width; sc.height = B.height;
@@ -1113,11 +1558,12 @@ function renderWarp(fit, Wout, Hout) {
     for (let x = 0; x < W; x++) {
       const gi = (x + 0.5) / STEP, i0 = Math.floor(gi), fi = gi - i0;
       const k = j0 * gw + i0;
+      const o4 = (y * W + x) * 4;
+      if (bad && bad[k]) { d[o4 + 3] = 0; continue; }
       // pixel centres: sample at (x+0.5, y+0.5) in L1, map, then sample L2 centred
       const sx = (gx[k] * (1 - fi) + gx[k + 1] * fi) * (1 - fj) + (gx[k + gw] * (1 - fi) + gx[k + gw + 1] * fi) * fj;
       const sy = (gy[k] * (1 - fi) + gy[k + 1] * fi) * (1 - fj) + (gy[k + gw] * (1 - fi) + gy[k + gw + 1] * fi) * fj;
       const px = sx - 0.5, py = sy - 0.5;
-      const o4 = (y * W + x) * 4;
       if (px < -0.5 || py < -0.5 || px > SW - 0.5 || py > SH - 0.5) { d[o4 + 3] = 0; continue; }
       const x0 = Math.max(0, Math.min(SW - 1, Math.floor(px))), y0 = Math.max(0, Math.min(SH - 1, Math.floor(py)));
       const x1 = Math.min(SW - 1, x0 + 1), y1 = Math.min(SH - 1, y0 + 1);
@@ -1138,13 +1584,144 @@ function l2Density(gx, gy, gw, gh, STEP) {
   const B = state.img.B, v = [];
   for (let j = 0; j < gh - 1; j++) for (let i = 0; i < gw - 1; i++) {
     const k = j * gw + i, x = gx[k], y = gy[k];
-    if (x < 0 || y < 0 || x > B.width || y > B.height) continue;
+    if (!(x >= 0 && y >= 0 && x <= B.width && y <= B.height)) continue;
     const det = (gx[k + 1] - x) * (gy[k + gw] - y) - (gx[k + gw] - x) * (gy[k + 1] - y);
+    if (!isFinite(det)) continue;
     v.push(Math.sqrt(Math.abs(det)) / STEP);
   }
   if (!v.length) return 1;
   v.sort((a, b) => a - b);
   return v[v.length >> 1];
+}
+
+/* ---------- pano model guides on L2 ---------- */
+// After a model warp, L2 shows where L1 reaches: dashed verticals at the left and right edge of
+// L1's azimuth range (at its horizon row), the horizon (row c) and the Sun's path at the equinox
+// (declination 0) for the preset's latitude, above the horizon only. All may run past L2's edges.
+function modelGuides() {
+  const f = state.warpFit, m = f && f.model;
+  if (!m || state.warpStale) return null;   // pins or the switch changed since the model warp
+  if (m.guides) return m.guides;
+  const g = m.g, fr = m.frame;
+  const rowOf = v => m.c - m.bv * Math.tan(v * D2R);
+  // L1's range is continuous from its centre column, so the edges unwrap around the centre
+  const mid = pixelDir(g, fr, g.cx, g.cyE).h, midU = m.ref + wrap180(mid - m.ref);
+  const edgeCol = x => m.a + m.b * (midU + wrap180(pixelDir(g, fr, x, g.cyE).h - mid)) * D2R;
+  const edges = [edgeCol(0), edgeCol(g.W)];
+  // a world curve in the model's frame: split where it crosses the seam or leaves the cylinder
+  const curve = (pts) => {
+    const segs = []; let seg = null, prevU = null;
+    for (const w of pts) {
+      if (!w) { seg = null; prevU = null; continue; }
+      const d = worldToFrame(g, fr, w.az, w.el), u = m.ref + wrap180(d.h - m.ref);
+      if (Math.abs(d.v) > 85 || (prevU !== null && Math.abs(u - prevU) > 90)) seg = null;
+      prevU = u;
+      if (Math.abs(d.v) > 85) continue;
+      if (!seg) { seg = []; segs.push(seg); }
+      seg.push({ x: m.a + m.b * u * D2R, y: rowOf(d.v) });
+    }
+    return segs;
+  };
+  // horizon: a straight row c in the level frame, a curve through the tilted can frame
+  const hz = [];
+  for (let az = 0; az <= 360; az += 0.5) hz.push({ az, el: 0 });
+  const horizonCurve = fr === 'can' ? curve(hz) : null;
+  // equinox path: hour angle every 0.25 deg, apparent elevation (Saemundsson refraction as in the viewer)
+  const phi = Math.max(-89.9, Math.min(89.9, g.lat === 0 ? 0.1 : g.lat)) * D2R;
+  const sunPts = [];
+  for (let hd = -180; hd <= 180; hd += 0.25) {
+    const H = hd * D2R, sinEl = Math.cos(phi) * Math.cos(H);
+    const elT = Math.asin(sinEl) / D2R;
+    const el = elT + (elT >= -1 ? Math.max(0, 1.02 / Math.tan((elT + 10.3 / (elT + 5.11)) * D2R) / 60) : 0);
+    let az = Math.acos(Math.max(-1, Math.min(1, (-Math.sin(phi) * sinEl) / (Math.cos(phi) * Math.cos(elT * D2R))))) / D2R;
+    if (Math.sin(H) > 0) az = 360 - az;
+    sunPts.push(el < 0 ? null : { az, el });
+  }
+  const segs = curve(sunPts);
+  // the L1 frame mapped by the model alone, for Fit
+  const o = [0, 0], frame = [];
+  for (let i = 0; i <= 32; i++) for (const [x, y] of [[i / 32 * g.W, 0], [i / 32 * g.W, g.H], [0, i / 32 * g.H], [g.W, i / 32 * g.H]]) {
+    modelAt(m, x, y, o); if (isFinite(o[0]) && isFinite(o[1])) frame.push({ x: o[0], y: o[1] });
+  }
+  m.guides = { edges, horizon: m.c, horizonCurve, sun: segs, frame };
+  return m.guides;
+}
+// Bounds for Fit on L2: the image plus the projected L1 range, or null without a model warp.
+// Vertically L1 reaches far up and down (tan of the elevation), so its range counts only up to
+// 45 degrees above and below the horizon.
+function modelGuideBounds() {
+  const gd = modelGuides(), B = state.img.B, m = state.warpFit && state.warpFit.model;
+  if (!gd || !B) return null;
+  const lo = Math.min(...gd.edges), hi = Math.max(...gd.edges), cap = m.bv;   // tan 45 deg = 1
+  let x0 = Math.min(0, lo), x1 = Math.max(B.width, hi), y0 = Math.min(0, gd.horizon), y1 = Math.max(B.height, gd.horizon);
+  for (const p of gd.frame) {
+    if (p.x < lo || p.x > hi) continue;
+    const y = Math.max(gd.horizon - cap, Math.min(gd.horizon + cap, p.y));
+    y0 = Math.min(y0, y); y1 = Math.max(y1, y);
+  }
+  return { x0, y0, x1, y1 };
+}
+// Frame width lines in L2: red dashed like the model's edge guides, thicker while hovered or dragged.
+function drawFrameLines(v) {
+  if (!frameActive()) return;
+  const ctx = v.ctx;
+  ctx.save();
+  ctx.font = '11px "Share Tech Mono", monospace'; ctx.textBaseline = 'top';
+  state.frameCols.forEach((col, i) => {
+    const sx = col * v.scale + v.ox, hot = v.frameHot === i || (v.drag && v.drag.kind === 'frame' && v.drag.idx === i);
+    ctx.setLineDash([6, 4]);
+    ctx.lineWidth = (hot ? 2.5 : 1.5) + 2; ctx.strokeStyle = 'rgba(0,0,0,0.55)';
+    ctx.beginPath(); ctx.moveTo(sx, 0); ctx.lineTo(sx, v.h); ctx.stroke();
+    ctx.lineWidth = hot ? 2.5 : 1.5; ctx.strokeStyle = COLOR.A; ctx.stroke();
+    ctx.fillStyle = COLOR.A; ctx.textAlign = i ? 'right' : 'left';
+    ctx.fillText(i ? 'L1 right' : 'L1 left', sx + (i ? -5 : 5), 34);
+  });
+  ctx.restore();
+}
+function frameBounds() {
+  if (!frameActive()) return null;
+  const B = state.img.B, c = state.frameCols;
+  if (Math.min(...c) >= 0 && Math.max(...c) <= B.width) return null;
+  return { x0: Math.min(0, ...c), y0: 0, x1: Math.max(B.width, ...c), y1: B.height };
+}
+function drawModelGuides(v) {
+  const gd = modelGuides();
+  if (!gd) return;
+  const ctx = v.ctx, X = x => x * v.scale + v.ox, Y = y => y * v.scale + v.oy;
+  ctx.save();
+  ctx.font = '11px "Share Tech Mono", monospace'; ctx.textBaseline = 'top';
+  const line = (pts, color, dash, w) => {
+    ctx.setLineDash(dash); ctx.lineWidth = w + 2; ctx.strokeStyle = 'rgba(0,0,0,0.55)';
+    ctx.beginPath(); pts.forEach((p, i) => i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1])); ctx.stroke();
+    ctx.lineWidth = w; ctx.strokeStyle = color; ctx.stroke();
+  };
+  // horizon: across the whole view in the level frame, the world horizon's curve in the can frame
+  ctx.fillStyle = 'rgba(80,220,120,0.95)';
+  if (!gd.horizonCurve) {
+    const hy = Y(gd.horizon);
+    line([[0, hy], [v.w, hy]], 'rgba(80,220,120,0.9)', [], 1.2);
+    ctx.textAlign = 'right'; ctx.fillText('horizon', v.w - 8, hy + 3);
+  } else {
+    let lab = null;
+    for (const sg of gd.horizonCurve) {
+      const pts = sg.map(p => [X(p.x), Y(p.y)]);
+      line(pts, 'rgba(80,220,120,0.9)', [], 1.2);
+      for (const q of pts) if (q[0] >= 0 && q[0] <= v.w - 8 && q[1] >= 0 && q[1] <= v.h && (!lab || q[0] > lab[0])) lab = q;
+    }
+    if (lab) { ctx.textAlign = 'right'; ctx.fillText('horizon', lab[0] - 4, lab[1] + 3); }
+  }
+  // equinox Sun path
+  for (const s of gd.sun) line(s.map(p => [X(p.x), Y(p.y)]), 'rgba(255,210,60,0.95)', [], 1.5);
+  const top = gd.sun.flat().reduce((b, p) => (!b || p.y < b.y ? p : b), null);
+  if (top) { ctx.fillStyle = 'rgba(255,210,60,0.95)'; ctx.textAlign = 'center'; ctx.fillText('equinox', X(top.x), Y(top.y) - 15); }
+  // L1 range edges, dashed, over the whole view height (the draggable frame lines stand in for them)
+  if (!frameActive()) gd.edges.forEach((x, i) => {
+    const sx = X(x);
+    line([[sx, 0], [sx, v.h]], COLOR.A, [6, 4], 1.5);
+    ctx.fillStyle = COLOR.A; ctx.textAlign = i ? 'right' : 'left';
+    ctx.fillText(i ? 'L1 right' : 'L1 left', sx + (i ? -5 : 5), 34);
+  });
+  ctx.restore();
 }
 function exportSize() {
   const A = state.img.A;
@@ -1239,7 +1816,7 @@ function paintSliders() {
   $('rngMix').style.setProperty('--pct', $('rngMix').value + '%');
 }
 paintSliders();
-$('chkFrame').addEventListener('change', () => { pinsChanged(true); });
+$('chkFrame').addEventListener('change', e => { setFrameOn(e.target.checked, true); pinsChanged(true); rewarpAfterToggle(); });
 $('chkPinsOnPreview').addEventListener('change', () => views.A.draw());
 $('selFmt').addEventListener('change', updateButtons);
 setPreview('off');   // the page opens in Place pins, whose default preview is Off (Review warp defaults to Split)
