@@ -871,6 +871,7 @@ function _sgDraw(cv, src) {
   }
 
   // ── Calibration change: the can turned during the exposure (calib-segments.js) ──
+  if (src.solar) _expGapSgDraw(ctx, { px0, py0, pw, ph, dayToX, showLabels: src.showLabels });   // exposure-gap.js
   if (src.solar) _calSegSgDraw(ctx, { px0, py0, pw, ph, dayToX, showLabels: src.showLabels });
 
   // ── Day markers in the plot ──────────────────────────────────────────────────

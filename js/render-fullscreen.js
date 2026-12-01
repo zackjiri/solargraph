@@ -1,6 +1,7 @@
 // ─── Fullscreen for every canvas view ───────────────────────────────────────────────────────────
 // A small square at the right end of the readout (#btnFullscreen), shown whenever a view with a
-// canvas is on screen: Gallery, Analyzer (3D Model, Image, Sun Graph, Sky Dome), Eclipse
+// canvas is on screen (Gallery has no readout: a round #btnGalleryFs in the canvas's top-left corner):
+// Gallery, Analyzer (3D Model, Image, Sun Graph, Sky Dome), Eclipse
 // Visualization, Night Sky Visualization. Not in the Catalogs or without an image.
 // On: the body class app-fullscreen hides the header, the sidebar, the footer and the side panels
 // (css/style.css); the readout stays as the top strip and the canvas fills the rest. The browser's
@@ -58,6 +59,9 @@ function _appFsSet(on) {
   const btn = document.getElementById('btnFullscreen');
   btn.classList.toggle('active', on);
   btn.title = on ? 'Exit fullscreen (Esc)' : 'Fullscreen';
+  const gbtn = document.getElementById('btnGalleryFs');
+  gbtn.classList.toggle('active', on);
+  gbtn.title = btn.title;
   try {
     if (on) _appFsRequestDoc();
     else if (_appFsDocElement()) {
@@ -73,10 +77,14 @@ function _appFsSet(on) {
 function _appFsSync() {
   const ok = _appFsAllowed();
   document.getElementById('btnFullscreen').style.display = ok ? 'flex' : 'none';
+  // Gallery: the canvas corner button (Gallery has no readout strip)
+  const gallery = typeof currentMode !== 'undefined' && currentMode === 'gallery';
+  document.getElementById('btnGalleryFs').style.display = ok && gallery ? 'flex' : 'none';
   if (!ok && _appFsOn) _appFsSet(false);
 }
 
 document.getElementById('btnFullscreen').addEventListener('click', () => _appFsSet(!_appFsOn));
+document.getElementById('btnGalleryFs').addEventListener('click', () => _appFsSet(!_appFsOn));
 document.getElementById('btnTheaterExit').addEventListener('click', () => _appFsSet(false));
 for (const ev of ['fullscreenchange', 'webkitfullscreenchange']) {
   document.addEventListener(ev, () => {
@@ -93,7 +101,7 @@ document.addEventListener('focusin', (e) => { if (_appFsIsText(e.target)) _appFs
 if (window.visualViewport) window.visualViewport.addEventListener('resize', () => { if (_appFsTextFocused()) _appFsTextAt = performance.now(); });
 document.addEventListener('pointerup', (e) => {
   if (!_appFsOn || !_appFsDocLost || _appFsDocElement() || _appFsTextFocused()) return;
-  if (_appFsIsText(e.target) || (e.target && e.target.closest && e.target.closest('#btnFullscreen, #btnTheaterExit'))) return;
+  if (_appFsIsText(e.target) || (e.target && e.target.closest && e.target.closest('#btnFullscreen, #btnGalleryFs, #btnTheaterExit'))) return;
   _appFsDocLost = false;
   _appFsRequestDoc();
 }, true);

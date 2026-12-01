@@ -60,11 +60,12 @@ function draw() {
 
   // Sun arcs – full annual set
   if (showSunArc) {
+    _expGapDraw(W, H);   // days the can did not expose, under the paths (exposure-gap.js)
     drawAllSunArcs(W, H);
     if (showAnalemma) drawAnalemma(W, H);
     // The can turned during the exposure: the change day's path in the periods' colours (calib-segments.js)
     _calSegDrawDividers(W, H);
-  } else _calSegPhotoLines = [];
+  } else { _calSegPhotoLines = []; _expGapPoly = null; }
 
   // Whole-period CHMI mosaic tiles the entire exposure interval - unlike the single-day gradient
   // below, it isn't really "about" the Custom Path date, so it stays visible even with "Custom

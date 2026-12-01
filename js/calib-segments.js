@@ -389,20 +389,30 @@ function _calSegPhotoHover(W, H) {
       }
     }
   }
-  const text = best ? _calSegHint(best.change) : '';
+  // inside the area of days the can did not expose (exposure-gap.js), its story
+  const text = best ? _calSegHint(best.change) : _expGapPhotoHit(mouseX, mouseY);
   if (!text) return;
   ctx.save();
   ctx.font = "11px 'Share Tech Mono'";
-  const tw = ctx.measureText(text).width;
-  let x = mouseX + 14, y = mouseY - 14;
+  // a long hint wraps at word breaks to at most 360 px a line
+  const maxW = Math.min(360, W - 24), lines = [];
+  let line = '';
+  for (const word of text.split(' ')) {
+    const t = line ? line + ' ' + word : word;
+    if (line && ctx.measureText(t).width > maxW) { lines.push(line); line = word; } else line = t;
+  }
+  lines.push(line);
+  const tw = Math.max(...lines.map(l => ctx.measureText(l).width)), LH = 14, bh = 4 + lines.length * LH;
+  let x = mouseX + 14, y = mouseY - 14;   // y: baseline of the first line
   if (x + tw + 10 > W) x = Math.max(2, mouseX - 14 - tw - 10);
   if (y - 16 < 0) y = mouseY + 28;
+  if (y - 13 + bh > H) y = Math.max(13, H - bh + 13);
   ctx.fillStyle = 'rgba(7,9,13,0.85)';
-  ctx.fillRect(x, y - 13, tw + 10, 18);
-  ctx.strokeStyle = _calSegColor(best.change + 1); ctx.lineWidth = 1; ctx.setLineDash([]);
-  ctx.strokeRect(x + 0.5, y - 12.5, tw + 9, 17);
+  ctx.fillRect(x, y - 13, tw + 10, bh);
+  ctx.strokeStyle = best ? _calSegColor(best.change + 1) : EXP_GAP_LINE; ctx.lineWidth = 1; ctx.setLineDash([]);
+  ctx.strokeRect(x + 0.5, y - 12.5, tw + 9, bh - 1);
   ctx.fillStyle = '#ffffff'; ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
-  ctx.fillText(text, x + 5, y);
+  lines.forEach((l, i) => ctx.fillText(l, x + 5, y + i * LH));
   ctx.restore();
 }
 
@@ -450,12 +460,13 @@ function _calSegSgDraw(c, g) {
   cv.addEventListener('mousemove', (e) => {
     const src = typeof _sgActiveSrc !== 'undefined' ? _sgActiveSrc : null;
     let text = '';
-    if (src && src.solar && _calSegLive()) {
+    if (src && src.solar) {
       const r = cv.getBoundingClientRect();
       const x = e.clientX - r.left, y = e.clientY - r.top;
-      for (const mk of _calSegSgMarks) {
+      if (_calSegLive()) for (const mk of _calSegSgMarks) {
         if (y >= mk.py0 && y <= mk.py0 + mk.ph && x >= mk.x0 - 4 && x <= mk.x1 + 4) { text = _calSegHint(mk.change); break; }
       }
+      if (!text) text = _expGapSgHit(x, y);   // days the can did not expose (exposure-gap.js)
     }
     if (cv.title !== text) cv.title = text;
   });
