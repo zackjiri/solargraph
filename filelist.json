@@ -138,7 +138,12 @@
             "chmi_wsi_station": "0-203-0-11721",
             "chmi_extra": [
               "T"
-            ]
+            ],
+            "unexposed": {
+              "from": "2026-02-19",
+              "until": "2026-04-13",
+              "note": "the can was taken down on 19 Feb (its traces end there, compared with CHMI sunshine) and found unopened in the grass near the site on 13 Apr"
+            }
           }
         },
         {
