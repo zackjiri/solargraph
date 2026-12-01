@@ -207,6 +207,8 @@
       {
         "from": "2026-08-25",
         "approx": true,
+        "cause": "dent",
+        "note": "a light dent around the pinhole changed the projection",
         "yaw_deg": 63.0,
         "roll_deg": -10.2
       }
