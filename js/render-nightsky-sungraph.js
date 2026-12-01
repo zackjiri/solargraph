@@ -428,6 +428,30 @@ function _nsSgDrawBodies(ctx, x, y, sunOn, moonOn) {
     if (!moonUp) _nsSgGrey(ctx, x, y, r);
   }
 }
+// The same body on the day strip, at the selected instant: 150 % like the eclipse icons (the
+// Sun with an eclipse over it), the Moon photorealistic (_moonDrawReal: the map, the lit side and
+// Earth's shadow, turned as the observer sees it in the sky by _nsSgMoonProject). Only a body above
+// the horizon: the Sun while it is up, else the Moon while it is up, else nothing (a night without
+// the Moon has no icon). Returns [xLeft, xRight] it covers, or null.
+function _nsSgStripBody(ctx, x, y, sunOn, moonOn) {
+  const r = _nightSkyBodyMinR() * NS_SG_STRIP_ECL_SCALE;
+  const Y = nightSkyYear, M = nightSkyMonth, D = nightSkyDay, H = nightSkyHourUT;
+  const sun = _nightSkySunAzEl(Y, M, D, H), moon = _moonAzEl(Y, M, D, H);
+  const sunUp = _nightSkyDiscAboveHorizon(sun.el, _skySunSemiDiamDeg(Y, M, D, H));
+  const moonUp = _nightSkyDiscAboveHorizon(moon.el, _moonSemiDiamDeg(moon));
+  const ecl = sunOn ? _nsSgSolarEclipse({ year: Y, month: M, day: D, hourUT: H }, r, x, y) : null;
+  const drawSun = sunOn && sunUp, drawMoon = !drawSun && moonOn && moonUp;
+  if (!drawSun && !drawMoon) return null;
+  if (drawSun) _nsSgDrawSunDisc(ctx, x, y, r, true, ecl);
+  if (drawMoon) {
+    const project = _nsSgMoonProject(moon, x, y);
+    // _moonDrawReal adds its light ('screen'): a dark disc under it keeps the tick and the strip's
+    // day bands from showing through
+    ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fillStyle = '#0b0d12'; ctx.fill();
+    _moonDrawReal(ctx, x, y, r, moon, sun, project, _moonShadowOnDisc(moon, r, project));
+  }
+  return [x - r, x + r];
+}
 function _nsSgGrey(ctx, x, y, r) {
   ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2);
   ctx.fillStyle = NS_SG_BELOW_HORIZON_GREY; ctx.fill();
@@ -556,6 +580,121 @@ function _nsSgDrawQuarters(ctx, g, year, sh) {
     }
     _moonDrawDisc(ctx, x, y, r, k, angle, shadow);
   }
+}
+// ── Eclipses on the day strip (with the lunar calendar) ─────────────────────────────────────────
+// On the day of a solar or lunar eclipse the strip shows the eclipsed body, as on the chart, at the
+// eclipse's maximum seen from this place and every 30 min from it, both ways, while the partial
+// phase lasts: for the Sun while the Moon's disc overlaps it, for the Moon while it touches the
+// umbra (a penumbral eclipse: only the maximum). Only the instants with the body above the horizon
+// (_nightSkyDiscAboveHorizon); when no step falls in the visible part, one icon at its deepest
+// instant. Icons at 150 % of the chart's, centred on the strip, at their true
+// solar hour. Per eclipse (new or full Moon of the lunar calendar): [{jd, kind}] of the instants.
+const NS_SG_STRIP_ECL_STEP = 0.5 / 24, NS_SG_STRIP_ECL_SCALE = 1.5;
+let _nsSgStripEclCache = { key: null, map: new Map() };
+function _nsSgStripEclInstants(q) {
+  const key = [LAT, hemisphere, LONG, lonHemisphere].join('|');
+  if (_nsSgStripEclCache.key !== key) _nsSgStripEclCache = { key, map: new Map() };
+  const id = q.q + ':' + q.jd.toFixed(5);
+  if (_nsSgStripEclCache.map.has(id)) return _nsSgStripEclCache.map.get(id);
+  // depth(jd): > 0 while the phase lasts (solar: Moon over the Sun; lunar: Moon in the umbra),
+  // pen(jd) > 0 while a lunar eclipse touches the penumbra; up(jd): the body above the horizon.
+  let depth, pen = null, up;
+  if (q.q === 0) {
+    const r0 = _skyFromJulianDateUT(q.jd);
+    if (Math.abs(_moonEclipticOfDate(_moonJDE(r0.year, r0.month, r0.day, r0.hourUT)).beta) > 1.6) { _nsSgStripEclCache.map.set(id, []); return []; }
+    const sm = (jd) => {
+      const r = _skyFromJulianDateUT(jd);
+      const sun = _nightSkySunAzEl(r.year, r.month, r.day, r.hourUT), moon = _moonAzEl(r.year, r.month, r.day, r.hourUT);
+      const sS = _skySunSemiDiamDeg(r.year, r.month, r.day, r.hourUT), sM = _moonSemiDiamDeg(moon);
+      const sep = Math.acos(Math.max(-1, Math.min(1, _sd3Dot(_skyDomeUnitVec(sun.az, sun.el), _skyDomeUnitVec(moon.az, moon.el))))) / _MOON_D2R;
+      return { d: sS + sM - sep, up: _nightSkyDiscAboveHorizon(sun.el, sS) };
+    };
+    depth = (jd) => sm(jd).d; up = (jd) => sm(jd).up;
+  } else {
+    const r0 = _skyFromJulianDateUT(q.jd);
+    if (Math.abs(_moonEclipticOfDate(_moonJDE(r0.year, r0.month, r0.day, r0.hourUT)).beta) > 1.6) { _nsSgStripEclCache.map.set(id, []); return []; }
+    const ms = (jd) => {
+      const r = _skyFromJulianDateUT(jd);
+      const moon = _moonAzEl(r.year, r.month, r.day, r.hourUT), semi = _moonSemiDiamDeg(moon);
+      const sh = _moonShadow(r.year, r.month, r.day, r.hourUT, moon);
+      const sep = Math.acos(Math.max(-1, Math.min(1, _sd3Dot(_skyDomeUnitVec(moon.az, moon.el), _skyDomeUnitVec(sh.az, sh.el))))) / _MOON_D2R;
+      return { u: sh.umbraDeg + semi - sep, p: sh.penumbraDeg + semi - sep, up: _nightSkyDiscAboveHorizon(moon.el, semi) };
+    };
+    depth = (jd) => ms(jd).u; pen = (jd) => ms(jd).p; up = (jd) => ms(jd).up;
+  }
+  // the maximum: deepest within +-4 h of the new / full Moon (1-min scan, then +-1 min golden section)
+  const f = pen || depth;
+  let best = null, bestV = 0;
+  for (let jd = q.jd - 4 / 24; jd <= q.jd + 4 / 24; jd += 1 / 1440) { const v = f(jd); if (v > bestV) { bestV = v; best = jd; } }
+  const out = [];
+  if (best !== null) {
+    let lo = best - 1 / 1440, hi = best + 1 / 1440;
+    for (let i = 0; i < 30; i++) { const a = lo + (hi - lo) / 3, b = hi - (hi - lo) / 3; if (f(a) > f(b)) hi = b; else lo = a; }
+    const jdMax = (lo + hi) / 2, kind = q.q === 0 ? 'sun' : 'moon';
+    if (depth(jdMax) > 0) {
+      for (const dir of [-1, 1]) {
+        for (let k = dir < 0 ? 0 : 1; ; k++) {
+          const jd = jdMax + dir * k * NS_SG_STRIP_ECL_STEP;
+          if (depth(jd) <= 0) break;
+          if (up(jd)) out.push({ jd, kind });
+        }
+      }
+    } else if (up(jdMax)) out.push({ jd: jdMax, kind });   // penumbral only: the maximum
+    // Visible only between the steps (an eclipse at sunset: 2028 Jan 26 from Brno is visible ~10
+    // min before sunset, its maximum an hour after it): one icon at the deepest visible instant.
+    // The Sun: _nsSgEclipseMax, where the chart puts it with ECLIPSE MAX; the Moon: a 1-min scan,
+    // then the horizon crossing by bisection.
+    if (!out.length && kind === 'sun') {
+      const vis = _nsSgEclipseMax(q.jd);   // the chart's own instant
+      if (vis !== null) out.push({ jd: vis, kind });
+    } else if (!out.length) {
+      let vis = null, visV = 0;
+      for (let jd = q.jd - 4 / 24; jd <= q.jd + 4 / 24; jd += 1 / 1440) {
+        const v = f(jd);
+        if (v > visV && up(jd)) { visV = v; vis = jd; }
+      }
+      if (vis !== null) {
+        for (const side of [-1, 1]) {   // deepest at the horizon: the last instant still up
+          if (up(vis + side / 1440)) continue;
+          let a = vis, b = vis + side / 1440;
+          for (let i = 0; i < 20; i++) { const m = (a + b) / 2; if (up(m)) a = m; else b = m; }
+          if (f(a) >= f(vis)) vis = a;
+        }
+        out.push({ jd: vis, kind });
+      }
+    }
+    out.sort((a, b) => a.jd - b.jd);
+  }
+  _nsSgStripEclCache.map.set(id, out);
+  return out;
+}
+// Draws the active day's eclipse icons on the strip; returns [xLeft, xRight] they cover, or null.
+function _nsSgStripEclipses(ctx, g, year, d) {
+  const c = _nsSgDate(year, d);
+  // UT of true solar 0h on that date, as _nsSgMoonSolarDay
+  const start = _skyToJulianDateUT(c.year, c.month, c.day, -_nsSgEotNoon(year, d) / 60 - lonHemisphere * LONG / 15);
+  const qs = [];
+  for (const y of [year - 1, year, year + 1]) for (const q of _nsSgQuarters(y)) {
+    if ((q.q === 0 || q.q === 2) && q.jd > start - 0.5 && q.jd < start + 1.5) qs.push(q);
+  }
+  const R = _nightSkyBodyMinR() * NS_SG_STRIP_ECL_SCALE, y0 = g.laneY + g.recapH / 2;
+  let xl = Infinity, xr = -Infinity;
+  for (const q of qs) for (const ev of _nsSgStripEclInstants(q)) {
+    const t = (ev.jd - start) * 24;
+    if (t < 0 || t > 24) continue;
+    const x = g.xh(t), at = _skyFromJulianDateUT(ev.jd);
+    if (ev.kind === 'sun') {
+      const ecl = _nsSgSolarEclipse(at, R, x, y0);
+      _nsSgDrawSunDisc(ctx, x, y0, R, true, ecl);
+    } else {
+      const moon = _moonAzEl(at.year, at.month, at.day, at.hourUT), sun = _nightSkySunAzEl(at.year, at.month, at.day, at.hourUT);
+      const project = _nsSgMoonProject(moon, x, y0);
+      const k = _moonPhase(_moonJDE(at.year, at.month, at.day, at.hourUT)).k;
+      _moonDrawDisc(ctx, x, y0, R, k, _moonBrightLimbAngle(moon, sun, project), _moonShadowOnDisc(moon, R, project, at));
+    }
+    xl = Math.min(xl, x - R); xr = Math.max(xr, x + R);
+  }
+  return xl < xr ? [xl, xr] : null;
 }
 // ── Thin crescent around the new Moon (with the lunar calendar) ──────────────────────────────────
 // Odeh's criterion (2004, Experimental Astronomy 18, 39-64), fitted to 737 observations: at the best
@@ -951,13 +1090,20 @@ function _nsSgSource() {
         ctx.fillStyle = _nsSgGcFill(k, _sgEmphBand === 'gc' + NS_SG_GC_LEVELS[k]);
         for (const iv of ivs) ctx.fillRect(g.xh(iv[0]), g.laneY, g.xh(iv[1]) - g.xh(iv[0]), g.recapH);
       });
+      // Eclipses on the strip, with the lunar calendar as on the chart; the date label keeps clear of them.
+      const eclSpan = moonOn && showNightSkyLunarCalendar ? _nsSgStripEclipses(ctx, g, year, g.activeDay) : null;
       // The selected instant on the strip (true solar time), when the strip shows the selected day.
       const tSun = L.hour + shift(today) - clock(0, today);
       if (customOn && (sunOn || moonOn) && g.activeDay === today && tSun >= 0 && tSun <= 24) {
         const x = g.xh(tSun), top = (moonDays && !moonOnly) ? g.thinY : g.laneY;
         ctx.strokeStyle = sunOn ? '#e8a020' : '#f4eab8'; ctx.lineWidth = 2;
         ctx.beginPath(); ctx.moveTo(x, top); ctx.lineTo(x, g.laneY + g.recapH); ctx.stroke();
+        // the selected instant's body, as on the chart, over its tick (the label keeps clear of it too)
+        const bs = _nsSgStripBody(ctx, x, g.laneY + g.recapH / 2, sunOn, moonOn);
+        const spans = [eclSpan, bs].filter(Boolean);
+        return spans.length ? { labelAvoid: spans } : null;
       }
+      return eclSpan ? { labelAvoid: [eclSpan] } : null;
     },
     afterDraw: (activeDay) => {
       if (_nsSgCursorPt) _nsSgReadout(_nsSgCursorPt);   // keep the cursor's date/time on the readout

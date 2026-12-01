@@ -972,7 +972,8 @@ function _sgDraw(cv, src) {
     }
     // thinY/thinH: the thin lane right above the strip (the CHMI line's place), free for a source
     // that has no CHMI (Night Sky draws the Moon there when the strip shows the Sun).
-    if (src.drawStripExtra) src.drawStripExtra(ctx, { activeDay, laneY, recapH, px0, pw, xh, thinY: chmiLaneY, thinH: chmiStripH, border: pal.border });
+    // It may return { labelAvoid: [[x0, x1], ...] }: spans (icons) the date label keeps clear of.
+    const stripExtra = src.drawStripExtra ? src.drawStripExtra(ctx, { activeDay, laneY, recapH, px0, pw, xh, thinY: chmiLaneY, thinH: chmiStripH, border: pal.border }) : null;
     ctx.strokeStyle = pal.border; ctx.lineWidth = 1; ctx.strokeRect(px0, laneY, pw, recapH);
 
     // Centered date label — readable on any band (white fill + dark outline).
@@ -982,7 +983,18 @@ function _sgDraw(cv, src) {
     ctx.font = "bold 11px 'Share Tech Mono', monospace";
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.fillStyle = '#ff3b30';   // red, no outline/shadow (contrast on the strip)
-    ctx.fillText(label, px0 + pw / 2, laneY + recapH / 2);
+    let labelX = px0 + pw / 2;
+    const spans = stripExtra && stripExtra.labelAvoid;
+    if (spans) {
+      // over a span: to the side of the spans it covers with more room
+      const half = ctx.measureText(label).width / 2 + 6;
+      const hit = spans.filter(s => labelX + half > s[0] && labelX - half < s[1]);
+      if (hit.length) {
+        const a = Math.min(...hit.map(s => s[0])), b = Math.max(...hit.map(s => s[1]));
+        labelX = (a - px0 >= px0 + pw - b) ? Math.max(px0 + half, a - half) : Math.min(px0 + pw - half, b + half);
+      }
+    }
+    ctx.fillText(label, labelX, laneY + recapH / 2);
 
     // ── Hour axis under the strip: every 2 h of the selected convention ──────────────
     // The strip stays in true solar time; the ticks sit where the displayed clock (src.disp, one
