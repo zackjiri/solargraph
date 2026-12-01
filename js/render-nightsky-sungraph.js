@@ -972,8 +972,10 @@ function _nsSgSource() {
     placeCaption: (p) => {
       if (_nsExportBusy) return;
       const b = document.getElementById('nsSgDstBtn');
-      b.hidden = !p;
-      if (!p) return;
+      // only while this Sun Graph is on screen: leaving Night Sky redraws it once more after
+      // exitNightSkySunGraph has hidden the button (exitNightSkyVisualization -> drawNightSky)
+      b.hidden = !p || !document.getElementById('sgLegendWrap').classList.contains('ns-sungraph');
+      if (b.hidden) return;
       _nsSgDstSync(year);
       b.style.left = Math.round(p.x + NS_SG_DST_BTN_GAP) + 'px';
       b.style.top = Math.round(p.y - 4 - 11) + 'px';   // the 22 px button centred on the caption (its middle ~4 px over the baseline)
