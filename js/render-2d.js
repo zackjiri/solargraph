@@ -330,14 +330,23 @@ function _imgChmiEnsureMosaic(W, H) {
   // instead of recomputing (each day's own row also serves as its neighbours' pPrev/pNext).
   const posGrid = new Array(days.length);
   // Each day with the calibration segment of that day (calib-segments.js).
-  for (let i = 0; i < days.length; i++) {
-    const delta = pathDeclination(days[i]);
+  const segOf = days.map(d => _calSegForDoy(d));
+  const projRow = (d, seg) => {
+    const delta = pathDeclination(d);
     const row = new Array(nH);
-    _calSegWith(_calSegForDoy(days[i]), () => {
+    _calSegWith(seg, () => {
       for (let j = 0; j < nH; j++) row[j] = _imgChmiPoint(Hsteps[j], delta, phi, W);
     });
-    posGrid[i] = row;
-  }
+    return row;
+  };
+  for (let i = 0; i < days.length; i++) posGrid[i] = projRow(days[i], segOf[i]);
+  // At a calibration change the neighbouring day lies in the other segment, where the paths jump.
+  // A tile's edge there sits halfway to that neighbour's path drawn with the tile's own segment, so
+  // the bands on both sides keep their normal thickness and the jump between them stays empty.
+  const ownNeighbour = (i, k) => {
+    if (k < 0 || k >= days.length) return null;
+    return segOf[k] === segOf[i] ? posGrid[k] : projRow(days[k], segOf[i]);
+  };
 
   const off = document.createElement('canvas');
   off.width  = Math.max(1, Math.round(W * canvasRES));
@@ -351,8 +360,8 @@ function _imgChmiEnsureMosaic(W, H) {
     const bySlot = _imgChmiSlotsFor(chmiByDoy, d);
     const hasDay = bySlot !== null;
     const rowMid  = posGrid[i];
-    const rowPrev = i > 0 ? posGrid[i - 1] : null;
-    const rowNext = i < days.length - 1 ? posGrid[i + 1] : null;
+    const rowPrev = ownNeighbour(i, i - 1);
+    const rowNext = ownNeighbour(i, i + 1);
 
     let prevTop = null, prevBot = null, prevSec = 0, prevHasVal = true;
     for (let j = 0; j < nH; j++) {
@@ -696,7 +705,12 @@ function drawHorizon(W, H) {
   }
 }
 
+// The crosshair runs with the segment that reads the pixel (_calSegHover, calib-segments.js), so its
+// isolines match the readout.
 function drawCrosshair(W, H) {
+  _calSegWith(_calSegHover.seg, () => _drawCrosshairIn(W, H));
+}
+function _drawCrosshairIn(W, H) {
   const mx = mouseX;
   const my = mouseY;
 

@@ -51,7 +51,9 @@ container.addEventListener('mousemove', (e) => {
   mouseX = (px - b.ox) * canvasLW / b.iw;   // map to logical px (not the super-res backing store)
   mouseY = (py - b.oy) * canvasLH / b.ih;
 
-  const { beta_deg, theta_deg, azimut_world } = pixelToAzEl(mouseX, mouseY);
+  // With calibration changes, the segment whose own days cover this pixel (calib-segments.js).
+  _calSegHover = _calSegPixel(mouseX, mouseY);
+  const { beta_deg, theta_deg, azimut_world } = _calSegWith(_calSegHover.seg, () => pixelToAzEl(mouseX, mouseY));
 
   // Valid for any canvas pixel (full-sphere projection)
   const inRange = Math.abs(beta_deg) < 180;
@@ -62,7 +64,8 @@ container.addEventListener('mousemove', (e) => {
     : (azimut_world + 180) % 360;
 
   // Inverse solar: use raw world azimuth (before hemisphere display shift)
-  const sol = inRange && theta_deg >= 0
+  // In the jump between the paths before and after a calibration change no day applies.
+  const sol = inRange && theta_deg >= 0 && !_calSegHover.gap
     ? inverseSolar(azimut_world, theta_deg, effectiveLat())
     : null;
 
@@ -176,8 +179,8 @@ function updateInfoReadout() {
 
   let trueHour, doy;
   if (mouseX >= 0) {
-    const { beta_deg, theta_deg, azimut_world } = pixelToAzEl(mouseX, mouseY);
-    if (Math.abs(beta_deg) >= 180 || theta_deg < 0) { elSSV.textContent = '—'; elT.textContent = '—'; elT.style.color = ''; return; }
+    const { beta_deg, theta_deg, azimut_world } = _calSegWith(_calSegHover.seg, () => pixelToAzEl(mouseX, mouseY));
+    if (Math.abs(beta_deg) >= 180 || theta_deg < 0 || _calSegHover.gap) { elSSV.textContent = '—'; elT.textContent = '—'; elT.style.color = ''; return; }
     const sol = inverseSolar(azimut_world, theta_deg, effectiveLat());
     if (!sol) { elSSV.textContent = '—'; elT.textContent = '—'; elT.style.color = ''; return; }
     trueHour = sol.hourTrue;

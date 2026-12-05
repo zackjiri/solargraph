@@ -9,7 +9,7 @@
 //
 // The calibration globals (core.js yawDeg, pitchDeg, rollDeg, horizonMm, radius, hScale) always hold
 // the ACTIVE segment, the one chosen by the switch in the Calibration panel: the sliders edit it, and
-// everything without a date (crosshair readout, 3D model, Sky Dome, grid, horizon) uses it. Every
+// everything without a date (3D model, Sky Dome, grid, horizon) uses it; the cursor readout and the crosshair use the segment whose own days cover the pixel (_calSegPixel). Every
 // day of the year belongs to a segment by its date (a day before the exposure to the first, a day
 // after it to the last), and what belongs to a day (the Sun's paths on the photo, the Custom date
 // path, the Sun Graph's days) runs through _calSegWith with that segment, so it does not change when
@@ -189,6 +189,36 @@ function _calSegForDoy(doy) {
   m.changes.forEach((ch, i) => { if (s >= _calSegStart(ch)) idx = i + 1; });
   return idx;
 }
+
+// Which segment reads the photo pixel (x, y) under the cursor. Each segment turns the pixel into a
+// day (the image's real one of the two, _chmiReadoutPreferredDoy); the segment counts when that day
+// lies in the exposure and belongs to the segment itself. One such segment: the readout and the
+// crosshair use it. Two or more (the bands of both overlap there): the active segment, as without
+// changes. None, while some segment still lands on an exposure day of another segment: the pixel lies
+// in the jump between the paths before and after a change, where the Sun never shone, so gap is true
+// and the readout shows no day. None at all (outside the exposure): the active segment.
+// Returns { seg: index or null (the active one), gap }.
+function _calSegPixel(x, y) {
+  const segs = _calSegResolved();
+  if (!segs || segs.length < 2) return { seg: null, gap: false };
+  const phi = effectiveLat();
+  const own = [];
+  let inExp = 0;
+  for (let i = 0; i < segs.length; i++) {
+    const a = _calSegWith(i, () => pixelToAzEl(x, y));
+    if (!(Math.abs(a.beta_deg) < 180) || a.theta_deg < 0) continue;
+    const sol = inverseSolar(a.azimut_world, a.theta_deg, phi);
+    if (!sol) continue;
+    const doy = _chmiReadoutPreferredDoy(sol.doy1, sol.doy2);
+    if (!_calSegInExposure(doy)) continue;
+    inExp++;
+    if (_calSegForDoy(doy) === i) own.push(i);
+  }
+  if (own.length === 1) return { seg: own[0], gap: false };
+  return { seg: null, gap: own.length === 0 && inExp > 0 };
+}
+// The result for the current cursor position (mouseX, mouseY), set by the Analyzer's mousemove.
+let _calSegHover = { seg: null, gap: false };
 
 // The other day of the year with the same declination (the Sun's path of Apr 21 is also the path of
 // about Aug 22). Cached per year layout.
