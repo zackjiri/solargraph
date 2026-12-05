@@ -1,0 +1,253 @@
+{
+  "GEN-0_1": {
+    "yaw_deg": 10.0,
+    "pitch_deg": 7.5,
+    "roll_deg": 0.4,
+    "horizon_mm": 9.0,
+    "radius_mm": 36.5,
+    "scan_w_mm": 130,
+    "latitude": 49.5,
+    "hemisphere": "N",
+    "longitude": 16.2,
+    "time_zone": 1
+  },
+  "GEN-1_1": {
+    "yaw_deg": -15.0,
+    "pitch_deg": 7.0,
+    "roll_deg": -0.5,
+    "horizon_mm": -6.0,
+    "radius_mm": 33.0,
+    "scan_w_mm": 178,
+    "latitude": 49.3,
+    "hemisphere": "N",
+    "longitude": 16.6,
+    "time_zone": 1
+  },
+  "GEN-1_2": {
+    "yaw_deg": -21.0,
+    "pitch_deg": 0.0,
+    "roll_deg": 0.0,
+    "horizon_mm": 3.0,
+    "radius_mm": 33.0,
+    "scan_w_mm": 178,
+    "latitude": 49.2,
+    "hemisphere": "N",
+    "longitude": 16.6,
+    "time_zone": 1
+  },
+  "GEN-1_3": {
+    "yaw_deg": -0.5,
+    "pitch_deg": 16.5,
+    "roll_deg": 1.4,
+    "horizon_mm": 1.5,
+    "radius_mm": 36.5,
+    "scan_w_mm": 178,
+    "latitude": 49.2,
+    "hemisphere": "N",
+    "longitude": 16.6,
+    "time_zone": 1
+  },
+  "GEN-1_4": {
+    "yaw_deg": 19.0,
+    "pitch_deg": 38.0,
+    "roll_deg": -1.3,
+    "horizon_mm": 3.0,
+    "radius_mm": 36.5,
+    "scan_w_mm": 178,
+    "latitude": 49.3,
+    "hemisphere": "N",
+    "longitude": 16.6,
+    "time_zone": 1
+  },
+  "GEN-1_5": {
+    "yaw_deg": 26.0,
+    "pitch_deg": 17.0,
+    "roll_deg": 0.0,
+    "horizon_mm": 1.2,
+    "radius_mm": 32.0,
+    "scan_w_mm": 178,
+    "latitude": 49.5,
+    "hemisphere": "N",
+    "longitude": 16.2,
+    "time_zone": 1
+  },
+  "GEN-2_1": {
+    "yaw_deg": 6.5,
+    "pitch_deg": 34.5,
+    "roll_deg": 0.7,
+    "horizon_mm": 2.0,
+    "radius_mm": 36.0,
+    "scan_w_mm": 178,
+    "latitude": 49.2,
+    "hemisphere": "N",
+    "longitude": 16.6,
+    "time_zone": 1
+  },
+  "GEN-2_2": {
+    "yaw_deg": 25.0,
+    "pitch_deg": 1.0,
+    "roll_deg": 0.0,
+    "horizon_mm": -3.5,
+    "radius_mm": 32.0,
+    "scan_w_mm": 178,
+    "latitude": 49.2,
+    "hemisphere": "N",
+    "longitude": 16.6,
+    "time_zone": 1
+  },
+  "GEN-2_3": {
+    "yaw_deg": -36.0,
+    "pitch_deg": 1.0,
+    "roll_deg": 2.1,
+    "horizon_mm": 6.5,
+    "radius_mm": 32.5,
+    "scan_w_mm": 178,
+    "latitude": 49.2,
+    "hemisphere": "N",
+    "longitude": 16.6,
+    "time_zone": 1
+  },
+  "GEN-2_4": {
+    "yaw_deg": -28.0,
+    "pitch_deg": 4.5,
+    "roll_deg": 0.0,
+    "horizon_mm": -2.9,
+    "radius_mm": 33.0,
+    "scan_w_mm": 178,
+    "latitude": 49.2,
+    "hemisphere": "N",
+    "longitude": 16.6,
+    "time_zone": 1
+  },
+  "GEN-2_5": {
+    "yaw_deg": 30.5,
+    "pitch_deg": 0.0,
+    "roll_deg": 1.3,
+    "horizon_mm": 1.0,
+    "radius_mm": 32.0,
+    "scan_w_mm": 178,
+    "latitude": 49.2,
+    "hemisphere": "N",
+    "longitude": 16.6,
+    "time_zone": 1
+  },
+  "GEN-2_6": {
+    "yaw_deg": 116.5,
+    "pitch_deg": 14.5,
+    "roll_deg": 0.9,
+    "horizon_mm": 4.0,
+    "radius_mm": 29.5,
+    "scan_w_mm": 178,
+    "latitude": 49.5,
+    "hemisphere": "N",
+    "longitude": 16.2,
+    "time_zone": 1
+  },
+  "GEN-2_7": {
+    "yaw_deg": -10.0,
+    "pitch_deg": 24.5,
+    "roll_deg": 0.8,
+    "horizon_mm": -1.0,
+    "radius_mm": 33.0,
+    "scan_w_mm": 178,
+    "latitude": 49.5,
+    "hemisphere": "N",
+    "longitude": 16.3,
+    "time_zone": 1
+  },
+  "GEN-2_8": {
+    "yaw_deg": -53.5,
+    "pitch_deg": 10.5,
+    "roll_deg": -8.9,
+    "horizon_mm": 3.0,
+    "radius_mm": 33.0,
+    "scan_w_mm": 178,
+    "latitude": 49.2,
+    "hemisphere": "N",
+    "longitude": 16.6,
+    "time_zone": 1
+  },
+  "GEN-3_1": {
+    "yaw_deg": -29.0,
+    "pitch_deg": 8.5,
+    "roll_deg": 3.5,
+    "horizon_mm": -5.0,
+    "radius_mm": 30.0,
+    "scan_w_mm": 178,
+    "latitude": 49.5,
+    "hemisphere": "N",
+    "longitude": 16.2,
+    "time_zone": 1
+  },   
+  "GEN-3_2": {
+    "yaw_deg": -13.5,
+    "pitch_deg": 19.5,
+    "roll_deg": 3.7,
+    "horizon_mm": -2.5,
+    "radius_mm": 33.0,
+    "scan_w_mm": 178,
+    "latitude": 49.5,
+    "hemisphere": "N",
+    "longitude": 16.2,
+    "time_zone": 1
+  },  
+  "GEN-3_6": {
+    "yaw_deg": 59.5,
+    "pitch_deg": 0.0,
+    "roll_deg": -2.9,
+    "horizon_mm": 7.0,
+    "radius_mm": 32.5,
+    "scan_w_mm": 178,
+    "latitude": 49.2,
+    "hemisphere": "N",
+    "longitude": 16.6,
+    "time_zone": 1,
+    "period_default": 2,
+    "changes": [
+      {
+        "from": "2026-08-25",
+        "approx": true,
+        "note": "someone moved the can slightly but left it intact in its place",
+        "yaw_deg": 63.0,
+        "roll_deg": -10.2
+      }
+    ]
+  },
+  "GEN-3_7": {
+    "yaw_deg": 129.0,
+    "pitch_deg": 1.5,
+    "roll_deg": 0.2,
+    "horizon_mm": 5.5,
+    "radius_mm": 32.0,
+    "scan_w_mm": 178,
+    "latitude": 49.2,
+    "hemisphere": "N",
+    "longitude": 16.6,
+    "time_zone": 1
+  },
+  "GEN-3_8": {
+    "yaw_deg": -10.5,
+    "pitch_deg": 7.0,
+    "roll_deg": 0.0,
+    "horizon_mm": 21.0,
+    "radius_mm": 33.0,
+    "scan_w_mm": 178,
+    "latitude": 49.2,
+    "hemisphere": "N",
+    "longitude": 16.6,
+    "time_zone": 1,
+    "period_default": 1,
+    "changes": [
+      {
+        "from": "2026-08-27",
+        "approx": true,
+        "cause": "dent",
+        "note": "a light dent around the pinhole changed the projection",
+        "pitch_deg": 12.0,
+        "roll_deg": 1.9,
+        "horizon_mm": 13.5,
+        "radius_mm": 30.0
+      }
+    ]    
+  }  
+}

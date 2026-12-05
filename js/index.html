@@ -1,0 +1,1685 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Solargraphy Explorer</title>
+  <link rel="stylesheet" href="css/style.css?perfdebug718">
+</head>
+<body>
+<!-- Gallery hides the readout row (body.view-gallery, render-route.js _routeSync); set before the
+     first paint for an address that opens Gallery (none, or #gallery...), so the row never flashes -->
+<script>if (!location.hash || location.hash === '#' || location.hash.indexOf('#gallery') === 0) document.body.classList.add('view-gallery');</script>
+
+<!-- Top strip: header + readout -->
+<div class="top-strip">
+  <header>
+    <!-- Title + tagline stack as ONE flex item, so the header's height keeps coming from the mode
+         toggle (the tallest child), not from this two-line column. -->
+    <div class="app-title">
+      <h1>Solargraphy Explorer</h1>
+      <div class="app-tagline">where captured light becomes science</div>
+    </div>
+    <a id="btnInfo" href="https://github.com/zackjiri/solargraph/blob/main/README.md"
+       target="_blank" rel="noopener noreferrer" title="About the project (README on GitHub)">
+      <!-- Drawn, not the ⓘ character - that glyph carries its own circle and would double up with
+           the button's, the same reason #btnMeta uses this SVG. -->
+      <svg width="14" height="14" viewBox="0 0 12 12" fill="currentColor">
+        <circle cx="6" cy="2.5" r="1.55"/>
+        <rect x="4.55" y="4.8" width="2.9" height="5.9" rx="1.45"/>
+      </svg>
+    </a>
+    <span id="headerFormula">pinhole projection definition: x = 2 r α &nbsp;•&nbsp; y = 2 r cos α tan ϕ</span>
+    <span id="headerEclipseNote">not a complete catalog: these eclipses are the author's own choice</span>
+    <!-- Clock, mode toggle and theme button form one flush-right group, anchored by the auto margin
+         on .time-mode-wrap (css/style.css). The clock is hidden in Eclipse, so it must keep its box
+         there (visibility, not display, see enterEclipse) - dropping the box would move the auto
+         margin's starting point and drag the toggle sideways on every Eclipse enter/exit. -->
+    <div class="time-mode-wrap">
+      <button id="btnTimeMode" title="Time display mode">🕐</button>
+      <div id="timeModeMenu" class="time-mode-menu">
+        <button class="time-mode-item" data-mode="true" title="Time based on the sun's actual position (transit = solar noon)">Apparent solar time</button>
+        <button class="time-mode-item" data-mode="mean" title="Solar time averaged over the year (removes the equation of time)">Mean solar time</button>
+        <button class="time-mode-item active" data-mode="standard" title="Civil clock time for the selected time zone">Standard time</button>
+      </div>
+    </div>
+    <!-- SELECT from the header: the globe window over the canvas (js/render-locpick.js), as the
+         Location's SELECT button; right of the clock, left out in Gallery -->
+    <button id="btnHdrGlobe" title="Select the Location on a globe of the Earth" aria-pressed="false">🌍</button>
+    <div class="mode-toggle-wrap">
+      <div class="mode-toggle">
+        <button class="mode-btn active-gallery" id="btnModeGallery" title="Browse and compare captured solargraphs">Gallery</button>
+        <button class="mode-btn" id="btnModeAnalyzer" title="Simulate and calibrate the pinhole projection">Analyzer</button>
+        <button class="mode-btn mode-btn-eclipse" id="btnModeEclipse" title="2026-08-12 total solar eclipse, computed from Besselian elements for the current Calibration location - experimental">Eclipse</button>
+        <button class="mode-btn mode-btn-night-sky" id="btnModeNightSky" title="Real star map (constellations) for the current Calibration location and date/time - experimental">Night Sky</button>
+      </div>
+      <!-- Sub-toggles, shown only in Analyzer; sit flush under the toggle (widths matched in JS) -->
+      <div class="mode-subrow wheel-row" title="Analyzer sub-view – drag, tap a side value, or use the arrows">
+        <button class="wheel-btn" id="btnModeDec" title="Previous view">◀</button>
+        <div class="wheel-track" id="modeWheelTrack"></div>
+        <button class="wheel-btn" id="btnModeInc" title="Next view">▶</button>
+      </div>
+      <!-- Eclipse sub-view switcher (Catalog / Visualization) - shown only while Eclipse is active
+           (mutually exclusive with the Analyzer sub-row above, display set by JS in
+           render-eclipse.js), same wheel-picker widget. -->
+      <div class="subrow-wheel wheel-row" id="eclipseSubRow" title="Eclipse sub-view – drag, tap a side value, or use the arrows">
+        <button class="wheel-btn" id="btnEclipseSubDec" title="Previous view">◀</button>
+        <div class="wheel-track" id="eclipseSubWheelTrack"></div>
+        <button class="wheel-btn" id="btnEclipseSubInc" title="Next view">▶</button>
+      </div>
+      <!-- Night Sky top-level sub-view switcher (Catalog / Visualization) - same wheel-picker
+           widget, shown only while Night Sky is active (render-nightsky.js), mutually exclusive
+           with the two rows above. Visualization itself still has its own separate Sky Map /
+           Planetarium switch (#nightSkySubmodeRow, inside the canvas area) underneath, unchanged -
+           this is a level above that, not a replacement for it. -->
+      <div class="subrow-wheel wheel-row" id="nightSkyTopRow" title="Night Sky sub-view – drag, tap a side value, or use the arrows">
+        <button class="wheel-btn" id="btnNightSkyTopDec" title="Previous view">◀</button>
+        <div class="wheel-track" id="nightSkyTopWheelTrack"></div>
+        <button class="wheel-btn" id="btnNightSkyTopInc" title="Next view">▶</button>
+      </div>
+    </div>
+    <button id="btnTheme" title="Toggle light / dark theme">🌙</button>
+  </header>
+  <div class="readout" id="readout">
+    <div class="readout-item">
+      <span class="readout-label">Az</span>
+      <span class="readout-value" id="valAz">—</span>
+    </div>
+    <span class="readout-sep">|</span>
+    <div class="readout-item">
+      <span class="readout-label">Alt</span>
+      <span class="readout-value blue" id="valAlt">—</span>
+    </div>
+    <span class="readout-sep">|</span>
+    <div class="readout-item">
+      <span class="readout-label">Day</span>
+      <span class="readout-value" id="valDay" style="color:var(--text);font-size:11px">—</span>
+    </div>
+    <span class="readout-sep">|</span>
+    <div class="readout-item">
+      <span class="readout-label">Time</span>
+      <span class="readout-value" id="valTime" style="color:var(--text);font-size:11px;min-width:79px">—</span>
+    </div>
+    <span class="readout-sep">|</span>
+    <div class="readout-item">
+      <span class="readout-label">Dir</span>
+      <span class="readout-value" id="valDir" style="color:#88cc88;font-size:12px;min-width:22px">—</span>
+    </div>
+    <!-- SSV10M/T: hidden until "CHMI data" is on in Image mode (see updateChmiReadout(), controls.js) -
+         two independently-hideable groups because a given image may offer SSV without T (chmi_extra). -->
+    <span class="readout-sep" id="chmiSSVSep" style="display:none">|</span>
+    <div class="readout-item" id="chmiSSVGroup" style="display:none">
+      <span class="readout-label">SSV10M</span>
+      <span class="readout-value" id="valSSV" style="color:#e8c860;font-size:12px;min-width:28px">—</span>
+    </div>
+    <span class="readout-sep" id="chmiTSep" style="display:none">|</span>
+    <div class="readout-item" id="chmiTGroup" style="display:none">
+      <span class="readout-label">T</span>
+      <span class="readout-value" id="valT" style="color:#e8c860;font-size:12px;min-width:48px">—</span>
+    </div>
+    <!-- Eclipse-only - shown/hidden by _eclipseUpdateReadout() (render-eclipse.js), same pattern as
+         SSV10M/T above. Live values at the CURRENT slider time, not the Stats panel's "at max". -->
+    <span class="readout-sep" id="eclMagSep" style="display:none">|</span>
+    <div class="readout-item" id="eclMagGroup" style="display:none">
+      <span class="readout-label">Mag</span>
+      <span class="readout-value" id="valEclMag" style="color:#e8c860;font-size:12px;min-width:34px">—</span>
+    </div>
+    <span class="readout-sep" id="eclObscSep" style="display:none">|</span>
+    <div class="readout-item" id="eclObscGroup" style="display:none">
+      <span class="readout-label">Obsc</span>
+      <span class="readout-value" id="valEclObsc" style="color:#e8c860;font-size:12px;min-width:42px">—</span>
+    </div>
+    <!-- Fullscreen (js/render-fullscreen.js): right end of the readout, in every view with a canvas;
+         on, only this strip stays above the canvas. -->
+    <button id="btnFullscreen" title="Fullscreen" aria-label="Fullscreen">
+      <svg class="fs-in" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4"/></svg>
+        <svg class="fs-out" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2v4H2M14 6h-4V2M10 14v-4h4M2 10h4v4"/></svg>
+    </button>
+  </div>
+</div>
+
+<!-- Main area -->
+<div class="main-area">
+
+  <!-- Gallery panel (left, visible in gallery mode) -->
+  <div class="gallery-panel" id="galleryPanel">
+
+    <div class="sidebar-section">
+      <div class="sidebar-title"><span>Generation</span><button class="section-toggle" title="Collapse / expand">▼</button></div>
+      <div class="radio-group" id="genGroup"></div>
+    </div>
+
+    <div class="sidebar-section">
+      <div class="sidebar-title"><span>Image</span><button class="section-toggle" title="Collapse / expand">▼</button></div>
+      <div class="radio-group" id="imageGroup"></div>
+    </div>
+
+    <div class="sidebar-section">
+      <div class="sidebar-title"><span>View</span><button class="section-toggle" title="Collapse / expand">▼</button></div>
+      <div class="radio-group" id="viewGroup">
+        <label class="radio-row view-raw" title="Unprocessed scanner output">
+          <input type="radio" name="view" value="0"> RAW SCAN
+        </label>
+        <label class="radio-row view-enh active" title="Enhanced contrast and colors">
+          <input type="radio" name="view" value="1" checked> ENHANCED
+        </label>
+        <label class="radio-row view-split disabled" title="Compare the enhanced scan with the real scene photo side by side">
+          <input type="radio" name="view" value="2" disabled> SPLIT SCREEN
+        </label>
+      </div>
+      <div id="l2OpacityRow" style="display:none;margin-top:6px">
+        <div class="slider-row">
+          <div class="slider-header">
+            <span class="slider-label" style="color:var(--dim)">Opacity</span>
+            <span class="slider-val" style="color:var(--dim)" id="lblL2Opacity">100%</span>
+          </div>
+          <input type="range" id="rngL2Opacity" min="0" max="100" value="100" style="accent-color:var(--dim)" title="Blend the real scene photo with the enhanced scan">
+        </div>
+        <button id="btnL2Play" title="Crossfade loop (10 s / cycle)">
+          <span id="l2PlayIcon"></span>
+          <span>Crossfade Loop</span>
+        </button>
+      </div>
+    </div>
+
+  </div>
+
+  <!-- 3D Can orientation panel (Analyzer mode) -->
+  <div id="can3dPanel">
+    <!-- Wrapped in its own collapsible-section (not a bare sibling group like before) so the
+         "3D Visualisation" triangle can hide exactly #can3dWrap + #can3dLegend without also
+         reaching into #can3dButtons ("Preset") right below it - same collapse mechanism as the
+         right-hand .sidebar-section panels, just under a shared .collapsible-section marker since
+         this panel's own spacing (title margin-bottom, #can3dButtons margin-top, etc.) is already
+         hand-tuned and shouldn't inherit .sidebar-section's own padding/gap. -->
+    <div class="collapsible-section" id="can3dVisSection">
+      <div class="panel-title"><span>3D Visualisation</span><button class="section-toggle" title="Collapse / expand">▼</button></div>
+      <div id="can3dWrap">
+        <canvas id="can3d" width="205" height="250"></canvas>
+        <div id="theaterPlaceholder">
+          <span>[theater mode]</span>
+        </div>
+        <button id="btn3DTheater" title="Theater mode">
+          <svg id="theaterIcon" width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+            <!-- expand: arrows pointing outward -->
+            <polyline points="1,4 1,1 4,1"/><line x1="1" y1="1" x2="4.5" y2="4.5"/>
+            <polyline points="11,8 11,11 8,11"/><line x1="11" y1="11" x2="7.5" y2="7.5"/>
+          </svg>
+        </button>
+      </div>
+      <div id="can3dLegend">
+        <div class="leg-row"><span class="leg-sym" style="color:#e8a020">●</span><span>pinhole</span></div>
+        <div class="leg-row" id="legAxisRow"><span class="leg-sym" id="legAxisSym" style="color:#d8e8f8">→</span><span id="legAxisLbl">optical axis</span></div>
+        <div class="leg-row"><span class="leg-line dashed" style="border-color:#88ccaa"></span><span>pinhole level</span></div>
+        <div class="leg-row"><span class="leg-line" style="border-color:#5aaad0"></span><span id="legPaperSpan">photopaper</span></div>
+        <div class="leg-row"><span class="leg-line dashed" style="border-color:#e8a020"></span><span>pinhole zone</span></div>
+        <div class="leg-row"><span class="leg-sym" style="color:#4080e8">Z</span><span>zenith axis</span></div>
+        <div class="leg-row" style="gap:3px">
+          <span class="leg-sym" id="legS" style="color:#e84040;flex:0 0 14px">S</span>
+          <span class="leg-sym" id="legN" style="color:#e87070;flex:0 0 14px">N</span>
+          <span class="leg-sym" style="color:#50dc78;flex:0 0 14px">W</span>
+          <span class="leg-sym" style="color:#78c878;flex:0 0 14px">E</span>
+          <span>compass rose</span>
+        </div>
+        <label id="claddingRow" title="Toggle cylinder cladding on/off">
+          <input type="checkbox" id="chkCladding" checked>
+          <span>cladding</span>
+        </label>
+        <button id="btnNoon" title="Show the sun path for the custom date">
+          <span id="noonChkIcon">☐</span>
+          <span>SUN PATH (CUSTOM DATE)</span>
+          <input type="checkbox" id="chk3DCulmination" style="display:none;pointer-events:none" tabindex="-1">
+        </button>
+        <div id="sunAnimCtl" style="display:none">
+          <button id="btnSunPlay" title="Animate the sunlight across the day (sunrise → sunset)">
+            <svg width="12" height="12" viewBox="0 0 12 12" fill="currentColor"><polygon points="2,1 11,6 2,11"/></svg>
+            <span>ANIMATE SUNLIGHT</span>
+          </button>
+          <div class="slider-row" style="margin-top:16px">
+            <div class="slider-header">
+              <span class="slider-label" style="color:#f0d040">Time</span>
+              <span class="slider-val" style="color:#f0d040" id="lblSunTime">12:00</span>
+            </div>
+            <input type="range" id="rngSunTime" min="6" max="18" step="0.01" value="12" style="width:100%" title="Scrub the sun's position across the selected day">
+            <div class="sun-rise-set">
+              <span>RISE <span id="lblSunRise">—</span></span>
+              <span>SET <span id="lblSunSet">—</span></span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="collapsible-section" id="can3dButtons">
+      <div class="panel-title" style="margin-bottom:3px"><span>Preset</span><button class="section-toggle" title="Collapse / expand">▼</button></div>
+      <div class="can3d-btn-row">
+        <button class="sidebar-btn" id="btnImportPreset" disabled style="opacity:0.35" title="Load a saved calibration file">Import</button>
+        <button class="sidebar-btn" id="btnExportPreset" disabled style="opacity:0.35" title="Save the current calibration to a file">Export</button>
+      </div>
+      <!-- Authoring step before publishing a Split screen: opens warp_tool.html with this image's L1
+           preloaded (js/controls.js), the camera panorama is then dropped in as L2 -->
+      <div class="can3d-btn-row">
+        <button class="sidebar-btn" id="btnPrepareL2" title="Open the Warp tool with this image's L1 loaded, to bend a camera panorama into the can projection for Split screen">Prepare L2 ↗</button>
+      </div>
+      <div class="can3d-sep"></div>
+      <button class="sidebar-btn" id="btnReset" title="Clear the current image and calibration">↩ Load new image</button>
+    </div>
+    <input type="file" id="presetFileInput" accept=".json" style="display:none">
+  </div>
+
+  <!-- Eclipse info panel (Analyzer sub-view) - replaces #can3dPanel while active. Experimental,
+       see js/render-eclipse.js. -->
+  <div id="eclipsePanel">
+    <!-- Text set dynamically per the active event (enterEclipseVisualization(), render-eclipse.js) -
+         this used to be a hardcoded static string, always reading "2026 Aug 12 Eclipse" regardless
+         of which catalog event was actually open. -->
+    <div class="panel-title" id="eclipsePanelTitle">2026 Aug 12 Eclipse</div>
+    <div id="eclipsePhaseLabel" class="ecl-heading">—</div>
+    <div id="eclipseCircTable" class="ecl-table"></div>
+    <div class="ecl-heading">Stats</div>
+    <div id="eclipseStatsTable" class="ecl-table"></div>
+  </div>
+
+  <!-- Canvas column -->
+  <div class="canvas-col">
+    <!-- Location from the globe (js/render-locpick.js): opened by SELECT in Location, over the
+         whole column whatever mode is active. -->
+    <div id="locPickWin" role="dialog" aria-label="Select the Location on the globe">
+      <canvas id="locPickCanvas"></canvas>
+      <!-- The height above the ground (js/render-locpick.js _locPickAltSync): a vertical slider on the
+           right edge, the whole Earth at the top, on a log scale; double click: the whole Earth. -->
+      <!-- The towns' glow for the Location (js/render-locpick-glow.js): top left under the header
+           while the light pollution is shown, a map of the towns within 150 km and the glow's
+           direction rose, the map's scale and the sky's at that altitude; folded by the arrow under
+           it; not in the Eclipse map. -->
+      <div id="locGlowWrap">
+        <div id="locGlowBox">
+          <div class="lg-title">Glow toward towns</div>
+          <div class="lg-ctl">
+            <div class="ns-toggle" id="locGlowAlt" title="The altitude above the horizon the map's shares and the rose are for">
+              <button class="ns-btn" data-h="2">2°</button><button class="ns-btn" data-h="4">4°</button><button class="ns-btn" data-h="10">10°</button><button class="ns-btn" data-h="30">30°</button>
+            </div>
+            <div class="ns-toggle" id="locGlowMode" title="Share: each source's part in the glow here; Light: its own light, the same anywhere">
+              <button class="ns-btn" data-m="share">Share</button><button class="ns-btn" data-m="light">Light</button>
+            </div>
+          </div>
+          <canvas id="locGlowCanvas" width="300" height="150"></canvas>
+          <div id="locGlowNote"></div>
+          <div class="lg-leg" id="locGlowLegShare">
+            <div class="lg-name"></div>
+            <div class="lg-ramp"></div>
+            <div class="lg-ends"></div>
+            <div class="lg-ticks"></div>
+          </div>
+          <div class="lg-leg" id="locGlowLegSky" title="How bright the night sky is at this altitude here, from the darkest direction to the brightest, against the Bortle classes' skies">
+            <div class="lg-name"></div>
+            <div class="lg-rampwrap"><span id="locGlowRange"></span><div class="lg-sky"></div></div>
+            <div class="lg-ticks"></div>
+          </div>
+        </div>
+        <button id="locGlowToggle" title="Hide the towns' glow">▲</button>
+      </div>
+      <div id="locPickAlt" title="Height above the ground: drag to zoom, double click for the whole Earth">
+        <!-- the slider with its scale: ticks at round heights on both sides, their km on the right
+             (built by _locPickAltScale) -->
+        <div class="lp-alt-scale">
+          <input type="range" id="locPickAltRange" min="0" max="1000" step="1" value="0" aria-label="Height above the ground">
+        </div>
+        <span id="locPickAltLabel"></span>
+        <!-- turns the globe back over the Location (js/render-locpick.js _locPickCenterOn) -->
+        <button id="locPickCenter" title="Centre on the Location" aria-label="Centre on the Location">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="6.5"/><circle cx="12" cy="12" r="1.8" fill="currentColor" stroke="none"/><path d="M12 2.5v4M12 17.5v4M2.5 12h4M17.5 12h4"/></svg>
+        </button>
+      </div>
+      <div class="loc-pick-head"><button id="locPickAdd" title="Add a place to compare" aria-label="Add a place to compare">+</button><b id="locPickTitle">SELECT LOCATION</b><span id="locPickHint">drag to turn · wheel to zoom · click to set</span>
+        <!-- under the header, whatever layer is shown (js/render-locpick-bar.js): a row per place
+             (the Location, the places added by +, the point under the pointer): name, sunrise, the
+             day's twilight strip in local time, sunset, time zone, Bortle -->
+        <div id="locPickInfo"><div id="locPickBar"></div></div>
+        <!-- the time zones search's pick (js/render-tzsearch.js): its name and an × that lets go -->
+        <div id="locPickZoneMatch" hidden><span id="locPickZoneMatchText"></span><button id="locPickZoneMatchClear" title="Show all the time zones again" aria-label="Clear">×</button></div>
+        <div class="loc-pick-credit" id="locPickCreditTop">Time zones: <a href="https://www.openstreetmap.org/copyright" target="_blank"
+        rel="noopener noreferrer">© OpenStreetMap contributors</a>, ODbL<span class="loc-pick-credit-ver"></span></div>
+        <div class="loc-pick-credit" id="locPickLpCreditTop">Light pollution: <a href="https://eogdata.mines.edu/products/vnl/" target="_blank"
+        rel="noopener noreferrer">VIIRS VNL 2025, EOG</a>, CC BY 4.0</div></div>
+      <button id="btnLocPickClose" title="Close the globe" aria-label="Close">×</button>
+      <!-- Time zones over the globe (js/render-locpick.js, data from js/tz-lookup.js); the data's
+           source next to the button while they show, as the ODbL asks (in a narrow window the
+           copy under the head, #locPickCreditTop, instead) -->
+      <div class="loc-pick-credit" id="locPickCredit">Time zones: <a href="https://www.openstreetmap.org/copyright" target="_blank"
+        rel="noopener noreferrer">© OpenStreetMap contributors</a>, ODbL<span class="loc-pick-credit-ver"></span></div>
+      <!-- the time zones' legend, bottom left while they show: the labels' content (Zone: the offset,
+           Time: the local time at the mode's moment; none in Solargraph) and place (Zones: in the areas,
+           Cities: at the places), then a row per part, a click on a row switches it -->
+      <div id="locPickZoneLegend">
+        <div class="ns-toggle" id="locPickZoneText" title="What the labels show">
+          <button class="ns-btn" data-text="zone" aria-pressed="false" title="The UTC offset"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M8 12h4M10 10v4M15 9.5v5"/></svg><span>Zone</span></button>
+          <button class="ns-btn" data-text="time" aria-pressed="true" title="The local time, green a day ahead of the Location, red a day behind"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3.5 2"/></svg><span>Time</span></button>
+        </div>
+        <div class="ns-toggle" id="locPickZonePlace" title="Where the labels go">
+          <button class="ns-btn" data-place="zones" aria-pressed="false" title="In the areas of one offset"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 5h7v14H3zM10 5h11v14H10z"/><rect x="5" y="10.5" width="3" height="3" rx="0.6" fill="currentColor" stroke="none"/><rect x="14" y="10.5" width="3" height="3" rx="0.6" fill="currentColor" stroke="none"/></svg><span>Zones</span></button>
+          <button class="ns-btn" data-place="cities" aria-pressed="true" title="Next to the places"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="8" r="1.6" fill="currentColor"/><rect x="9" y="6.3" width="9" height="3.4" rx="1.7"/><circle cx="8" cy="16" r="1.6" fill="currentColor"/><rect x="11" y="14.3" width="9" height="3.4" rx="1.7"/></svg><span>Cities</span></button>
+        </div>
+        <div class="lpz-row"><i class="lpz-sw lpz-spectrum"></i>UTC offset</div>
+        <button class="lpz-row" data-part="dateLine" aria-pressed="true" title="Show or hide"><i class="lpz-sw lpz-dateline"></i>Date line</button>
+        <button class="lpz-row" data-part="sameDate" aria-pressed="false" title="Show or hide"><i class="lpz-sw lpz-samedate"></i>Same date as the Location</button>
+        <button class="lpz-row" data-part="night" aria-pressed="true" title="Show or hide"><i class="lpz-sw dl-night-sw"></i>Night</button>
+        <button class="lpz-row" data-part="hatch" aria-pressed="true" title="Show or hide"><i class="lpz-sw lpz-hatch"></i>Offset off the whole hour</button>
+        <button class="lpz-row" data-part="dst" aria-pressed="false" title="Show or hide"><i class="lpz-sw lpz-dst"><svg viewBox="0 0 28 14" width="28" height="14" aria-hidden="true"><g fill="none" stroke-linecap="round"><path d="M8 2.5v9M3.5 7h9" stroke="#1a1a1a" stroke-width="4.4"/><path d="M8 2.5v9M3.5 7h9" stroke="#FAC775" stroke-width="2.2"/><ellipse cx="20" cy="7" rx="3" ry="4.2" stroke="#1a1a1a" stroke-width="4.2"/><ellipse cx="20" cy="7" rx="3" ry="4.2" stroke="rgba(255,255,255,0.9)" stroke-width="2"/></g></svg></i>Daylight saving time</button>
+        <button class="lpz-row" data-part="labels" aria-pressed="true" title="Show or hide"><i class="lpz-sw lpz-label">+1</i>Offset values</button>
+      </div>
+      <!-- Places over the globe (js/render-locplaces.js, Natural Earth): left of the time zones' button,
+           in SELECT and on the Eclipse map -->
+      <button id="btnLocPickPlaces" title="Show the places" aria-pressed="false">
+        <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+          <circle cx="8" cy="9" r="2.6" fill="none" stroke="currentColor" stroke-width="1.5"/>
+          <circle cx="8" cy="9" r="1" fill="currentColor"/>
+          <circle cx="15.5" cy="14.5" r="1.6" fill="currentColor"/>
+          <circle cx="10" cy="16.5" r="1.2" fill="currentColor"/>
+          <circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.6"/>
+        </svg>
+      </button>
+      <!-- the search (js/render-tzsearch.js): places and time zones, left of the places' button -->
+      <button id="btnLocPickZoneSearch" title="Find a place or a time zone: a town, an offset, a region, a zone or a country" aria-pressed="false">
+        <svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true">
+          <circle cx="10" cy="10" r="6.5" fill="none" stroke="currentColor" stroke-width="2"/>
+          <line x1="14.8" y1="14.8" x2="21" y2="21" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>
+        </svg>
+      </button>
+      <div id="locPickZoneSearchPanel" role="dialog" aria-label="Find a place or a time zone">
+        <div class="ns-toggle" id="locPickSearchType" title="What to find">
+          <button class="ns-btn" data-type="all" aria-pressed="true">ALL</button>
+          <button class="ns-btn" data-type="places" aria-pressed="false">PLACES</button>
+          <button class="ns-btn" data-type="zones" aria-pressed="false">ZONES</button>
+        </div>
+        <input type="text" id="locPickZoneSearchInput" placeholder="Brno, +1, 5:30, Europe, Czechia..." autocomplete="off" spellcheck="false" aria-controls="locPickZoneSearchList">
+        <ul id="locPickZoneSearchList" role="listbox"></ul>
+        <div id="locPickZoneSearchNote"></div>
+      </div>
+      <!-- Light pollution over the globe in SELECT (js/render-locpick.js, data from js/lp-lookup.js):
+           the zenith brightness's Bortle class in the colours of Display's Bortle scale; it and the
+           time zones switch each other off. Its legend bottom left, the data's source left of the buttons. -->
+      <div id="locPickLpLegend">
+        <div class="lpl-title">Bortle scale</div>
+        <!-- a class pointed at (mouse) or picked (click, tap; again to let go) shows alone, the rest dimmed;
+             the class of the Location's sky framed boldly (.here, _locPickLegendHere) -->
+        <div class="lpl-scale"><button data-cls="1" aria-pressed="false" title="Show only class 1">1</button><button data-cls="2" aria-pressed="false" title="Show only class 2">2</button><button data-cls="3" aria-pressed="false" title="Show only class 3">3</button><button data-cls="4" aria-pressed="false" title="Show only class 4">4</button><button data-cls="5" aria-pressed="false" title="Show only class 5">5</button><button data-cls="6" aria-pressed="false" title="Show only class 6">6</button><button data-cls="7" aria-pressed="false" title="Show only class 7">7</button><button data-cls="8" aria-pressed="false" title="Show only class 8">8</button><button data-cls="9" aria-pressed="false" title="Show only class 9">9</button></div>
+        <div class="lpl-ends"><span>dark</span><span>bright</span></div>
+      </div>
+      <!-- Daylight over the globe in SELECT (js/render-locpick-daylight.js): Day length, Sunrise or Sunset in
+           bands; it, the time zones and the light pollution switch each other off. Its legend bottom left in
+           the Bortle scale's place: the mode, the time base (Sunrise, Sunset), the labels (Edges, Cities), the date the bands are drawn
+           for and the bands' cells (built by _locPickDlLegendSync); a cell pointed at (mouse) or picked
+           (click, tap; again to let go) shows alone, the Location's framed (.here) -->
+      <div id="locPickDlLegend">
+        <div class="ns-toggle" id="locPickDlMode" title="What the bands show">
+          <button class="ns-btn" data-mode="length" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 18h18"/><path d="M5 18a7 7 0 0 1 14 0"/><circle cx="12" cy="11" r="1.6" fill="currentColor"/><path d="M5 21h14M5 20v2M19 20v2"/></svg><span>Day length</span></button>
+          <button class="ns-btn" data-mode="rise" aria-pressed="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 18h18M7 18a5 5 0 0 1 10 0"/><path d="M12 4v6M9.5 6.5L12 4l2.5 2.5"/></svg><span>Sunrise</span></button>
+          <button class="ns-btn" data-mode="set" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 18h18M7 18a5 5 0 0 1 10 0"/><path d="M12 4v6M9.5 7.5L12 10l2.5-2.5"/></svg><span>Sunset</span></button>
+        </div>
+        <div class="ns-toggle" id="locPickDlBase" title="The clock the times are on: each place's own time zone, UTC, or the Location's time zone">
+          <button class="ns-btn" data-base="local" aria-pressed="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20V11l8-6 8 6v9"/><circle cx="12" cy="14" r="3.5"/><path d="M12 12.4V14l1 .8"/></svg><span>Local</span></button>
+          <button class="ns-btn" data-base="utc" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c3 3 3 14 0 17M12 3.5c-3 3-3 14 0 17"/></svg><span>UTC</span></button>
+          <button class="ns-btn" data-base="location" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s6-5.5 6-10.5a6 6 0 1 0-12 0C6 15.5 12 21 12 21z"/><path d="M12 7.5V10.5l2 1.3"/></svg><span>Location</span></button>
+        </div>
+        <div class="ns-toggle" id="locPickDlLabels" title="Labels: the times at the bands' edges, or the value at each place beside its name">
+          <button class="ns-btn" data-labels="edges" aria-pressed="false" title="Times at the bands' edges"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 9c6-2 12 2 18 0M3 15c6-2 12 2 18 0"/><rect x="9" y="7" width="6" height="3.6" rx="1" fill="currentColor" stroke="none"/></svg><span>Edges</span></button>
+          <button class="ns-btn" data-labels="cities" aria-pressed="true" title="Times next to the places"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="8" r="1.6" fill="currentColor"/><rect x="9" y="6.3" width="9" height="3.4" rx="1.7"/><circle cx="8" cy="16" r="1.6" fill="currentColor"/><rect x="11" y="14.3" width="9" height="3.4" rx="1.7"/></svg><span>Cities</span></button>
+        </div>
+        <div class="lpl-title" id="locPickDlTitle"></div>
+        <div class="lpl-scale dl-scale" id="locPickDlScale"></div>
+        <div class="dl-ends" id="locPickDlEnds"></div>
+        <div class="dl-polar" id="locPickDlPolar">
+          <button data-band="day" aria-pressed="false" title="Show only the polar day: no sunrise or sunset, the Sun up all day"><i class="dl-sw"></i>polar day</button>
+          <button data-band="night" aria-pressed="false" title="Show only the polar night: no sunrise or sunset, the Sun down all day"><i class="dl-sw"></i>polar night</button>
+        </div>
+        <button class="lpz-row dl-night-row" id="locPickDlNight" aria-pressed="true" title="Darken where the Sun is down: after sunset, the three twilights, night"><i class="lpz-sw dl-night-sw"></i>Night</button>
+      </div>
+      <!-- the light pollution data's source while it shows: left of the buttons, as the time zones'
+           (in a narrow window the copy under the head, #locPickLpCreditTop, instead) -->
+      <div class="loc-pick-credit" id="locPickLpCredit">Light pollution: <a href="https://eogdata.mines.edu/products/vnl/" target="_blank"
+        rel="noopener noreferrer">VIIRS VNL 2025, EOG</a>, CC BY 4.0</div>
+      <button id="btnLocPickDaylight" title="Show daylight" aria-pressed="false">
+        <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+          <path d="M7.5 15.5a4.5 4.5 0 0 1 9 0z" fill="#f5d63a"/>
+          <g stroke="#f08a24" stroke-width="1.5" stroke-linecap="round">
+            <line x1="12" y1="6.5" x2="12" y2="8.5"/><line x1="6.2" y1="9.6" x2="7.6" y2="11"/><line x1="17.8" y1="9.6" x2="16.4" y2="11"/>
+          </g>
+          <line x1="4" y1="15.5" x2="20" y2="15.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+          <circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.6"/>
+        </svg>
+      </button>
+      <button id="btnLocPickLightPollution" title="Show the light pollution" aria-pressed="false">
+        <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+          <circle cx="9" cy="10" r="2.4" fill="#3aa845"/>
+          <circle cx="14.5" cy="13.5" r="2.6" fill="#e8d23a"/>
+          <circle cx="11" cy="16" r="2" fill="#d93030"/>
+          <circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.6"/>
+        </svg>
+      </button>
+      <button id="btnLocPickZones" title="Show the time zones" aria-pressed="false">
+        <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+          <defs><clipPath id="locPickZonesClip"><circle cx="12" cy="12" r="9"/></clipPath></defs>
+          <g clip-path="url(#locPickZonesClip)" opacity="0.85">
+            <rect x="3" y="3" width="4.5" height="18" fill="#e0607a"/>
+            <rect x="7.5" y="3" width="4.5" height="18" fill="#e8b84a"/>
+            <rect x="12" y="3" width="4.5" height="18" fill="#5cc48a"/>
+            <rect x="16.5" y="3" width="4.5" height="18" fill="#5a9ae8"/>
+          </g>
+          <circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.6"/>
+        </svg>
+      </button>
+    </div>
+    <div class="upload-zone" id="uploadZone">
+      <p>Drop scan here or <span>click to select file</span></p>
+      <p style="margin-top:4px;font-size:10px">Longer side normalised to 1280 px</p>
+      <input type="file" id="fileInput" accept="image/*">
+    </div>
+    <div class="canvas-container hidden" id="canvasContainer">
+      <canvas id="mainCanvas"></canvas>
+      <canvas id="can3dTheater"></canvas>
+      <canvas id="sunGraphCanvas"></canvas>
+      <canvas id="skyDomeCanvas"></canvas>
+      <canvas id="eclipseCanvas"></canvas>
+      <canvas id="nightSkyCanvas"></canvas>
+      <!-- Night Sky sub-mode switch (top-right of the canvas) - same widget/positioning idiom as
+           Sky Dome's own projection switch (.skydome-proj-row/#skyDomeProjRow, render-skydome.js) -
+           Night Sky gets its own family of sub-modes the same way. Only one entry exists so far
+           ("Sky Map" - the star chart already built); more land here later, same pattern as Sky
+           Dome's own Sky Map/Az-El Chart/Planetarium trio. -->
+      <div class="nightsky-submode-row wheel-row" id="nightSkySubmodeRow" title="Night Sky sub-mode – drag, tap a side value, or use the arrows">
+        <button class="wheel-btn" id="btnNightSkySubmodeDec" title="Previous sub-mode">◀</button>
+        <div class="wheel-track" id="nightSkySubmodeWheelTrack"></div>
+        <button class="wheel-btn" id="btnNightSkySubmodeInc" title="Next sub-mode">▶</button>
+      </div>
+      <!-- Planetarium zoom – vertical slider, same control/range/step as Sky Dome's own Planetarium
+           zoom (#skyMap3DZoom/#skyMap3DZoomCtl above), shown only while Night Sky's own Planetarium
+           sub-mode is selected (render-nightsky.js: _nightSkyUpdatePlanetControlsVisibility()). -->
+      <!-- Night Sky info panel - top-left, Visualization only (Sky Map + Planetarium), same look and
+           collapse arrow as the Sun Graph's own #sgStatusWrap. Filled by _nightSkyUpdateStatusPanel()
+           (js/render-moon.js) on every redraw. Times are local (shared Time zone), rise/set are the
+           standard: the upper limb on the horizon with refraction, searched over the local calendar day. -->
+      <div id="nightSkyStatusWrap">
+        <div id="nightSkyStatus">
+          <div class="ts-row ns-row-sun" title="Time between sunrise and sunset on this local day">
+            <span class="ts-lbl">daylength</span>
+            <span class="ts-val" id="nsDayLen">—</span>
+          </div>
+          <div class="ts-row ns-row-sun" title="Sunrise / sunset (upper limb on the horizon, refraction included - the standard almanac definition; in the Time zone offset)">
+            <span class="ts-lbl">sunrise/set</span>
+            <span class="ts-val" id="nsSunRiseSet">—</span>
+          </div>
+          <div class="ts-row ns-row-sun" title="Sunrise / sunset azimuth">
+            <span class="ts-lbl"></span>
+            <span class="ts-val" id="nsSunRiseSetAz">—</span>
+          </div>
+          <div class="ts-row ns-row-sun" title="Distance of the Sun's centre from this place at the selected time">
+            <span class="ts-lbl">distance</span>
+            <span class="ts-val" id="nsSunDist">—</span>
+          </div>
+          <div class="ts-row ns-row-moon" title="Moonrise / moonset (upper limb on the horizon, refraction included - the standard almanac definition; in the Time zone offset); — when it does not rise or set on this local day">
+            <span class="ts-lbl">moonrise/set</span>
+            <span class="ts-val" id="nsMoonRiseSet">—</span>
+          </div>
+          <div class="ts-row ns-row-moon" title="Moonrise / moonset azimuth">
+            <span class="ts-lbl"></span>
+            <span class="ts-val" id="nsMoonRiseSetAz">—</span>
+          </div>
+          <div class="ts-row ns-row-moon" title="Distance of the Moon's centre from this place at the selected time (up to ~6 400 km less than from the Earth's centre while it is high in the sky)">
+            <span class="ts-lbl">distance</span>
+            <span class="ts-val" id="nsMoonDist">—</span>
+          </div>
+          <div class="ts-row ns-row-moon" title="Illuminated fraction of the Moon's disc">
+            <span class="ts-lbl">illuminated</span>
+            <span class="ts-val" id="nsMoonIllum">—</span>
+          </div>
+          <div class="ts-row ns-row-moon" title="Age of the Moon: its phase in the cycle expressed in days (elongation from the Sun / 360° × mean synodic month 29.53 d), as in Stellarium and moon calculators - 0 at new moon, 14.77 at full moon">
+            <span class="ts-lbl">age</span>
+            <span class="ts-val" id="nsMoonAge">—</span>
+          </div>
+          <!-- The object found with the search while it is locked on (Planetarium, Globe), marked
+               (Sky Map) or, below the horizon, shown here only - render-search.js:
+               _nsSearchFillStatus(). Hidden otherwise; framed red (.never) for an object that never
+               rises at this place. -->
+          <div id="nsTgtBlock">
+            <div class="ts-row ns-row-target" id="nsTgtNameRow" title="The object found with the search">
+              <span class="ts-lbl">object</span>
+              <span class="ts-val" id="nsTgtName">—</span>
+            </div>
+            <div class="ts-row ns-row-target" id="nsTgtNowRow" title="Azimuth and altitude now (refraction included)">
+              <span class="ts-lbl">now</span>
+              <span class="ts-val" id="nsTgtNow">—</span>
+            </div>
+            <div class="ts-row ns-row-target" id="nsTgtRiseRow" title="Rise / set on this local day (its centre on the horizon, refraction included; the Sun and the Moon by the upper limb, as above); &quot;never rises here&quot; for an object this place cannot see">
+              <span class="ts-lbl">rise/set</span>
+              <span class="ts-val" id="nsTgtRise">—</span>
+            </div>
+            <div class="ts-row ns-row-target" id="nsTgtTransitRow" title="Highest on this local day: time and altitude">
+              <span class="ts-lbl">transit</span>
+              <span class="ts-val" id="nsTgtTransit">—</span>
+            </div>
+            <div class="ts-row ns-row-target" id="nsTgtVisRow" title="Visible to the naked eye now: its magnitude, dimmed near the horizon, against the sky's limit there (Atmosphere: twilight, moonlight)">
+              <span class="ts-lbl">visible</span>
+              <span class="ts-val" id="nsTgtVis">—</span>
+            </div>
+            <div class="ts-row ns-row-target" id="nsTgtTypeRow" title="Kind, magnitude and size">
+              <span class="ts-lbl">type</span>
+              <span class="ts-val" id="nsTgtType">—</span>
+            </div>
+          </div>
+        </div>
+        <button id="nightSkyStatusToggle" title="Hide / show the info panel">▲</button>
+      </div>
+      <!-- Planetarium RA/Dec picker - bottom-right round button (red crosshair), shown only in
+           Planetarium (render-nightsky.js: _nightSkyUpdatePlanetControlsVisibility()). Active: the
+           cursor becomes a crosshair, #nightSkyPickerBox follows it with the RA/Dec under it, and a
+           click locks the view on that point (_nightSkyPicker). Disabled while a Catalog photo is
+           presented. -->
+      <button id="btnNightSkyPicker" title="Pick a point by RA/Dec and lock the view on it">
+        <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+          <circle cx="12" cy="12" r="6.5" fill="none" stroke="currentColor" stroke-width="1.8"/>
+          <line x1="12" y1="1.5" x2="12" y2="8" stroke="currentColor" stroke-width="1.8"/>
+          <line x1="12" y1="16" x2="12" y2="22.5" stroke="currentColor" stroke-width="1.8"/>
+          <line x1="1.5" y1="12" x2="8" y2="12" stroke="currentColor" stroke-width="1.8"/>
+          <line x1="16" y1="12" x2="22.5" y2="12" stroke="currentColor" stroke-width="1.8"/>
+        </svg>
+      </button>
+      <div id="nightSkyPickerBox"></div>
+      <!-- Orbit SUN view: the planet under the mouse (or found by search) - its distance from the Sun
+           and from the Earth and its elongation, placed beside the planet clear of the cursor
+           (render-nightsky-solar.js _nsSolarPlaceInfo). -->
+      <div id="nsSolarInfoBox"></div>
+      <!-- Planetarium Equipment (js/render-nightsky-equipment.js) - round button in the corner, the
+           Planetarium only (the picker and the search move one place left). Opens
+           #nightSkyEquipmentPanel above the buttons: a telescope and an eyepiece, their figures, and
+           the eyepiece view on the sky. Disabled while a Catalog photo is presented. -->
+      <button id="btnNightSkyEquipment" title="Equipment: a telescope with an eyepiece or a camera on the sky" aria-pressed="false">
+        <!-- an eyepiece from the side: the eye lens's wide barrel on top, the tube below -->
+        <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+          <rect x="6" y="2.5" width="12" height="6.5" rx="1.2" fill="none" stroke="currentColor" stroke-width="1.8"/>
+          <path d="M8 9 L9 13.5 H15 L16 9" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
+          <rect x="9.5" y="13.5" width="5" height="8" rx="0.6" fill="none" stroke="currentColor" stroke-width="1.8"/>
+        </svg>
+      </button>
+      <!-- Planetarium object search - round button left of the picker (magnifier), shown only in
+           Planetarium. Opens #nightSkySearchPanel over the canvas: a text box and the matches below
+           it, five rows visible, filtered on every keystroke; a pick locks the view on the object
+           (js/render-search.js). -->
+      <button id="btnNightSkySearch" title="Find an object and lock the view on it" aria-pressed="false">
+        <svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true">
+          <circle cx="10" cy="10" r="6.5" fill="none" stroke="currentColor" stroke-width="2"/>
+          <line x1="14.8" y1="14.8" x2="21" y2="21" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>
+        </svg>
+      </button>
+      <!-- All-sky photo overlay (js/render-nightsky-allsky.js) - round button left of the search,
+           shown only while an all-sky Catalog photo is presented in the Planetarium; on, the photo
+           lies over the sky and #nightSkyAllskyOpacityCtl beside the button sets its opacity. -->
+      <button id="btnNightSkyAllskyOverlay" title="Lay the photo over the sky" aria-pressed="false">
+        <!-- the photo's circle, its lower half filled (the landscape), two stars above -->
+        <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+          <circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.8"/>
+          <path d="M3.6 13.5 Q8 10.5 12 12.5 T20.4 13.5 A9 9 0 0 1 3.6 13.5 Z" fill="currentColor" opacity="0.75"/>
+          <circle cx="9" cy="7.5" r="1.2" fill="currentColor"/>
+          <circle cx="15" cy="8.5" r="0.9" fill="currentColor"/>
+        </svg>
+      </button>
+      <div id="nightSkyAllskyOpacityCtl" title="Opacity of the photo over the sky">
+        <input type="range" id="nightSkyAllskyOpacity" min="0" max="1" step="0.01" value="0.7" aria-label="Opacity of the photo over the sky">
+        <span id="nightSkyAllskyOpacityVal">70%</span>
+      </div>
+      <!-- Sky Map rotation (render-nightsky.js) - round button in the picker's place, right of the
+           search, flat Sky Map only: each click turns the map, its compass points, 90° clockwise. -->
+      <button id="btnNightSkyMapRotate" title="Turn the map 90° clockwise (now N at the top)">
+        <!-- a compass rose (N in red) with a clockwise arc arrow along the icon's edge, from its north
+             point round to its east -->
+        <svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true">
+          <path d="M12 3 L13.6 12 L10.4 12 Z" fill="#e84040"/>
+          <path d="M12 21 L13.6 12 L10.4 12 Z" fill="currentColor"/>
+          <path d="M3 12 L12 10.4 L12 13.6 Z M21 12 L12 10.4 L12 13.6 Z" fill="currentColor" opacity="0.6"/>
+          <circle cx="12" cy="12" r="1.1" fill="currentColor"/>
+          <path d="M15.59 2.13 A10.5 10.5 0 0 1 21.09 6.75" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/>
+          <path d="M22.84 9.78 L23.19 4.38 L17.99 7.38 Z" fill="currentColor" stroke="currentColor" stroke-width="0.6" stroke-linejoin="round"/>
+        </svg>
+      </button>
+      <div id="nightSkySearchPanel" role="dialog" aria-label="Find an object">
+        <input type="text" id="nightSkySearchInput" placeholder="M31, NGC 224, Andromeda, Vega, Mars..." autocomplete="off" spellcheck="false" aria-controls="nightSkySearchList">
+        <ul id="nightSkySearchList" role="listbox"></ul>
+        <div id="nightSkySearchNote"></div>
+      </div>
+      <div id="nightSkyEquipmentPanel" role="dialog" aria-label="Equipment" tabindex="-1">
+        <div class="ns-eq-row ns-eq-mode">
+          <button type="button" class="ns-eq-opt active" data-eq-mode="visual" aria-pressed="true">Visual</button>
+          <button type="button" class="ns-eq-opt" data-eq-mode="imaging" aria-pressed="false">Imaging</button>
+        </div>
+        <div class="ns-eq-row ns-eq-setups">
+          <select id="nightSkyEquipmentSetup" aria-label="Saved setups"></select>
+          <button type="button" class="ns-eq-btn" data-eq-act="save">Save</button>
+          <button type="button" class="ns-eq-btn" data-eq-act="saveas">Save as</button>
+          <button type="button" class="ns-eq-btn" data-eq-act="delete">Delete</button>
+        </div>
+        <div class="ns-eq-label">Telescope</div>
+        <label class="ns-eq-field">Focal length<input data-eq="telescopeFocal" inputmode="decimal" autocomplete="off"><span>mm</span></label>
+        <label class="ns-eq-field">Aperture<input data-eq="aperture" inputmode="decimal" autocomplete="off"><span>mm</span></label>
+        <div data-eq-group="visual">
+          <div class="ns-eq-label">Eyepiece</div>
+          <label class="ns-eq-field">Focal length<input data-eq="eyepieceFocal" inputmode="decimal" autocomplete="off"><span>mm</span></label>
+          <label class="ns-eq-field">Field of view<input data-eq="eyepieceFov" inputmode="decimal" autocomplete="off"><span>°</span></label>
+        </div>
+        <div data-eq-group="imaging" hidden>
+          <div class="ns-eq-label">Sensor</div>
+          <label class="ns-eq-field">Resolution width<input data-eq="sensorW" inputmode="numeric" autocomplete="off"><span>px</span></label>
+          <label class="ns-eq-field">Resolution height<input data-eq="sensorH" inputmode="numeric" autocomplete="off"><span>px</span></label>
+          <label class="ns-eq-field" title="Full frame 1, APS-C about 1.5 to 1.6">Crop factor<input data-eq="crop" inputmode="decimal" autocomplete="off"><span>×</span></label>
+        </div>
+        <div class="ns-eq-label">Accessory</div>
+        <label class="ns-eq-field" title="Above 1 a Barlow, below 1 a reducer, 1 none">Barlow / reducer<input data-eq="accessory" inputmode="decimal" autocomplete="off"><span>×</span></label>
+        <div id="nightSkyEquipmentOut"></div>
+        <div class="ns-eq-row ns-eq-acts">
+          <button type="button" class="ns-eq-btn ns-eq-main" data-eq-act="apply">Apply</button>
+          <button type="button" class="ns-eq-btn" data-eq-act="add">Add to comparison</button>
+          <button type="button" class="ns-eq-btn" data-eq-act="off">Turn off</button>
+        </div>
+        <div id="nightSkyEquipmentNote"></div>
+      </div>
+      <!-- Equipment's setups shown (render-nightsky-equipment.js, _nsEqChips): one chip each at the
+           bottom centre of the canvas, the first lowest; a click on its text opens the panel with
+           that setup, its x removes it from the view. Above them the object the view is locked on
+           (picker or search, also in Orbit), its x releases the lock. -->
+      <div id="nightSkyEquipmentChips"></div>
+      <!-- Equipment's camera mount (render-nightsky-equipment-mount.js), top centre while a camera's
+           frame is shown: EQ lock (equatorial mount, the frame's angle as PA from north) and two
+           arrows from the button's bottom corners, a quarter circle each toward the middle, that
+           turn the frame 5° the way they point; between their tips the step, under it the angle. -->
+      <div id="nightSkyEquipmentMount">
+        <button type="button" id="btnNightSkyEquipmentEQ" aria-pressed="false" title="Equatorial mount: the frame's angle is its position angle from north">
+          <svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true">
+            <path d="M3.5 5.5V4a2.5 2.5 0 0 1 5 0v1.5" stroke="currentColor" stroke-width="1.3" fill="none" stroke-linecap="round"/>
+            <rect x="2" y="5.5" width="8" height="5.5" rx="1" fill="currentColor"/>
+          </svg>
+          <span>EQ lock</span>
+        </button>
+        <button type="button" id="btnNightSkyEquipmentRotL" class="ns-eq-rot" title="Turn the frame 5° anticlockwise" aria-label="Turn the frame 5° anticlockwise"><svg viewBox="0 0 37 37" width="19" height="19" aria-hidden="true"><path d="M2.5 1.5 A28 28 0 0 0 28 29.5" fill="none" stroke="currentColor" stroke-width="3.6" stroke-linecap="round"/><path d="M26 23 L36 29.5 L26 36 Z" fill="currentColor"/></svg></button>
+        <button type="button" id="btnNightSkyEquipmentRotR" class="ns-eq-rot" title="Turn the frame 5° clockwise" aria-label="Turn the frame 5° clockwise"><svg viewBox="0 0 37 37" width="19" height="19" aria-hidden="true"><path d="M2.5 1.5 A28 28 0 0 0 28 29.5" fill="none" stroke="currentColor" stroke-width="3.6" stroke-linecap="round"/><path d="M26 23 L36 29.5 L26 36 Z" fill="currentColor"/></svg></button>
+        <span id="nightSkyEquipmentMountStep">±5°</span>
+        <span id="nightSkyEquipmentMountAngle">0°</span>
+      </div>
+      <!-- Star trails (render-nightsky-trails.js): at the camera frame's bottom-right corner while a
+           single camera frame is shown with EQ lock off; the first click starts the exposure (a red
+           ring while it runs), the next stops it. -->
+      <!-- Star trails: the camera frame's outline pulsing while the exposure runs (CSS animation) -->
+      <svg id="nightSkyTrailPulse" aria-hidden="true" style="display:none"><polygon points=""/></svg>
+      <button type="button" id="btnNightSkyTrails" aria-pressed="false" title="Star trails: start the exposure" style="display:none">
+        <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round">
+          <!-- after the user's sketch: the pole as a dot, round it arcs of the trails in three rings, every arc
+               the same 90° (the sky turns every star by the same angle) at different places; the outer
+               ring three arcs, two of them close together -->
+          <path d="M8.43 10.70A3.8 3.8 0 0 1 13.30 8.43"/><path d="M15.57 13.30A3.8 3.8 0 0 1 10.70 15.57"/><path d="M9.61 5.42A7 7 0 0 1 18.58 9.61"/><path d="M13.22 18.89A7 7 0 0 1 5.11 13.22"/><path d="M5.44 19.81A10.2 10.2 0 0 1 4.19 5.44"/><path d="M6.90 3.17A10.2 10.2 0 0 1 20.83 6.90"/><path d="M22.16 12.89A10.2 10.2 0 0 1 11.11 22.16"/><circle cx="12" cy="12" r="1.5" fill="currentColor" stroke="none"/>
+        </svg>
+      </button>
+      <!-- Image export (js/render-export.js) - round button at the right of the round buttons, Sky
+           Map and Sun Graph only. Opens #nightSkyExportPanel above them: a resolution, a format and
+           DOWNLOAD. -->
+      <button id="btnNightSkyExport" title="Export the view as an image" aria-pressed="false">
+        <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+          <path d="M12 3 V14.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>
+          <path d="M7 10 L12 15.5 L17 10" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+          <path d="M4 15.5 V20 H20 V15.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+      </button>
+      <div id="nightSkyExportPanel" role="dialog" aria-label="Export the view as an image">
+        <div class="ns-exp-label">Resolution</div>
+        <div id="nightSkyExportRes" class="ns-exp-group"></div>
+        <div class="ns-exp-label">Format</div>
+        <div id="nightSkyExportFmt" class="ns-exp-group ns-exp-fmt"></div>
+        <button type="button" id="btnNightSkyExportGo">DOWNLOAD</button>
+        <div id="nightSkyExportNote"></div>
+      </div>
+      <div id="nightSkyPlanetZoomCtl" title="Zoom the Planetarium view">
+        <input type="range" id="nightSkyPlanetZoom" min="-1" max="4.322" step="0.005" value="0" title="Zoom the Planetarium view (0.5x-20x; the Sun and the Moon are drawn at their true size)">
+        <span id="nightSkyPlanetZoomVal">1.0×</span>
+      </div>
+      <!-- Night Sky's own time-of-day control - collapsible corner box (same collapse idiom as
+           #sgLegendWrap/#imgLegendWrap), bottom-LEFT, look inspired by Eclipse's own time slider
+           (#rngEclipseTime) but a genuinely different control: an infinite drag-the-BELT scrubber
+           (same interaction idiom as the month/day wheel-pickers, just continuous instead of
+           discrete-item) rather than a bounded thumb-on-a-track range input - the visible window
+           of sky-brightness colour scrolls under a FIXED centre marker as you drag, and dragging
+           across a UTC midnight just rolls the date over (the date wheels above stay in sync, see
+           _nightSkySyncControls() in render-nightsky.js). Shown only while Night Sky is active. -->
+      <div id="nightSkyTimeWrap">
+        <button id="nightSkyTimeToggle" title="Hide / show the time control">▼</button>
+        <!-- While Atmosphere (Display) is off where it works (Planetarium, flat Sky Map): a yellow bar
+             above the time control, the sky being drawn dark at any hour whatever the Sun and the
+             Moon; its text turns Atmosphere on, its × closes it for the browser's
+             session (sessionStorage) (_nightSkyAtmHintSync, render-nightsky.js). -->
+        <div id="nightSkyAtmHint" hidden>
+          <button id="nightSkyAtmHintOn" type="button"
+            title="Atmosphere is off: the sky is drawn dark at any hour, without daylight, twilight, moonlight or the dimming near the horizon. Click to turn it on">Real sky brightness is off · <span class="ns-atm-link">turn on Atmosphere</span></button>
+          <button id="nightSkyAtmHintClose" type="button" title="Hide this note (Atmosphere stays in Display)" aria-label="Hide">×</button>
+        </div>
+        <div id="nightSkyTimeBox">
+          <!-- No "Date / Time" label - self-explanatory from the value alone, per the user's own
+               request; kept as a .slider-header row (not a bare span) so the value still sits flush
+               with the box's own left/right padding, same box model as every other slider-header. -->
+          <div class="slider-header">
+            <span class="slider-val" style="color:var(--accent)" id="lblNightSkyHour">—</span>
+            <!-- Star trails: the exposure's length, mm:ss (h:mm:ss from an hour), right above the strip -->
+            <span id="nightSkyTrailCounter" title="Star trails: exposure time" style="display:none">00:00</span>
+          </div>
+          <div id="nightSkyTimeSliderRow">
+            <!-- Play inside the speed ring (render-nightsky.js): 48 px, a 10 px ring. The label across its top
+                 steps 1x, 10x, 60x, 300x; a click on its right, bottom or left wall picks the round speed
+                 at that place (1x right at the top, 300x left at the top); the fill runs that far along the
+                 walls, light blue to dark blue; grey and full with a video's own speed. The square in the
+                 middle plays or stops. -->
+            <div id="nightSkyPlayRing">
+              <svg class="ns-ring" viewBox="0 0 48 48" aria-hidden="true">
+                <path class="ns-ring-track" d="M11 5 H37 Q43 5 43 11 V37 Q43 43 37 43 H11 Q5 43 5 37 V11 Q5 5 11 5 Z"/>
+                <path class="ns-ring-walls" d="M37 5 Q43 5 43 11 V37 Q43 43 37 43 H11 Q5 43 5 37 V11 Q5 5 11 5"/>
+                <g class="ns-ring-segs"></g>
+              </svg>
+              <button id="btnNightSkyPlay" title="Animate time forward, resuming from the current position">
+                <svg width="12" height="12" viewBox="0 0 12 12" fill="currentColor"><polygon points="2,1 11,6 2,11"/></svg>
+              </button>
+              <span id="nightSkySpeedBox">300x</span>
+            </div>
+            <div id="nightSkyStripWrap">
+              <div id="nightSkyTimeStrip" title="Drag to scrub through time - crossing midnight changes the date too">
+                <!-- Discrete day/civil/nautical/astronomical-twilight/night band, hard-edged, exact
+                     Sun Graph palette (_nightSkyBuildTwilightBand(), render-nightsky.js). -->
+                <div id="nightSkyTwilightBand"></div>
+                <!-- Star trails: the exposure from its start (green line) to now, filled red, render-nightsky-trails.js -->
+                <div id="nightSkyTrailFill" style="display:none"></div>
+                <div id="nightSkyTrailStart" class="ns-trail-mark" style="display:none"></div>
+                <!-- Fixed centre marker - the belt scrolls under this. Flanking arrows are a pure
+                     drag-affordance hint (decorative, pointer-events:none). -->
+                <div id="nightSkyTimeMarker">
+                  <span class="nightsky-marker-arrow nightsky-marker-arrow-l">◀</span>
+                  <span class="nightsky-marker-arrow nightsky-marker-arrow-r">▶</span>
+                </div>
+              </div>
+              <!-- Hour scale, local time (Time zone-aware - see _nightSkyBuildTimeScale(),
+                   render-nightsky.js) - 0/6/12/18 bolded, built/positioned by JS same as
+                   #eclipseStartEndRow's own per-label left%. -->
+              <div id="nightSkyTimeScale"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <!-- Night Sky Catalog sub-view - grid of astrophotography shots (filelist_astro.json), the
+           landing sub-view every time Night Sky is entered. Tiles built/rendered by JS
+           (_nightSkyRenderCatalogGrid, js/render-nightsky.js) - pre-made square thumbnail per shot
+           (not a live render - there's no simulation to render for a real photo, unlike Eclipse's
+           own catalog tiles). -->
+      <div id="nightSkyCatalogPanel" class="catalog-panel">
+        <div id="nightSkyCatalogFilters" class="catalog-filters">
+          <div class="ns-toggle catalog-type-filter" id="nightSkyCatalogTypeFilter" title="Filter by category">
+            <button class="ns-btn active" data-type="all">ALL</button>
+            <button class="ns-btn" data-type="landscape">LANDSCAPE</button>
+            <button class="ns-btn" data-type="solar_system">SOLAR SYSTEM</button>
+            <button class="ns-btn" data-type="deep_sky">DEEP SKY</button>
+            <button class="ns-btn" data-type="star_trails">STAR TRAILS</button>
+            <button class="ns-btn" data-type="all_sky">ALL SKY</button>
+          </div>
+        </div>
+        <div id="nightSkyCatalogGrid" class="catalog-grid"></div>
+      </div>
+      <!-- Floating square thumbnail next to the "L" corner-bracket frame in Planetarium
+           (js/render-nightsky.js: _nightSkyDrawCatalogFrame/its own positioning logic each redraw)
+           - a separate, pre-made square JPG (not algorithmically derived from the frame/photo),
+           positioned adaptively (whichever side keeps it on-screen) near the frame's own centre.
+           Click opens the full photo fullscreen (#nightSkyGalleryModal below). Hidden by default -
+           only shown while a catalog tile's frame is active and its centre is on-screen. -->
+      <img id="nightSkyFrameThumb" alt="Astrophoto thumbnail" title="Open full photo">
+      <!-- ▶ badge in the thumbnail's top-right corner when the catalog entry has a video; follows the
+           thumbnail's own position/visibility (_nightSkySyncVideoBadge, render-nightsky.js). -->
+      <div id="nightSkyFrameVideoBadge" class="video-badge" title="This photo has a video"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.833 5 L20.333 12 L7.833 19 Z" fill="currentColor"/></svg></div>
+      <!-- Eclipse Catalog sub-view - grid of registered events to choose from (js/eclipse-data/*.js),
+           the landing sub-view every time Eclipse is entered. Tiles built/rendered by JS
+           (_eclipseRenderCatalogGrid, js/render-eclipse.js) - live canvas preview per event. -->
+      <div id="eclipseCatalogPanel" class="catalog-panel">
+        <div id="eclipseCatalogFilters" class="catalog-filters">
+          <div class="ns-toggle catalog-type-filter" id="eclipseCatalogTypeFilter" title="Filter by eclipse type">
+            <button class="ns-btn active" data-type="all">ALL</button>
+            <button class="ns-btn" data-type="total">TOTAL</button>
+            <button class="ns-btn" data-type="partial">PARTIAL</button>
+            <button class="ns-btn" data-type="annular">ANNULAR</button>
+          </div>
+          <div class="eclipse-catalog-locmode">
+            <span class="eclipse-catalog-locmode-label active-loc" id="eclipseCatalogTimeModeLabelA">PAST</span>
+            <button class="eclipse-catalog-locmode-switch" id="btnEclipseCatalogTimeMode" role="switch" aria-checked="false" title="Show upcoming events instead of ones whose calendar date is already behind us"></button>
+            <span class="eclipse-catalog-locmode-label" id="eclipseCatalogTimeModeLabelB">UPCOMING</span>
+          </div>
+          <div class="eclipse-catalog-locmode">
+            <span class="eclipse-catalog-locmode-label active-loc" id="eclipseCatalogLocModeLabelA">MY LOCATION</span>
+            <button class="eclipse-catalog-locmode-switch" id="btnEclipseCatalogLocMode" role="switch" aria-checked="false" title="Show each event from its own Greatest Eclipse point instead of the current Location"></button>
+            <span class="eclipse-catalog-locmode-label" id="eclipseCatalogLocModeLabelB">GREATEST ECLIPSE</span>
+          </div>
+        </div>
+        <div id="eclipseCatalogGrid" class="catalog-grid"></div>
+      </div>
+      <!-- Eclipse time slider - overlaid on the canvas itself (under the Sun), not in the side
+           panel - same style as #rngSunTime under the 3D Model preview. Shown only in Eclipse. -->
+      <div id="eclipseSliderRow">
+        <button id="btnEclipsePlay" title="Animate the eclipse, resuming from the current position">
+          <svg width="12" height="12" viewBox="0 0 12 12" fill="currentColor"><polygon points="2,1 11,6 2,11"/></svg>
+          <!-- Animation speed, shown only while playing (_eclipseSetPlayIcon) - click cycles
+               1x (real time) -> 10x -> 60x -> 300x -> back to 1x (_eclipseCycleAnimSpeed). -->
+          <span id="eclipseSpeedBox" title="Click to change animation speed">300x</span>
+        </button>
+        <div id="eclipseSliderStack">
+          <!-- Photo gallery markers (Load gallery button, render-eclipse.js) - one small triangle
+               per photo, positioned above the track at that photo's own capture time. Empty/hidden
+               until Load gallery is pressed for an event that has one. -->
+          <div id="eclipseGalleryMarkers"></div>
+          <input type="range" id="rngEclipseTime" min="0" max="1" step="0.001" value="0.5" title="White where the eclipse is above the horizon here, red where it's below (bottom edge of the track)">
+          <div class="sun-rise-set" id="eclipseStartEndRow">
+            <span id="lblEclipseStart">start —</span>
+            <span id="lblEclipseEnd">end —</span>
+          </div>
+        </div>
+      </div>
+      <!-- EQ lock toggle - moved off the Display sidebar onto the canvas itself, bottom-left, level
+           with the time slider row above (same 2px bottom offset) - shown only in Eclipse
+           Visualization, same display toggling as #eclipseSliderRow (enterEclipseVisualization/
+           exitEclipseVisualization, render-eclipse.js). -->
+      <button id="btnEclipseEQLock" title="Hold the whole scene at a fixed equatorial (celestial North-up) orientation instead of zenith-up/horizon-flat - the Az/Alt grid, Sun/Moon position and Horizon band rotate with time instead, while the Equatorial grid and Corona (already equatorial-native) hold still">
+        <svg width="12" height="12" viewBox="0 0 12 12" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <path d="M3.5 5.5V4a2.5 2.5 0 0 1 5 0v1.5" stroke="currentColor" stroke-width="1.3" fill="none" stroke-linecap="round"/>
+          <rect x="2" y="5.5" width="8" height="5.5" rx="1" fill="currentColor"/>
+        </svg>
+        <span>EQ lock</span>
+      </button>
+      <!-- Eclipse map (js/render-eclipse-map.js) - round globe button in the bottom right corner,
+           Eclipse Visualization only: the event's path of totality and lines of magnitude on the
+           globe of SELECT (#locPickWin), where a click sets the Location. -->
+      <button id="btnEclipseMap" title="Show this eclipse on the globe: path of totality and where it is seen" aria-pressed="false">
+        <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+          <circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.6"/>
+          <ellipse cx="12" cy="12" rx="4" ry="9" fill="none" stroke="currentColor" stroke-width="1.2" opacity="0.7"/>
+          <path d="M3 12 H21" fill="none" stroke="currentColor" stroke-width="1.2" opacity="0.7"/>
+          <path d="M4.6 16.2 C9 11.5 14.5 8.6 20.2 8.4" fill="none" stroke="#b49bff" stroke-width="2.6" stroke-linecap="round"/>
+        </svg>
+      </button>
+      <!-- Sky Dome projection switch (Sky Map / Az-El Chart) – top-right, shown only in Sky Dome.
+           Same wheel-picker widget as the Custom date month/day pickers and the main Analyzer
+           sub-view switcher (see makeWheelPicker() in controls.js). -->
+      <div class="skydome-proj-row wheel-row" id="skyDomeProjRow" title="Sky Dome projection – drag, tap a side value, or use the arrows">
+        <button class="wheel-btn" id="btnSkyDomeProjDec" title="Previous projection">◀</button>
+        <div class="wheel-track" id="skyDomeProjWheelTrack"></div>
+        <button class="wheel-btn" id="btnSkyDomeProjInc" title="Next projection">▶</button>
+      </div>
+      <!-- Sky Map's own "3D" ON/OFF toggle – small pill switch, shown only while Sky Map itself is
+           selected (not Az-El Chart). Swaps the flat polar grid for an orbiting 3D perspective view. -->
+      <div id="skyMap3DToggleRow" title="Show Sky Map as an orbiting 3D globe">
+        <span id="skyMap3DToggleLabel">3D</span>
+        <button id="btnSkyMap3DToggle" role="switch" aria-checked="false"></button>
+      </div>
+ <!-- Globe camera (render-nightsky-globe.js): distance from the Earth and field of view; the
+           mouse wheel / two fingers drive the row used last (highlighted). -->
+      <div id="nsGlobeCamCtl">
+        <div class="nsg-sliders">
+          <div class="nsg-row" data-k="dist" title="Camera distance from the Earth's centre, in Earth radii (log scale) - click to put the mouse wheel on it">
+            <span class="nsg-lbl">DIST</span>
+            <input type="range" id="nsGlobeDist" min="0" max="1" step="0.001">
+            <span class="nsg-val" id="nsGlobeDistVal">—</span>
+          </div>
+          <div class="nsg-row" data-k="fov" title="Field of view across the shorter side of the view (log scale) - click to put the mouse wheel on it">
+            <span class="nsg-lbl">FIELD</span>
+            <input type="range" id="nsGlobeFov" min="0" max="1" step="0.001">
+            <span class="nsg-val" id="nsGlobeFovVal">—</span>
+          </div>
+        </div>
+        <div class="nsg-moonfix" title="Draw the Moon at the Sun's size whatever the camera; its magnification shows beside it">
+          <span>MOON = SUN</span>
+          <button id="btnNsGlobeMoonFix" role="switch" aria-checked="false"></button>
+        </div>
+        <!-- What the view is levelled on: the Earth's equator, the ecliptic, or the place's horizon. -->
+        <div class="ns-toggle" id="nsGlobeFrameToggle">
+          <button class="ns-btn" data-v="equator" title="Level on the Earth's equator - the Earth turns under a fixed sky">EQU</button>
+          <button class="ns-btn active" data-v="ecliptic" title="Level on the ecliptic - fixed in space, the Earth's axis tilted, the Sun and the Moon moving along the level">ECL</button>
+          <button class="ns-btn" data-v="horizon" title="Level on the place's horizon - the globe stays put, the sky turns">HOR</button>
+        </div>
+      </div>
+      <!-- Globe orientation rose (render-nightsky-globe.js: _nsGlobeDrawRose) - under the camera
+           panel, as wide as it; a click doubles its size, hovering shows the legend. -->
+      <div id="nsGlobeRose" role="img" aria-label="Orientation of the Sun, the ecliptic and the Earth's axis">
+        <canvas id="nsGlobeRoseCanvas"></canvas>
+        <div class="nsg-rose-legend">
+          <div><i style="background:#e85656"></i>ecliptic, the Sun's yearly path; <b>ecl</b> its axis</div>
+          <div><i style="background:#8fb8ff"></i>celestial equator; <b>NCP</b> the Earth's axis to the north celestial pole</div>
+          <div><i style="background:#f0a830"></i>the Sun; the chevron on the ecliptic shows where it moves over the year</div>
+          <div><i style="background:#8cb478"></i>the horizon of the place (with Az/Alt grid), the dot in the middle is you</div>
+          <div class="nsg-rose-hint">click to enlarge / shrink</div>
+        </div>
+      </div>
+      <!-- Sky Map 3D zoom – vertical slider, shown only while Sky Map's "3D" toggle is on (mirrors
+           #theaterZoomCtl in the 3D Model theater). -->
+      <div id="skyMap3DZoomCtl">
+        <input type="range" id="skyMap3DZoom" min="0.5" max="2" step="0.1" value="1" title="Zoom the 3D sky map">
+        <span id="skyMap3DZoomVal">1.0×</span>
+      </div>
+      <!-- Planetarium "render image" toggle (pilot) – warps the calibrated photo onto the fisheye
+           dome via the shared az/el the two projections agree on. Shown only in Planetarium. Splits
+           into two side-by-side halves (own "split" class on the row, render-skydome.js) only while
+           the active image belongs to one of the SKY_DOME_PANOS pairs (render-skydome.js) - photos
+           shot from the same physical site, which "RENDER PANO" composites together. -->
+      <div id="skyDomePlanetImgToggleRow">
+        <button id="btnSkyDomePlanetImgToggle" title="Warp the calibrated photo onto the sky dome">
+          <span>RENDER IMAGE</span>
+        </button>
+        <button id="btnSkyDomePano" title="Warp the pair of photos from this site onto the sky dome together">
+          <span>RENDER PANO</span>
+        </button>
+      </div>
+      <!-- SHOW FLAT - under the render row, left-aligned with its buttons, shown only while RENDER
+           IMAGE or RENDER PANO is on. Opens the L1 image straightened into a cylindrical panorama
+           (render-skydome.js, _skyDomeShowFlat) in #skyDomeFlatModal. -->
+      <div id="skyDomeFlatRow">
+        <button id="btnSkyDomeFlat" title="Open the image straightened into a cylindrical panorama: azimuth across, horizon level, verticals upright">SHOW FLAT</button>
+      </div>
+      <!-- Rendering-in-progress indicator (Planetarium image warp) - pulsing dot + label, shown
+           only while the coarse-mesh interaction pass is active (see _skyDomePlanet3DInteracting
+           in js/render-skydome.js). Bottom-left over the canvas, out of the way of the controls
+           stacked top-right. -->
+      <div id="skyDomeRenderingIndicator">
+        <span class="dot"></span>
+        <span class="label">RENDERING</span>
+      </div>
+      <!-- Sun Graph info panel – top-right, collapsible (reuses theaterStatus style) -->
+      <div id="sgStatusWrap">
+        <div id="sgStatus">
+          <div class="ts-row">
+            <span class="ts-lbl">date</span>
+            <span class="ts-val" id="sgDate">—</span>
+          </div>
+          <div class="ts-row">
+            <span class="ts-lbl">daylength</span>
+            <span class="ts-val" id="sgDayLen">—</span>
+          </div>
+          <div class="ts-row">
+            <span class="ts-lbl">sunrise/set</span>
+            <span class="ts-val" id="sgRiseSet">—</span>
+          </div>
+          <div class="ts-row">
+            <span class="ts-lbl"></span>
+            <span class="ts-val" id="sgRiseSetAz">—</span>
+          </div>
+          <div class="ts-row">
+            <span class="ts-lbl">on paper</span>
+            <span class="ts-val" id="sgOnPaper">—</span>
+          </div>
+        </div>
+        <button id="sgStatusToggle" title="Hide / show the info panel">▲</button>
+      </div>
+      <!-- Sun Graph legend – bottom corner, flush to the plot (shown only in Sun Graph), collapsible -->
+      <!-- Night Sky Sun Graph: DST toggle right after the caption, placed by _sgDraw (render-nightsky-sungraph.js _nsSgDstInfo) -->
+      <button type="button" id="nsSgDstBtn" aria-pressed="false" title="Daylight saving time" hidden><svg viewBox="0 0 24 24" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9.5" stroke="currentColor" stroke-width="1.6"/><path d="M12 12V4.5" stroke="currentColor" stroke-width="1.6"/><path d="M12 12h3.6" stroke="#EF9F27" stroke-width="2.6"/></svg><span>DST</span></button>
+      <!-- Sun Graph view switch (both Sun Graphs), centred over the plot - sgViewMode, render-sungraph.js -->
+      <div id="sgViewSwitch">
+        <span class="sg-view-lbl" data-v="times">TIMES</span>
+        <button id="btnSgView" role="switch" aria-checked="false" title="Times of the day's phases, or their lengths"></button>
+        <span class="sg-view-lbl dim" data-v="length">LENGTH</span>
+      </div>
+      <!-- Globe: what the camera orbits - the same pill in the same place as TIMES | LENGTH
+           (render-nightsky-globe.js, _nsGlobeSetBody). -->
+      <div id="nsGlobeBodySwitch" title="Orbit the Earth, the Moon or the Sun (the solar system)">
+        <button type="button" class="sg-view-lbl" data-v="earth">EARTH</button>
+        <span class="nsg-sep" aria-hidden="true">|</span>
+        <button type="button" class="sg-view-lbl dim" data-v="moon">MOON</button>
+        <span class="nsg-sep" aria-hidden="true">|</span>
+        <button type="button" class="sg-view-lbl dim" data-v="sun">SUN</button>
+        <!-- kept for the code that cycles through the bodies; the labels are the switch -->
+        <button id="btnNsGlobeBody" data-pos="earth" aria-label="Orbit: earth" title="Earth, Moon, Sun in turn" hidden></button>
+      </div>
+      <div id="sgLegendWrap">
+        <button id="sgLegendToggle" title="Hide / show the legend">▼</button>
+        <div id="sgLegend">
+          <!-- .sg-leg-val[data-val]: the active day's times (or lengths) while Custom date is on -->
+          <div class="sg-leg-item" data-band="night"><span class="sg-leg-sw" style="background:#1c2a35"></span>Night<span class="sg-leg-val" data-val="night"></span></div>
+          <div class="sg-leg-item" data-band="astro"><span class="sg-leg-sw" style="background:#39505f"></span>Astronomical Twilight<span class="sg-leg-val" data-val="astro"></span></div>
+          <div class="sg-leg-item" data-band="naut"><span class="sg-leg-sw" style="background:#5a7588"></span>Nautical Twilight<span class="sg-leg-val" data-val="naut"></span></div>
+          <div class="sg-leg-item" data-band="civil"><span class="sg-leg-sw" style="background:#9cbdd2"></span>Civil Twilight<span class="sg-leg-val" data-val="civil"></span></div>
+          <div class="sg-leg-item" data-band="day"><span class="sg-leg-sw" style="background:#cfe8f6"></span>Daylight<span class="sg-leg-val" data-val="day"></span></div>
+          <div class="sg-leg-item" data-band="transit"><span class="sg-leg-sw" style="background:#e04040"></span>Transit<span class="sg-leg-val" id="sgLegendTransit">—</span></div>
+          <div class="sg-leg-item ns-sg-only" data-band="moon" title="The Moon above the horizon, denser the fuller it is"><span class="sg-leg-sw" style="background:#f4eab8"></span>Moon<span class="sg-leg-val" data-val="moon"></span></div>
+          <div class="sg-leg-item ns-sg-moonless" data-band="moonless" title="Astronomical night with the Moon below the horizon; the value is its length that day"><span class="sg-leg-sw" style="background:rgb(126,92,232)"></span>Moonless night<span class="sg-leg-val" data-val="moonless"></span></div>
+          <!-- Thin crescent around the new Moon (Odeh), with the lunar calendar (body.ns-crescent): the row
+               itself only the swatch and label; under it (with Custom date) a small table of that day's
+               crescents in the observer's words, two lines each (#sgLegendCrescent). -->
+          <div class="sg-leg-item ns-sg-crescent" data-band="crescent" title="Thin crescent by Odeh's criterion, on the sunset after / sunrise before each new Moon: green - naked eye, yellow - optical aid, could be seen by the naked eye, orange - optical aid only, grey - not visible. A gold, silver or bronze ring marks the youngest crescent of each series the eye can see: under 24, 36 or 48 hours old. Below it: when and where to look that day"><span class="sg-leg-sw" style="background:linear-gradient(90deg,#50dc78 25%,#e8d040 25% 50%,#e8902c 50% 75%,#8a9098 75%)"></span>Thin crescent</div>
+          <div class="ns-sg-crescent" id="sgLegendCrescent"></div>
+          <!-- Galactic center (render-nightsky-sungraph.js), switch on (body.ns-gc): one row per level,
+               the value its season in the year shown, first to last night. -->
+          <div class="sg-leg-item ns-sg-gc" data-band="gc0" title="Astronomical night, with or without the Moon, with the centre of the Milky Way at least 0° up; the value is the season, first to last night"><span class="sg-leg-sw" style="background:rgba(236,204,148,0.32)"></span>Galactic center ≥ 0°<span class="sg-leg-val" id="sgLegendGc0"></span></div>
+          <div class="sg-leg-item ns-sg-gc" data-band="gc5" title="Astronomical night, with or without the Moon, with the centre of the Milky Way at least 5° up; the value is the season, first to last night"><span class="sg-leg-sw" style="background:rgba(236,204,148,0.58)"></span>Galactic center ≥ 5°<span class="sg-leg-val" id="sgLegendGc5"></span></div>
+          <div class="sg-leg-item ns-sg-gc" data-band="gc10" title="Astronomical night, with or without the Moon, with the centre of the Milky Way at least 10° up; the value is the season, first to last night"><span class="sg-leg-sw" style="background:rgba(236,204,148,0.88)"></span>Galactic center ≥ 10°<span class="sg-leg-val" id="sgLegendGc10"></span></div>
+          <div class="sg-leg-sep"></div>
+          <div class="sg-leg-item sg-leg-toggle" data-band="green"><span class="sg-leg-sw" style="background:rgb(80,220,120)"></span>Sunlight hitting the paper<span class="sg-leg-val" data-val="green"></span></div>
+          <div class="sg-leg-item sg-leg-toggle" data-band="red"><span class="sg-leg-sw" style="background:rgb(224,64,64)"></span>Sunlight hitting a pinhole<span class="sg-leg-val" data-val="red"></span></div>
+          <div class="sg-leg-sep"></div>
+          <div class="sg-leg-item sg-leg-toggle unavailable" data-band="chmi" title="Show sunshine or air temperature data from the nearest Czech Hydrometeorological Institute (CHMI) weather station"><span class="sg-leg-sw" style="background:linear-gradient(90deg,#110F08,#4F4117,#A5831D,#E8A020,#FFD24D)"></span>CHMI data - sunshine / temp.</div>
+        </div>
+      </div>
+      <!-- Image-mode legend – bottom-right, always (shown only in plain Analyzer/image view), collapsible -->
+      <div id="imgLegendWrap">
+        <button id="imgLegendToggle" title="Hide / show the legend">▼</button>
+        <div id="imgLegend">
+          <div class="leg-row"><span class="leg-line dashed" style="border-color:#E8A020"></span><span>Azimuth grid</span></div>
+          <div class="leg-row"><span class="leg-line dashed" style="border-color:#20A0E8"></span><span>Altitude grid</span></div>
+          <div class="leg-row"><span class="leg-line dashed" style="border-color:#FFFFFF"></span><span>Horizon</span></div>
+          <div class="leg-row"><span class="leg-line" style="border-color:#FFDC3C"></span><span>Equinox</span></div>
+          <div class="leg-row"><span class="leg-line" style="border-color:#3CB4FF"></span><span>Solstice (W)</span></div>
+          <div class="leg-row"><span class="leg-line" style="border-color:#FF643C"></span><span>Solstice (S)</span></div>
+          <div class="leg-row"><span class="leg-line" style="border-color:#50DC78"></span><span>Custom date</span></div>
+        </div>
+      </div>
+      <button id="btnTheaterExit" title="Exit theater mode">✕ exit</button>
+      <!-- Eclipse Visualization exit - same visual as #btnTheaterExit, returns to the Catalog grid. -->
+      <button id="btnEclipseVisExit" title="Exit to Catalog">✕ exit</button>
+      <!-- Status panel – top-left (Analyzer + Theater), collapsible -->
+      <div id="statusWrap">
+        <div id="theaterStatus">
+          <div class="ts-row">
+            <span class="ts-lbl">circumference</span>
+            <span class="ts-val"><span id="tsCirc">—</span> mm</span>
+          </div>
+          <div class="ts-row">
+            <span class="ts-lbl">paper filling</span>
+            <span class="ts-val"><span id="tsFill">—</span> %</span>
+          </div>
+          <div class="ts-row">
+            <span class="ts-lbl">Perimeter coverage</span>
+            <span class="ts-val" id="tsCoverage">—</span>
+          </div>
+          <div class="ts-row" id="tsNoonRow">
+            <span class="ts-lbl" id="tsNoonLbl">noon</span>
+            <span>
+              <span id="tsHit">HIT</span>
+              <span class="ts-noon-sep">/</span>
+              <span id="tsMiss">MISS</span>
+            </span>
+          </div>
+          <div class="ts-row" id="tsAzAltRow" style="display:none">
+            <span class="ts-lbl">Az / Alt (Sun)</span>
+            <span class="ts-val" id="tsAzAlt">—</span>
+          </div>
+          <div class="ts-row" id="tsIncidenceRow">
+            <span class="ts-lbl">incidence angle of light</span>
+            <span class="ts-val" id="tsIncidence">—</span>
+          </div>
+        </div>
+        <button id="statusToggle" title="Hide / show the info panel">▲</button>
+      </div>
+      <div id="theaterZoomCtl">
+        <input type="range" id="theaterZoom" min="0.5" max="2" step="0.1" value="1" title="Zoom the 3D model">
+        <span id="theaterZoomVal">1.0×</span>
+      </div>
+      <div id="splitHandle" title="Drag to move the divider between the real scene and the enhanced scan"></div>
+      <button id="btnSplitInvert" title="Swap sides">↺</button>
+      <!-- Image metadata "i" - top-right corner of the canvas, shown in Gallery and the plain
+           Analyzer Image sub-view (see updateViewButtons(), render-sungraph.js) - moved off the
+           left panel's "Image" row so that row's own collapse triangle isn't crowded. #btnSplitInvert
+           above moved from this corner to the opposite one (top-left) to make room.
+           Hand-drawn SVG "i" (not the ⓘ character) - that glyph already draws its own circle, which
+           doubled up with this button's own CSS circle; a plain dot+stem, mathematically centred in
+           its 12x12 viewBox, avoids the double ring and needs no font-baseline guesswork to centre. -->
+      <!-- Gallery fullscreen - top-left corner of the canvas, mirroring #btnMeta (Gallery has no
+           readout strip, so no #btnFullscreen); js/render-fullscreen.js -->
+      <button id="btnGalleryFs" title="Fullscreen" aria-label="Fullscreen">
+        <svg class="fs-in" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4"/></svg>
+        <svg class="fs-out" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2v4H2M14 6h-4V2M10 14v-4h4M2 10h4v4"/></svg>
+      </button>
+      <button id="btnMeta" title="Image metadata">
+        <svg width="11" height="11" viewBox="0 0 12 12" fill="currentColor">
+          <circle cx="6" cy="2.75" r="1.25"/>
+          <rect x="4.9" y="5" width="2.2" height="5.5" rx="1.1"/>
+        </svg>
+      </button>
+    </div>
+  </div>
+
+  <!-- Sidebar -->
+  <div class="sidebar" id="sidebar">
+
+    <div class="sidebar-section" id="displaySection">
+      <div class="sidebar-title"><span>Display</span><button class="section-toggle" title="Collapse / expand">▼</button></div>
+      <label class="chk-row" title="Overlay the azimuth / altitude coordinate grid"><input type="checkbox" id="chkGrid" checked> Az/Alt grid</label>
+      <label class="chk-row" title="Show azimuth, altitude and date labels on the grid"><input type="checkbox" id="chkLabels" checked> Labels</label>
+      <label class="chk-row" title="Overlay the calculated horizon line"><input type="checkbox" id="chkHorizon" checked> Horizon</label>
+      <label class="chk-row" title="Overlay solstice and equinox sun paths"><input type="checkbox" id="chkSunArc" checked> Sun's paths</label>
+      <div class="analemma-subrow" id="analemmaSubrow">
+        <span class="analemma-label">Analemma</span>
+        <button class="analemma-switch" id="btnAnalemma" role="switch" aria-checked="false"
+          title="Overlay the analemma - the sun's position at the current time (Sun time slider) on the 21st of each month"></button>
+      </div>
+      <label class="chk-row" title="Overlay the sun path for the custom date below"><input type="checkbox" id="chkCustomArc" checked> Custom date</label>
+      <div class="custom-date-subrow" id="customDateSubrow">
+        <div class="wheel-row" title="Month for the Custom date overlay – drag or tap a side value">
+          <button class="wheel-btn" id="btnMonDec">◀</button>
+          <div class="wheel-track" id="wheelMonth"></div>
+          <button class="wheel-btn" id="btnMonInc">▶</button>
+        </div>
+        <div class="wheel-row" title="Day for the Custom date overlay – drag or tap a side value">
+          <button class="wheel-btn" id="btnDayDec">◀</button>
+          <div class="wheel-track" id="wheelDay"></div>
+          <button class="wheel-btn" id="btnDayInc">▶</button>
+        </div>
+        <!-- Calendar year of the Solargraph views (core.js solarYear): the Sun is computed for a
+             real date. Taken from the exposure dates while a Gallery image with them is shown - the
+             field then just displays that year, disabled (controls.js updateSolarYearField). -->
+        <div class="solar-year-row" id="solarYearRow">
+          <span class="solar-year-label">Year</span>
+          <div class="nightsky-year-controls">
+            <button class="lat-btn" id="btnSolarYearDec">◀</button>
+            <input type="number" class="lat-input" id="inpSolarYear" min="1" max="9999" step="1" value="2026">
+            <button class="lat-btn" id="btnSolarYearInc">▶</button>
+          </div>
+        </div>
+      </div>
+      <div class="chk-row-wrap">
+        <label class="chk-row" id="chkImgChmiRow" title="Overlay measured sunshine or air temperature data from the nearest CHMI weather station instead of the plain Custom date"><input type="checkbox" id="chkImgChmi"> CHMI data</label>
+        <button class="info-icon-btn" id="btnChmiInfo" type="button" title="About this data (license)">ⓘ</button>
+      </div>
+      <div class="chmi-elem-row" id="chmiElemRow">
+        <span class="chmi-elem-label" id="chmiElemLabelLeft" title="Sunshine duration">SSV</span>
+        <button class="chmi-elem-switch on" id="btnChmiElemSwitch" role="switch" aria-checked="true" title="Switch between measured sunshine and the other dataset available for this image"></button>
+        <span class="chmi-elem-label" id="chmiElemLabelRight"></span>
+      </div>
+      <div class="chmi-mode-row" id="chmiModeGroup">
+        <button class="chmi-mode-btn" id="btnChmiCustom" data-mode="custom" title="Show measured sunshine only for the selected Custom date day">custom date</button>
+        <button class="chmi-mode-btn active" id="btnChmiWhole" data-mode="whole" title="Show measured sunshine as a mosaic across the whole exposure interval">whole period</button>
+      </div>
+      <button class="sidebar-btn" id="btnHeatmap" style="margin-top:4px;color:rgba(255,255,255,0.45)" title="Show exposure / incidence-angle isolines">Show Isolines</button>
+      <div class="slider-row" style="margin-top:4px">
+        <div class="slider-header">
+          <span class="slider-label" style="color:var(--dim)">Line Opacity</span>
+          <span class="slider-val" style="color:var(--dim)" id="lblOpacity">75%</span>
+        </div>
+        <input type="range" id="rngOpacity" min="1" max="100" value="75" style="accent-color:var(--dim)" title="Overlay line opacity">
+      </div>
+    </div>
+
+    <!-- Eclipse's own Display section - replaces #displaySection while the Eclipse sub-view is
+         active (js/render-eclipse.js). Not linked to the photo-overlay checkboxes above, since
+         none of those apply here. -->
+    <div class="sidebar-section" id="eclipseDisplaySection">
+      <div class="sidebar-title"><span>Display</span><button class="section-toggle" title="Collapse / expand">▼</button></div>
+      <label class="chk-row" title="Overlay an azimuth/altitude coordinate grid, 0.1° apart (azimuth gold, altitude blue - same colours as the main Az/Alt grid) - slides with the Sun's real position over time, same as Horizon"><input type="checkbox" id="chkEclipseGrid" checked> Az/Alt grid</label>
+      <label class="chk-row" title="Label the grid axes with their real degree values, the horizon line, and the equatorial cross's N/S/E/W"><input type="checkbox" id="chkEclipseLabels" checked> Labels</label>
+      <label class="chk-row" title="Overlay a cross built on the equatorial (RA/Dec) frame the Besselian elements use - N points toward the celestial pole (increasing declination), E toward increasing right ascension. NOT the same as true horizon compass N/S/E/W except at the instant the parallactic angle is exactly zero"><input type="checkbox" id="chkEclipseEquatorial" checked> Equatorial grid</label>
+      <label class="chk-row" title="Overlay the horizon as a translucent black half-plane (90% opaque, 10% see-through) - shows when the Sun has actually set for this observer, even though the Sun/Moon diagram stays fixed regardless"><input type="checkbox" id="chkEclipseHorizon" checked> Horizon</label>
+      <label class="chk-row" title="Extra darkening + fade-in corona image around the moment Obscuration reaches 100% (TOTAL events only) - a couple of seconds either side of C2/C3"><input type="checkbox" id="chkEclipseCorona" checked> Corona</label>
+    </div>
+
+    <!-- Night Sky's own Display section - replaces #displaySection/#eclipseDisplaySection while
+         Night Sky is active (js/render-nightsky.js). Same structure as Eclipse's Display section,
+         different content. -->
+    <div class="sidebar-section" id="nightSkyDisplaySection">
+      <div class="sidebar-title"><span>Display</span><button class="section-toggle" title="Collapse / expand">▼</button></div>
+      <label class="chk-row ns-globe-keep" title="Show stars from the vendored catalog (data/celestial/stars.6.json, magnitude 6 and brighter)"><input type="checkbox" id="chkNightSkyStars" checked> Stars</label>
+      <!-- Limiting magnitude and star size (render-nightsky.js: _nightSkyMagLimit, nightSkyStarScale),
+           Planetarium and the Sky Map only: hidden in Globe. -->
+      <div class="chk-row nightsky-mag-row" id="nightSkyMagRow" title="Limiting magnitude: stars, planets and deep sky objects fainter than this are hidden; the last step (6+ with Atmosphere on, 8+ with it off) shows everything (deep sky objects go down to 11.5); with Equipment on it sets the field only">
+        <span class="nightsky-sun-label">Mag &le;</span>
+        <!-- The value rides inside the thumb, a pill wide enough for "6+ · −5.0", so the row never
+             changes width (render-nightsky.js: _nightSkyUpdateMagReadout). Its range follows
+             Atmosphere (max 6.5 on, 8.5 off) and Equipment (0..8, red: .ns-mag-field), set by JS. -->
+        <div class="nightsky-mag-slider">
+          <input type="range" id="nightSkyMagLimit" min="0" max="6.5" step="0.5" value="6.5">
+          <span class="nightsky-mag-thumb" id="nightSkyMagLimitVal">6+</span>
+        </div>
+      </div>
+      <div class="chk-row nightsky-mag-row" id="nightSkyStarScaleRow" title="Star size: small (original), medium or large; every step keeps the size differences between bright and faint stars and brings out the faint ones by brightness">
+        <span class="nightsky-sun-label">Star size</span>
+        <div class="ns-toggle" id="nightSkyStarScale">
+          <button class="ns-btn active" data-scale="0" title="Small">&#9733;</button>
+          <button class="ns-btn" data-scale="1" title="Medium">&#9733;</button>
+          <button class="ns-btn" data-scale="2" title="Large">&#9733;</button>
+        </div>
+      </div>
+      <div class="chk-row nightsky-mag-row" id="nightSkyAtmRow" title="Atmosphere: the sky as the eye sees it - its brightness and the faintest stars follow the Sun (measured twilight), the Moon and the light pollution set by the Bortle scale below; nothing but the Sun and the Moon by day, the brightest stars in civil twilight, all once the sky is fully dark">
+        <span class="nightsky-sun-label">Atmosphere</span>
+        <button class="nightsky-sun-switch" id="btnNightSkyAtmosphere" role="switch" aria-checked="false"></button>
+      </div>
+      <!-- Sky quality by Bortle's scale (render-nightsky.js, _nightSkyBortle): the site's light
+           pollution for Atmosphere (off until its checkbox is ticked), from the light pollution map
+           or set by hand; under the
+           class a bar of the scale's 9 colours with the class lit, under it the class's night sky
+           brightness (mag/arcsec²) and where it comes from (manual / map). -->
+      <div class="chk-row nightsky-mag-row" id="nightSkyBortleRow">
+        <label class="ns-bortle-on"><input type="checkbox" id="chkNightSkyBortle"><span class="nightsky-sun-label">Bortle scale</span></label>
+        <div id="nightSkyBortleScale" aria-hidden="true"><span data-cls="1"></span><span data-cls="2"></span><span data-cls="3"></span><span data-cls="4"></span><span data-cls="5"></span><span data-cls="6"></span><span data-cls="7"></span><span data-cls="8"></span><span data-cls="9"></span></div>
+        <span id="nightSkyBortleInfo"></span>
+        <!-- Under the scale, with the class from the map: the sky brighter toward the towns within
+             150 km (js/lp-dir.js), on by default and with the scale; with a class set by hand off, and switching
+             it on returns to the map's class; greyed where the map has no value. -->
+        <div class="ns-town-glow" title="Brighten the sky toward the towns within 150 km, high over the near ones and low over the far ones, from the light pollution map; off: the same in every direction. With a class set by hand, switching it on returns to the map's class">
+          <span class="nightsky-sun-label">Glow toward towns</span>
+          <button class="nightsky-sun-switch" id="btnNightSkyTownGlow" role="switch" aria-checked="false"></button>
+        </div>
+        <div class="ns-toggle" id="nightSkyBortleCtl">
+          <button class="ns-btn" id="btnNightSkyBortleDown" aria-label="Darker sky (lower class)">&lsaquo;</button>
+          <span id="nightSkyBortleValue">3</span>
+          <button class="ns-btn" id="btnNightSkyBortleUp" aria-label="Brighter sky (higher class)">&rsaquo;</button>
+        </div>
+      </div>
+      <label class="chk-row ns-globe-keep" title="Show the Milky Way, five brightness levels from the vendored data (data/celestial/mw.json)"><input type="checkbox" id="chkNightSkyMilkyWay" checked> Milky Way</label>
+      <label class="chk-row ns-globe-keep" title="Show deep sky objects: the 110 Messier objects and 22 more showpieces of the whole sky (data/celestial/messier.json, dsos.bright.json); galaxies red, clusters yellow, nebulae green"><input type="checkbox" id="chkNightSkyDeepSky"> Deep sky</label>
+      <label class="chk-row ns-globe-keep" title="Overlay IAU constellation stick-figure lines"><input type="checkbox" id="chkNightSkyLines"> Constellation lines</label>
+      <label class="chk-row ns-sg-keep ns-globe-keep" title="Labels: constellations (3-letter IAU designator, with Constellation lines on), the Sun, the Moon, the planets, the coordinates of whichever grids are on, and in Orbit the place from Location and the graticule"><input type="checkbox" id="chkNightSkyNames" checked> Labels</label>
+      <!-- Sun Graph view only (.ns-sungraph, css/style.css): the line at the selected date. -->
+      <label class="chk-row ns-sg-only" title="Mark the selected date in the Sun Graph"><input type="checkbox" id="chkNightSkyCustomDate" checked> Custom date</label>
+      <label class="chk-row ns-globe-keep" title="Overlay an azimuth/altitude coordinate grid"><input type="checkbox" id="chkNightSkyGrid" checked> Az/Alt grid</label>
+      <!-- Off by default (unlike every other Night Sky Display checkbox) - a genuinely different
+           coordinate frame (RA/Dec) overlaid on top of the Az/Alt one, useful but not something you'd
+           want cluttering the view every time. -->
+      <label class="chk-row ns-globe-keep" title="Overlay an equatorial (right ascension / declination) coordinate grid"><input type="checkbox" id="chkNightSkyEquatorial"> Equatorial grid</label>
+      <label class="chk-row ns-globe-keep" title="Overlay the ecliptic - the Sun's own path against the stars over the year"><input type="checkbox" id="chkNightSkyEcliptic"> Ecliptic</label>
+      <!-- Orbit only (.ns-globe-only): the Earth's own layers (render-nightsky-globe.js). The Earth is
+           always shown there: its checkbox is ticked, disabled and greyed, like Sun and Moon. -->
+      <label class="chk-row ns-globe-keep ns-globe-only" id="nsGlobeEarthRow" title="The Earth's surface layers"><input type="checkbox" id="chkNsGlobeEarth" checked disabled> Earth</label>
+      <div class="nightsky-sun-subrow ns-globe-only" id="nsGlobeSnowSubrow">
+        <span class="nightsky-sun-label">Snow &amp; ice</span>
+        <button class="nightsky-sun-switch on" id="btnNsGlobeSnow" role="switch" aria-checked="true"
+          title="Seasonal snow on the land and sea ice on the polar seas for the selected date"></button>
+      </div>
+      <div class="nightsky-sun-subrow ns-globe-only" id="nsGlobeLightsSubrow">
+        <span class="nightsky-sun-label">Light pollution</span>
+        <button class="nightsky-sun-switch on" id="btnNsGlobeLights" role="switch" aria-checked="true"
+          title="The cities' lights on the night side, from the light pollution map (VIIRS VNL 2025, EOG, CC BY 4.0)"></button>
+      </div>
+      <label class="chk-row ns-sg-keep ns-globe-keep" title="Overlay the Moon's real position and phase for the selected date/time"><input type="checkbox" id="chkNightSkyMoon" checked> Moon</label>
+      <!-- Globe view only (.ns-globe-only): the Moon's orbit line (render-nightsky-globe.js). -->
+      <div class="nightsky-sun-subrow ns-globe-only" id="nsGlobeMoonOrbitSubrow">
+        <span class="nightsky-sun-label">Moon's orbit</span>
+        <button class="nightsky-sun-switch on" id="btnNsGlobeMoonOrbit" role="switch" aria-checked="true"
+          title="Draw the Moon's orbit around the Earth over one month around the selected date"></button>
+      </div>
+      <div class="nightsky-sun-subrow" id="nightSkyMoonSubrow">
+        <span class="nightsky-sun-label">Moon's path</span>
+        <button class="nightsky-sun-switch" id="btnNightSkyMoonPath" role="switch" aria-checked="false"
+          title="Overlay the Moon's path from rise to set - the pass it is on now, or the next one while it is below the horizon"></button>
+      </div>
+      <!-- Sun Graph view only (.ns-sg-only), while Moon is on (render-nightsky-sungraph.js). -->
+      <div class="nightsky-sun-subrow ns-sg-only" id="nightSkyLunarCalSubrow">
+        <span class="nightsky-sun-label">Lunar calendar</span>
+        <button class="nightsky-sun-switch" id="btnNightSkyLunarCal" role="switch" aria-checked="false"
+          title="Mark every new Moon, first quarter, full Moon and last quarter of the year at its date and time"></button>
+      </div>
+      <!-- Shown while Lunar calendar is on: the thin crescent's visibility round each new Moon. -->
+      <div class="nightsky-sun-subrow ns-sg-only" id="nightSkyThinCrescentSubrow">
+        <span class="nightsky-sun-label">Thin crescent</span>
+        <button class="nightsky-sun-switch on" id="btnNightSkyThinCrescent" role="switch" aria-checked="true"
+          title="Rate the chance of seeing the thin crescent after and before each new Moon by Odeh's criterion, at the best time to look; a medal for the youngest one the eye can see in each series"></button>
+      </div>
+      <!-- Shown while Lunar calendar is on: where a solar eclipse is placed - at the new Moon (red
+           button offers the switch to the maximum) or at the local maximum (yellow offers the way
+           back). -->
+      <div class="nightsky-sun-subrow ns-sg-only" id="nightSkyEclipseCalRow">
+        <div class="ns-toggle"><button class="ns-btn" id="btnNightSkyEclipseCal"
+          title="Place each solar eclipse of the lunar calendar at its maximum phase seen from this place with the Sun above the horizon, instead of at the new Moon">ECLIPSE MAX</button></div>
+      </div>
+      <!-- Sun Graph view only (.ns-sg-only), while Moon is on: astronomical night without the Moon. -->
+      <div class="nightsky-sun-subrow ns-sg-only" id="nightSkyMoonlessSubrow">
+        <span class="nightsky-sun-label">Moonless night</span>
+        <button class="nightsky-sun-switch" id="btnNightSkyMoonless" role="switch" aria-checked="false"
+          title="Mark when the Sun is more than 18° below the horizon and the Moon is down - the darkest sky"></button>
+      </div>
+      <label class="chk-row ns-sg-keep ns-sg-sun ns-globe-keep" title="Overlay the Sun's own real position for the selected date/time"><input type="checkbox" id="chkNightSkySun" checked> Sun</label>
+      <div class="nightsky-sun-subrow" id="nightSkySunSubrow">
+        <span class="nightsky-sun-label">Sun's path</span>
+        <button class="nightsky-sun-switch" id="btnNightSkySunPath" role="switch" aria-checked="false"
+          title="Overlay the Sun's path from rise to set - the pass it is on now, or the next one while it is below the horizon"></button>
+      </div>
+      <!-- Globe view only (.ns-globe-only), while Sun is on (render-nightsky-globe.js). -->
+      <div class="nightsky-sun-subrow ns-globe-only" id="nsGlobeSubsolarSubrow">
+        <span class="nightsky-sun-label">Subsolar point</span>
+        <button class="nightsky-sun-switch" id="btnNsGlobeSubsolar" role="switch" aria-checked="false"
+          title="Mark the point on the Earth where the Sun stands at the zenith"></button>
+      </div>
+      <!-- Sun Graph only, its own item: astronomical night (with Moon and Moonless night on, Moonless
+           night) with the galactic centre up. -->
+      <label class="chk-row ns-sg-only" title="Mark the hours of astronomical night with the centre of the Milky Way at least 0°, 5° and 10° above the horizon, moonlit hours included (with Moonless night on, only those) - three shades, the strongest the best"><input type="checkbox" id="chkNightSkyGalCenter"> Galactic center</label>
+      <label class="chk-row ns-globe-keep" title="Overlay Mercury, Venus, Mars, Jupiter and Saturn at their real positions, dot size by brightness"><input type="checkbox" id="chkNightSkyPlanets" checked> Planets</label>
+      <!-- Under Planets, while it is on (render-nightsky.js): on, only the planets seen with the naked
+           eye; off, Uranus and Neptune too. -->
+      <div class="nightsky-sun-subrow ns-globe-keep" id="nightSkyPlanetsSubrow">
+        <span class="nightsky-sun-label">Only naked eye</span>
+        <button class="nightsky-sun-switch on" id="btnNightSkyFaintPlanets" role="switch" aria-checked="true"
+          title="Only the planets seen with the naked eye, Mercury to Saturn - off: Uranus (~5.7 mag, at the naked-eye limit) and Neptune (~7.8 mag, binoculars) too"></button>
+      </div>
+    </div>
+
+    <div class="sidebar-section" id="calibrationSection">
+      <div class="sidebar-title"><span>Calibration</span><button class="section-toggle" title="Collapse / expand">▼</button></div>
+      <!-- Night Sky-only - shown/hidden by enterNightSky()/exitNightSky() (render-nightsky.js),
+           first thing in Calibration while Night Sky is active. A REAL calendar date, unlike the
+           rest of the app's day-of-year-only Custom Date (customYear/customMonth/customDay below
+           are a separate, app-wide state - Night Sky needs its own year, which nothing else in the
+           app does, see render-nightsky.js's own Phase 1 comment on why). -->
+      <div id="nightSkyDateGroup" style="display:none">
+        <div class="slider-row">
+          <div class="slider-header">
+            <span class="slider-label" style="color:var(--accent)">Date</span>
+          </div>
+        </div>
+        <!-- SET NOW - resets year/month/day/hour AND the shared Time zone field to the real current
+             moment/system offset (also the default state on first load, see the
+             nightSkyYear/Month/Day/HourUT + applyTimeZone() init in render-nightsky.js). Same exact
+             pill/height/font as the DEC|DM location-format toggle (#locFormatRow .ns-btn's own
+             height:14px/font-size:7px, mirrored for #nightSkyDateGroup .ns-btn in css/style.css) -
+             a single button in that same .ns-toggle wrapper, not a real two-way toggle, just auto-
+             width instead of DEC|DM's fixed 22px since "SET NOW" needs more room than one letter.
+             justify-content:space-between (nightsky-year-row) pushes the year stepper to the right,
+             flush with the wheel rows/Location rows below it, instead of the left-started default
+             every other .lat-row in this panel uses. -->
+        <div class="lat-row nightsky-year-row" style="margin-top:2px">
+          <div class="ns-toggle" title="Reset to the real current date, time and time zone">
+            <button class="ns-btn active" id="btnNightSkySetToday">SET NOW</button>
+          </div>
+          <div class="nightsky-year-controls" title="Calendar year">
+            <button class="lat-btn" id="btnNightSkyYearDec">◀</button>
+            <input type="number" class="lat-input" id="inpNightSkyYear" min="1" max="9999" step="1" value="2026">
+            <button class="lat-btn" id="btnNightSkyYearInc">▶</button>
+          </div>
+        </div>
+        <div class="wheel-row" style="margin-top:5px" title="Month – drag or tap a side value, or use the arrows">
+          <button class="wheel-btn" id="btnNightSkyMonDec">◀</button>
+          <div class="wheel-track" id="wheelNightSkyMonth"></div>
+          <button class="wheel-btn" id="btnNightSkyMonInc">▶</button>
+        </div>
+        <div class="wheel-row" style="margin-top:5px" title="Day – drag or tap a side value, or use the arrows">
+          <button class="wheel-btn" id="btnNightSkyDayDec">◀</button>
+          <div class="wheel-track" id="wheelNightSkyDay"></div>
+          <button class="wheel-btn" id="btnNightSkyDayInc">▶</button>
+        </div>
+      </div>
+      <!-- Everything but Location - hidden while the Eclipse sub-view is active (js/render-eclipse.js:
+           the pinhole calibration sliders don't apply there, only the observer's location does).
+           Own display:flex/column/gap so hiding this one wrapper doesn't collapse the row spacing
+           of the rows still inside it - see #calibNonLocationGroup in css/style.css. -->
+      <div id="calibNonLocationGroup">
+      <div class="slider-row">
+        <div class="slider-header">
+          <span class="slider-label" style="color:#a0c8e0" title="Physical size of the photo paper (height follows from width)">Scan width / height</span>
+        </div>
+      </div>
+      <div class="lat-row" style="margin-top:2px;margin-bottom:6px" title="Physical size of the photo paper (height follows from width)">
+        <button class="lat-btn" id="btnScanWDec">◀</button>
+        <input type="number" class="lat-input" id="inpScanW" min="80" max="300" step="1" value="178">
+        <button class="lat-btn" id="btnScanWInc">▶</button>
+        <span style="font-family:var(--mono);font-size:9px;color:var(--dim)">mm</span>
+        <input type="text" class="lat-input" id="inpScanH" value="—" readonly tabindex="-1"
+          style="color:var(--dim);border-color:var(--border);cursor:default">
+        <span style="font-family:var(--mono);font-size:9px;color:var(--dim)">mm</span>
+      </div>
+      <!-- Calibration segments (js/calib-segments.js): only for an image whose preset has changes;
+           picks the segment the sliders edit. -->
+      <div class="ns-toggle" id="calSegSwitch" hidden title="The can turned or was dented during the exposure: the calibration the sliders edit"></div>
+      <div class="slider-row">
+        <div class="slider-header">
+          <span class="slider-label" style="color:var(--accent)">Yaw</span>
+          <span class="slider-val" style="color:var(--accent)" id="lblYaw">0.0°</span>
+        </div>
+        <input type="range" id="rngYaw" min="-180" max="180" step="0.5" value="0" style="accent-color:var(--accent)" title="Rotate the projection around the vertical axis (compass heading correction)">
+      </div>
+      <div class="slider-row">
+        <div class="slider-header">
+          <span class="slider-label" style="color:var(--accent2)">Pitch</span>
+          <span class="slider-val" style="color:var(--accent2)" id="lblPitch">0.0°</span>
+        </div>
+        <input type="range" id="rngPitch" min="-90" max="90" step="0.5" value="0" style="accent-color:var(--accent2)" title="Tilt the pinhole up/down from level (front-back lean of the can)">
+      </div>
+      <div class="slider-row">
+        <div class="slider-header">
+          <span class="slider-label" style="color:#c8a040">Roll</span>
+          <span class="slider-val" style="color:#c8a040" id="lblRoll">0.0°</span>
+        </div>
+        <input type="range" id="rngRoll" min="-90" max="90" step="0.1" value="0" style="accent-color:#c8a040" title="Tilt the pinhole sideways (left-right lean of the can)">
+      </div>
+      <div class="slider-row">
+        <div class="slider-header">
+          <span class="slider-label" style="color:#88ccaa">Horizon</span>
+          <span class="slider-val" style="color:#88ccaa" id="lblHorizon">0.0 mm</span>
+        </div>
+        <input type="range" id="rngHorizon" min="-50" max="50" step="0.5" value="0" style="accent-color:#88ccaa" title="Vertical offset of the pinhole from the paper's centre line">
+      </div>
+      <div class="slider-row">
+        <div class="slider-header">
+          <span class="slider-label" style="color:#cc88cc">Radius</span>
+          <span class="slider-val" style="color:#cc88cc" id="lblHScale">33.0 mm</span>
+        </div>
+        <input type="range" id="rngHScale" min="15" max="80" step="0.5" value="33" style="accent-color:#cc88cc" title="Effective radius of the film can / cylinder">
+      </div>
+      </div>
+      <div class="slider-row">
+        <div class="slider-header">
+          <span class="slider-label" style="color:var(--accent-red)">Location</span>
+        </div>
+      </div>
+      <!-- SET HERE and SELECT (left) + DEC|DM location format (right), one row under the "Location"
+           heading, shared across every mode. SET HERE asks the browser for the device position and
+           falls back to an IP address lookup (js/controls.js, "SET HERE"); SELECT opens a globe of
+           the Earth over the canvas to pick the Location on (js/render-locpick.js); what was set
+           and from what is reported in #locHereInfo at the end of this block. DEC|DM: decimal degrees (2 dp) vs
+           degrees+arc-minutes for #inpLat/#inpLong (_locFormatInput() and friends). -->
+      <div class="lat-row loc-here-row" style="margin-top:2px">
+        <div class="loc-here-btns">
+          <div class="ns-toggle" title="Set Location from this device's position; if that is refused or unavailable, from the IP address">
+            <button class="ns-btn active" id="btnLocSetHere">SET HERE</button>
+          </div>
+          <div class="ns-toggle">
+            <button class="ns-btn" id="btnLocSelect" aria-pressed="false" title="Select the Location on a globe of the Earth">SELECT</button>
+          </div>
+        </div>
+        <div class="ns-toggle" id="locFormatRow" title="Location display format">
+          <button class="ns-btn active" id="btnLocDec" title="Decimal degrees">DEC</button>
+          <button class="ns-btn" id="btnLocDM" title="Degrees + arc-minutes">DM</button>
+        </div>
+      </div>
+      <div class="lat-row" style="margin-top:2px" title="Observation latitude">
+        <button class="lat-btn" id="btnLatDec">◀</button>
+        <input type="number" class="lat-input" id="inpLat" min="0" max="90" step="0.1" value="50.0">
+        <button class="lat-btn" id="btnLatInc">▶</button>
+        <span style="font-family:var(--mono);font-size:9px;color:var(--dim)">°</span>
+        <div class="ns-toggle hemi-toggle">
+          <button class="ns-btn active" id="btnN" title="Northern hemisphere">N</button>
+          <button class="ns-btn" id="btnS" title="Southern hemisphere">S</button>
+        </div>
+      </div>
+      <div class="lat-row" style="margin-top:5px" title="Observation longitude">
+        <button class="lat-btn" id="btnLongDec">◀</button>
+        <input type="number" class="lat-input" id="inpLong" min="0" max="180" step="0.1" value="15.0">
+        <button class="lat-btn" id="btnLongInc">▶</button>
+        <span style="font-family:var(--mono);font-size:9px;color:var(--dim)">°</span>
+        <div class="ns-toggle hemi-toggle">
+          <button class="ns-btn active" id="btnE" title="East of Greenwich">E</button>
+          <button class="ns-btn" id="btnW" title="West of Greenwich">W</button>
+        </div>
+      </div>
+      <!-- Eclipse-only, Visualization-only, TOTAL events only (js/render-eclipse.js). Shortest
+           great-circle surface distance from the current Location to the path of totality, plus an
+           8-direction arrow pointing which way to travel; 0 km + ☉ for a Location the path already
+           crosses. Shown/hidden by enterEclipseVisualization()/exitEclipseVisualization() and
+           _eclipseUpdateDistanceToPath(). -->
+      <div class="slider-row" id="eclipseDistToPathRow" style="display:none;margin:8px 0">
+        <div class="slider-header">
+          <span class="slider-label" style="color:var(--accent-red)" id="eclipseDistToPathLabel">Nearest totality</span>
+          <span class="slider-val" style="color:var(--accent-red)" id="lblEclipseDistToPath">—</span>
+        </div>
+      </div>
+      <div class="slider-row">
+        <div class="slider-header">
+          <span class="slider-label" style="color:var(--accent-red)">Time zone</span>
+          <span class="slider-val" style="color:var(--accent-red)" id="lblTimeZone">+1:00</span>
+        </div>
+      </div>
+      <div class="lat-row" style="margin-top:2px" title="UTC offset used for standard time">
+        <button class="lat-btn" id="btnTimeZoneDec">◀</button>
+        <input type="number" class="lat-input" id="inpTimeZone" min="-12" max="14" step="0.25" value="1">
+        <button class="lat-btn" id="btnTimeZoneInc">▶</button>
+        <span style="font-family:var(--mono);font-size:9px;color:var(--dim)">h</span>
+      </div>
+      <div class="loc-here-info" id="locHereInfo" hidden></div>
+      <!-- Eclipse-only - shown/hidden by enterEclipse()/exitEclipse() (render-eclipse.js). Jumps
+           the slider to the astronomically exact greatest-eclipse instant, even when that instant
+           falls after the Sun has set (in which case the initial view defaults to sunset instead -
+           see _eclipseRecompute's defaultT). -->
+      <button class="sidebar-btn" id="btnEclipseMaxPhase" style="display:none" title="Jump to the moment of greatest local eclipse - clamped to sunset if the astronomical maximum would otherwise fall after the Sun has set">Move to maximum phase</button>
+      <!-- Eclipse-only, Visualization-only (hidden in Catalog too - shown/hidden by
+           enterEclipseVisualization()/exitEclipseVisualization(), render-eclipse.js). Jumps
+           LAT/hemisphere/LONG/lonHemisphere to the active event's own Greatest Eclipse point. -->
+      <button class="sidebar-btn" id="btnEclipseGreatestPoint" style="display:none" title="Jump Location to this event's own Greatest Eclipse point">Find the greatest point</button>
+      <!-- Eclipse-only, Visualization-only, AND only when the active event has a registered photo
+           gallery (window.ECLIPSE_GALLERY[event.id], fetched from filelist_eclipse.json) - shown/hidden by
+           _eclipseUpdateGalleryButtonVisibility() (render-eclipse.js). Calibrates Location to the
+           photos' own shared shooting location and marks their capture times on the slider. -->
+      <button class="sidebar-btn" id="btnEclipseLoadGallery" style="display:none" title="Calibrate Location to this event's photo gallery and mark each photo's capture time on the slider">Load gallery</button>
+      <button class="sidebar-btn" id="btnCalibReset" title="Reset yaw, pitch, roll, horizon, radius and location to defaults">Reset calibration</button>
+    </div>
+
+  </div>
+</div>
+
+<!-- Metadata popup -->
+<div id="metaPopup" class="info-popup">
+  <div id="metaTitle" style="color:var(--accent2);font-size:13px;letter-spacing:0.18em;margin-bottom:9px"></div>
+  <div style="border-top:1px solid var(--border);margin-bottom:7px"></div>
+  <div class="meta-row">
+    <span class="meta-label">Location</span>
+    <span class="meta-val" id="metaLocation"></span>
+  </div>
+  <div class="meta-row">
+    <span class="meta-label">Start</span>
+    <span class="meta-val" id="metaStart"></span>
+  </div>
+  <div class="meta-row">
+    <span class="meta-label">End</span>
+    <span class="meta-val" id="metaEnd"></span>
+  </div>
+  <!-- Days the can did not expose (metadata `unexposed`, js/exposure-gap.js) -->
+  <div class="meta-row" id="metaGapRow" style="display:none">
+    <span class="meta-label" id="metaGapLabel">Not exposed</span>
+    <span class="meta-val" id="metaGap" style="color:#ff69b4"></span>
+  </div>
+  <div id="metaGapNote" class="meta-note" style="display:none"></div>
+  <!-- Calibration changes of the preset with their notes (js/calib-segments.js _calSegMeta) -->
+  <div id="metaChanges"></div>
+  <div class="meta-row" style="margin-top:6px;border-top:1px solid var(--border);padding-top:7px">
+    <span class="meta-label">Duration</span>
+    <span class="meta-val" id="metaDuration" style="color:var(--accent)"></span>
+  </div>
+</div>
+
+<!-- Eclipse gallery photo modal - opened by clicking a marker on the Eclipse time slider
+     (Load gallery button, render-eclipse.js). No prior modal/lightbox convention existed in this
+     project to reuse (only the small anchored .info-popup above) - centred, dimmed backdrop is a
+     new pattern here, but keeps the same .visible show/hide idiom and sits above .info-popup's own
+     z-index:200. -->
+<div id="eclipseGalleryModal" class="photo-modal">
+  <div id="eclipseGalleryModalBody" class="photo-modal-body">
+    <button id="btnEclipseGalleryModalClose" class="photo-modal-close" title="Close">✕</button>
+    <img id="eclipseGalleryModalImg" class="photo-modal-img" alt="Eclipse photo">
+  </div>
+</div>
+
+<!-- Night Sky astro-catalog photo modal - same pattern as the Eclipse gallery modal just above
+     (shares .photo-modal/.photo-modal-body/.photo-modal-close CSS), opened by clicking the
+     floating square thumbnail next to a catalog frame in Planetarium (js/render-nightsky.js). -->
+<!-- Sky Dome SHOW FLAT viewer - same fullscreen photo modal as the Night Sky / Eclipse photos. -->
+<div id="skyDomeFlatModal" class="photo-modal">
+  <div id="skyDomeFlatModalBody" class="photo-modal-body">
+    <button id="btnSkyDomeFlatModalClose" class="photo-modal-close" title="Close">✕</button>
+    <img id="skyDomeFlatModalImg" class="photo-modal-img" alt="Straightened solargraph">
+  </div>
+</div>
+<div id="nightSkyGalleryModal" class="photo-modal">
+  <div id="nightSkyGalleryModalBody" class="photo-modal-body">
+    <button id="btnNightSkyGalleryModalClose" class="photo-modal-close" title="Close">✕</button>
+    <!-- PHOTO | VIDEO - only for a catalog entry with a "video" (filelist_astro.json) -->
+    <div class="ns-toggle photo-modal-switch" id="nightSkyModalSwitch" hidden>
+      <button class="ns-btn active" data-show="photo" title="Show the photo">PHOTO</button>
+      <button class="ns-btn" data-show="video" title="Play the video">VIDEO</button>
+    </div>
+    <img id="nightSkyGalleryModalImg" class="photo-modal-img" alt="Astrophoto">
+    <video id="nightSkyGalleryModalVideo" class="photo-modal-img" controls playsinline preload="metadata" hidden></video>
+  </div>
+</div>
+
+<!-- CHMI data license popup -->
+<div id="chmiInfoPopup" class="info-popup" style="max-width:250px">
+  <div style="color:var(--accent2);font-size:13px;letter-spacing:0.18em;margin-bottom:9px">CHMI DATA LICENSE</div>
+  <div style="border-top:1px solid var(--border);margin-bottom:7px"></div>
+  <div style="font-size:11.5px;line-height:1.5;color:var(--text);margin-bottom:9px">
+    Measured weather data (sunshine and other elements) shown here are Open Data published by the
+    Czech Hydrometeorological Institute (ČHMÚ), used under a Creative Commons Attribution 4.0
+    International license.
+  </div>
+  <div class="meta-row">
+    <span class="meta-label">Source</span>
+    <span class="meta-val">ČHMÚ Open Data</span>
+  </div>
+  <div class="meta-row">
+    <span class="meta-label">License</span>
+    <span class="meta-val">CC BY 4.0</span>
+  </div>
+  <div style="margin-top:8px;border-top:1px solid var(--border);padding-top:7px;text-align:right">
+    <a href="https://creativecommons.org/licenses/by/4.0/deed.cs" target="_blank" rel="noopener noreferrer"
+       style="color:var(--accent);font-size:11px;text-decoration:none">License terms →</a>
+  </div>
+</div>
+
+<div class="info-bar">
+  © 2026 <a href="mailto:zack.jiri@gmail.com" style="color:inherit;text-decoration:none;letter-spacing:0.08em">JIRI ZACH</a> &nbsp;•&nbsp; Solargraphy Explorer ver. 6.12.01
+</div>
+
+<script src="js/sky-astro.js?perfdebug718"></script>
+<script src="js/allsky-model.js?perfdebug718"></script>
+<script src="js/core.js?perfdebug718"></script>
+<script src="js/calib-segments.js?perfdebug718"></script>
+<script src="js/exposure-gap.js?perfdebug718"></script>
+<script src="js/render-2d.js?perfdebug718"></script>
+<script src="js/controls.js?perfdebug718"></script>
+<script src="js/render-sungraph.js?perfdebug718"></script>
+<script src="js/render-3d.js?perfdebug718"></script>
+<script src="js/render-skydome.js?perfdebug718"></script>
+<script src="js/render-moon.js?perfdebug718"></script>
+<script src="js/render-planets.js?perfdebug718"></script>
+<script src="js/render-milkyway.js?perfdebug718"></script>
+<script src="js/render-deepsky.js?perfdebug718"></script>
+<script src="js/render-skyglow.js?perfdebug718"></script>
+<script src="js/render-nightsky.js?perfdebug718"></script>
+<script src="js/render-nightsky-equipment.js?perfdebug718"></script>
+<script src="js/render-nightsky-equipment-mount.js?perfdebug718"></script>
+<script src="js/render-nightsky-trails.js?perfdebug718"></script>
+<script src="js/render-nightsky-allsky.js?perfdebug718"></script>
+<script src="js/render-nightsky-sungraph.js?perfdebug718"></script>
+<script src="js/render-nightsky-globe.js?perfdebug718"></script>
+<script src="js/render-nightsky-solar.js?perfdebug718"></script>
+<script src="js/render-search.js?perfdebug718"></script>
+<script src="js/render-locpick-cities.js?perfdebug718"></script>
+<script src="js/render-locpick.js?perfdebug718"></script>
+<script src="js/tz-lookup.js?perfdebug718"></script>
+<script src="js/daylight-model.js?perfdebug718"></script>
+<script src="js/render-locpick-daylight.js?perfdebug718"></script>
+<script src="js/lp-lookup.js?perfdebug718"></script>
+<script src="js/lp-dir.js?perfdebug718"></script>
+<script src="js/render-locpick-glow.js?perfdebug718"></script>
+<script src="js/render-tzsearch.js?perfdebug718"></script>
+<script src="js/render-locplaces.js?perfdebug718"></script>
+<script src="js/render-locpick-bar.js?perfdebug718"></script>
+<script src="js/render-eclipse-map.js?perfdebug718"></script>
+<script src="js/render-export.js?perfdebug718"></script>
+<script src="js/eclipse-data/2026-08-12.js?perfdebug718"></script>
+<script src="js/eclipse-data/2011-01-04.js?perfdebug718"></script>
+<script src="js/eclipse-data/2015-03-20.js?perfdebug718"></script>
+<script src="js/eclipse-data/2021-06-10.js?perfdebug718"></script>
+<script src="js/eclipse-data/2022-10-25.js?perfdebug718"></script>
+<script src="js/eclipse-data/2008-08-01.js?perfdebug718"></script>
+<script src="js/eclipse-data/1999-08-11.js?perfdebug718"></script>
+<script src="js/eclipse-data/2027-08-02.js?perfdebug718"></script>
+<script src="js/render-eclipse.js?perfdebug718"></script>
+<script src="js/render-fullscreen.js?perfdebug718"></script>
+<script src="js/render-route.js?perfdebug718"></script>
+</body>
+</html>
