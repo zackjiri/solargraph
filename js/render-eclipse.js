@@ -1353,7 +1353,6 @@ function enterEclipseVisualization() {
   // Reset in exitEclipseVisualization() below.
   document.getElementById('valDay').style.minWidth = '50px';
 
-  eclipseAnimEverPlayed = false;   // re-arm "first Play starts from the beginning" for this (re-)entry
   const circ = _eclipseRecompute();
   _eclipseUpdateCircTable();
   _eclipseUpdateStatsTable();
@@ -1808,14 +1807,6 @@ let eclipseAnimActive = false;
 let eclipseAnimStart  = null;   // ms timestamp captured on the first frame after Play
 let eclipseAnimOffset = 0;      // seconds into the cycle to resume from (Play continues from Stop)
 let eclipseAnimRAF    = null;
-// The very first Play after landing on a location always starts from the beginning of the visible
-// window, ignoring wherever the slider happens to sit - the DEFAULT landing spot is often itself
-// already at/near the end of that window (a location whose max falls right at sunset, §21.14), so
-// "resume from current position" on that very first press would begin the loop already at the end,
-// sitting through the 2s end-of-loop pause before anything visibly moves. Reset (to re-arm this)
-// in enterEclipse() - every subsequent Play, after a Stop or a manual scrub, DOES resume from the
-// current position as normal.
-let eclipseAnimEverPlayed = false;
 function _eclipseSetPlayIcon(playing) {
   const btn = document.getElementById('btnEclipsePlay');
   if (!btn) return;
@@ -1857,17 +1848,16 @@ function _eclipseStartAnim() {
   const slider = document.getElementById('rngEclipseTime');
   const vis = _eclipseVisibleRange(_eclipseCircumstances);
   const motion = Math.max(0.001, vis.end - vis.start) / _eclipseAnimRateHps();
-  if (!eclipseAnimEverPlayed) {
-    // First Play ever for this location: always the beginning, see the flag's own comment above.
-    eclipseAnimEverPlayed = true;
+  // Play starts from the slider's time, clamped into the visible window (the slider may sit on a
+  // below-horizon stretch scrubbed to by hand). At or past the window's end it starts from the
+  // beginning instead, rather than sitting through the 2 s end-of-loop pause first.
+  const t0 = parseFloat(slider.value);
+  if (!(t0 < vis.end)) {
     eclipseAnimOffset = 0;
     slider.value = vis.start;
     drawEclipse(vis.start);
   } else {
-    // Resume from the current slider position, not always the start - clamped into the visible
-    // window in case the slider currently sits outside it (a below-horizon stretch was manually
-    // scrubbed to before Play was pressed).
-    eclipseAnimOffset = Math.min(motion, Math.max(0, (parseFloat(slider.value) - vis.start) / _eclipseAnimRateHps()));
+    eclipseAnimOffset = Math.min(motion, Math.max(0, (t0 - vis.start) / _eclipseAnimRateHps()));
   }
   _eclipseSetPlayIcon(true);
   if (eclipseAnimRAF === null) eclipseAnimRAF = requestAnimationFrame(_eclipseAnimFrame);
