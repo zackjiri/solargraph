@@ -3269,13 +3269,14 @@
   }
   /* Type filter - same .ns-toggle/.ns-btn pill as elsewhere, all segments equal-width (labels can
      differ a lot in length - ALL/TOTAL/PARTIAL/ANNULAR for Eclipse, ALL/DEEP SKY/LANDSCAPE for
-     Night Sky) and ALL gets a light grey active state (not the shared gold .ns-btn.active) to read as
-     "no filter" rather than as a category of its own. */
+     Night Sky). Every active segment, ALL included, in the app's amber accent (.ns-btn.active), as
+     the switches beside it; ALL stays bold to read as "no filter". In the light theme the accent is
+     dark, so the active text is white. */
   .catalog-type-filter {
     min-width: 260px;   /* the toggle's own shrink-to-fit width would otherwise collapse well below
                            this once its children can shrink to 0 (see min-width:0 below) - fixing
                            a floor here is what actually keeps the segments legible/equal. */
-    --catalog-filter-grey: #c0c0c0;   /* border + ALL's active fill, one shared value */
+    --catalog-filter-grey: #c0c0c0;   /* the border */
     border: 1px solid var(--catalog-filter-grey);   /* flipped to black in light theme, same as the ALL segment below */
   }
   /* Night Sky's six segments (ALL/LANDSCAPE/SOLAR SYSTEM/DEEP SKY/STAR TRAILS/ALL SKY) need more
@@ -3309,7 +3310,7 @@
                             the other categories as "no filter" rather than a category of its own */
   }
   .catalog-type-filter .ns-btn[data-type="all"].active {
-    background: var(--catalog-filter-grey);
+    background: var(--accent);
     color: #000;
   }
   .eclipse-catalog-locmode {
@@ -3469,8 +3470,8 @@
   body.light .catalog-panel { background: #ffffff; }
   body.light .eclipse-tile-blank { background: #d8dee4; }
   body.light .catalog-type-filter { border-color: #000; }
-  body.light .catalog-type-filter .ns-btn[data-type="all"].active {
-    background: #000;
+  body.light .catalog-type-filter .ns-btn.active {
+    background: var(--accent);
     color: #fff;
   }
 
@@ -4480,3 +4481,23 @@
     background: var(--accent-red); color: #000; font-weight: bold;
   }
   #btnNightSkyEclipseCal.at-max { background: #f2d33c; }
+
+  /* Eclipse Catalog: solar / lunar tiles left of the type filter (render-eclipse.js). Light tile =
+     that kind shown, dark = hidden, in either theme. */
+  .eclipse-catalog-typebar { display: flex; align-items: center; gap: 8px; }
+  .eclipse-kind-tiles { display: flex; gap: 4px; flex-shrink: 0; }
+  /* Active = the app's amber accent, as the type filter and the switches: a tile that is on keeps a
+     dark grey fill (the yellow Sun would vanish on amber) inside an amber ring, its icon in full
+     colour; off, no fill, a grey outline and the icon dimmed. */
+  .eclipse-kind-tile {
+    width: 26px; height: 26px; padding: 3px; box-sizing: border-box;
+    border: 1.5px solid #5a5f68; border-radius: var(--radius-sm);
+    background: transparent; cursor: pointer; display: flex; align-items: center; justify-content: center;
+    transition: background 0.15s, border-color 0.15s;
+  }
+  .eclipse-kind-tile svg { width: 100%; height: 100%; opacity: 0.4; transition: opacity 0.15s; }
+  .eclipse-kind-tile.on { background: #2e323a; border-color: var(--accent); }
+  .eclipse-kind-tile.on svg { opacity: 1; }
+  .eclipse-kind-tile:not(.on):hover svg { opacity: 0.75; }
+  body.light .eclipse-kind-tile { border-color: #9aa3ad; }
+  body.light .eclipse-kind-tile.on { border-color: var(--accent); }
