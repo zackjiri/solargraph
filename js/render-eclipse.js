@@ -115,6 +115,11 @@ function _eclipseSunAltAt(t) {
   const phi = LAT * hemisphere * Math.PI / 180;
   return sunPositionTrue(H, deltaRad, phi).el;
 }
+// Altitude of the eclipsed body: the Sun, or the Moon for a lunar eclipse (render-eclipse-lunar.js).
+// Whether the eclipse is seen (the windows, the horizon strip, the red contact times) follows it.
+function _eclipseBodyAltAt(t) {
+  return _eclIsLunar() ? _eclLunMoonAltAt(t) : _eclipseSunAltAt(t);
+}
 
 // ── Contact times (C1/C4 = partial begins/ends, C2/C3 = totality begins/ends if in the path) ──
 // Root-finds m(t)-L1(t)=0 (C1,C4) and m(t)-L2(t)=0 (C2,C3) by scanning the whole valid window for
@@ -140,6 +145,7 @@ function _eclipseScanRoots(fn, lo, hi, steps) {
 }
 let _eclipseCircumstances = null;   // {c1,c4,c2,c3,tMax,visible,defaultT} for the CURRENT LAT/LONG - see _eclipseRecompute()
 function _eclipseRecompute() {
+  if (_eclIsLunar()) return _eclLunRecompute();
   const roots1 = _eclipseScanRoots((t) => { const r = _eclipseLocalCirc(t); return r.m - r.L1; }, -3, 3, 3000);
   // L2 is negative for a total eclipse (the umbral cone has already converged past the observer)
   // and positive for an annular one (antumbral cone, hasn't converged yet) - visibility in either
@@ -184,6 +190,7 @@ const ECLIPSE_FILL_YELLOW   = [245, 197, 24];   // #f5c518 - matches the Sun dis
 const ECLIPSE_FILL_BLACK    = [18, 16, 10];     // matches the Moon disc / deepest PARTIAL phase - not pure #000, so it still reads as a colour, not "empty"
 const ECLIPSE_FILL_TOTALITY = [96, 42, 196];    // saturated blue-violet - totality (C2-C3) gets its own distinct colour rather than blending into the same black a deep partial phase already reaches, so the two are never visually ambiguous on the track
 function _eclipseBuildSliderFill(circ) {
+  if (_eclIsLunar()) { _eclLunBuildSliderFill(circ); return; }
   const slider = document.getElementById('rngEclipseTime');
   if (!slider) return;
   const min = parseFloat(slider.min), max = parseFloat(slider.max);
@@ -230,8 +237,8 @@ function _eclipseBuildSliderFill(circ) {
 // crossing scan for the rarer case where the Sun dips below and back up (or vice versa) entirely
 // within the window while both endpoints happen to read the same sign.
 function _eclipseAnyVisibleIn(lo, hi) {
-  if (_eclipseSunAltAt(lo) >= 0 || _eclipseSunAltAt(hi) >= 0) return true;
-  return _eclipseScanRoots(_eclipseSunAltAt, lo, hi, 1000).length > 0;
+  if (_eclipseBodyAltAt(lo) >= 0 || _eclipseBodyAltAt(hi) >= 0) return true;
+  return _eclipseScanRoots(_eclipseBodyAltAt, lo, hi, 1000).length > 0;
 }
 // Whether the Besselian penumbra reaching this location (circ.visible) ever actually coincides
 // with the Sun being above the horizon - a location can have real C1..C4 contact times and still
@@ -247,14 +254,14 @@ function _eclipseAnyVisible(circ) {
 // only PART of totality above the horizon even while seeing all of the surrounding partial phase.
 function _eclipseVisibleWindow(lo, hi) {
   let start = lo, end = hi;
-  if (_eclipseSunAltAt(lo) < 0) {
-    const roots = _eclipseScanRoots(_eclipseSunAltAt, lo, hi, 1000);
-    for (const r of roots) { if (_eclipseSunAltAt(r + 0.001) > 0) { start = r; break; } }   // - -> + = sunrise
+  if (_eclipseBodyAltAt(lo) < 0) {
+    const roots = _eclipseScanRoots(_eclipseBodyAltAt, lo, hi, 1000);
+    for (const r of roots) { if (_eclipseBodyAltAt(r + 0.001) > 0) { start = r; break; } }   // - -> + = sunrise
   }
-  if (_eclipseSunAltAt(hi) < 0) {
-    const roots = _eclipseScanRoots(_eclipseSunAltAt, lo, hi, 1000);
+  if (_eclipseBodyAltAt(hi) < 0) {
+    const roots = _eclipseScanRoots(_eclipseBodyAltAt, lo, hi, 1000);
     for (let i = roots.length - 1; i >= 0; i--) {
-      if (_eclipseSunAltAt(roots[i] - 0.001) > 0) { end = roots[i]; break; }   // + -> - = sunset, last one before hi
+      if (_eclipseBodyAltAt(roots[i] - 0.001) > 0) { end = roots[i]; break; }   // + -> - = sunset, last one before hi
     }
   }
   return { start, end };
@@ -567,9 +574,14 @@ function _eclipseCoronaMasked(totalityBoost) {
 // own canvas or clobbering the shared top readout bar/phase label with that other event's numbers -
 // both default to the normal Visualization behaviour, so every existing call site (just drawEclipse(t))
 // is unaffected.
+// The views' scale: the Sun's radius is this share of the canvas's shorter side. The lunar view
+// (render-eclipse-lunar.js) takes the same degrees-to-pixels scale from the Sun's size on its date,
+// so both kinds of eclipse are seen at one zoom.
+const ECLIPSE_SUN_RADIUS_FRAC = 0.24;
 function drawEclipse(t, canvasEl, updateReadout = true) {
   const cv = canvasEl || document.getElementById('eclipseCanvas');
   if (!cv) return;
+  if (_eclIsLunar()) { _eclLunDraw(t, cv, updateReadout); return; }
   const RES = cv._res || 1;
   const ctx = cv.getContext('2d');
   const W = cv.width / RES, H = cv.height / RES;
@@ -607,7 +619,7 @@ function drawEclipse(t, canvasEl, updateReadout = true) {
 
   const cx = W / 2, cy = H / 2;
   const size = Math.min(W, H);
-  const sunRadiusPx = size * 0.24;
+  const sunRadiusPx = size * ECLIPSE_SUN_RADIUS_FRAC;
   const pxPerDeg = sunRadiusPx / _eclipseActiveEvent.sunSemidiamDeg;
   // Moon's screen POSITION scale (Besselian units -> degrees), §21.40's own follow-up - used to be
   // the shared _eclipseScaleDegPerUnit() (frozen at t0, geocentric moonSemidiamDeg; since removed -
@@ -994,6 +1006,7 @@ function _eclipseCentralPhaseWord() {
   return (_eclipseActiveEvent && _eclipseActiveEvent.type === 'annular') ? 'annular' : 'totality';
 }
 function _eclipseUpdateCircTable() {
+  if (_eclIsLunar()) { _eclLunUpdateCircTable(); return; }
   const table = document.getElementById('eclipseCircTable');
   if (!table || !_eclipseCircumstances) return;
   const c = _eclipseCircumstances;
@@ -1031,6 +1044,7 @@ function _eclipseFmtDuration(hours) {
 // the actual covered-area fraction (_eclipseObscuration, also driving the sky-darkening above) -
 // showing both since they're genuinely different numbers or a total eclipse would just be redundant.
 function _eclipseUpdateStatsTable() {
+  if (_eclIsLunar()) { _eclLunUpdateStatsTable(); return; }
   const table = document.getElementById('eclipseStatsTable');
   if (!table || !_eclipseCircumstances) return;
   const c = _eclipseCircumstances;
@@ -1179,6 +1193,7 @@ function exitEclipse() {
 // location-mode switch below. Rendering a tile temporarily swaps _eclipseActiveEvent (and
 // LAT/LONG in Greatest-Eclipse mode) - _eclipseRenderCatalogGrid() saves/restores them around the
 // whole grid so this never disturbs whatever Visualization actually has active.
+let _eclipseCatalogKinds = { solar: true, lunar: true };   // the Sun / blood-Moon tiles of the filter bar
 let _eclipseCatalogTypeFilter = 'all';    // 'all' | 'total' | 'partial' | 'annular' - filters on event.type
 let _eclipseCatalogShowUpcoming = false;   // false = past (default), true = upcoming - filters on the
                                             // event's own calendar date vs. today's REAL-WORLD date
@@ -1199,6 +1214,7 @@ const ECLIPSE_CATALOG_TILE_PX = 300;      // fixed render resolution - CSS scale
 function enterEclipseCatalog() {
   eclipseSubView = 'catalog';
   exitEclipseVisualization();
+  _eclipseSyncDisplayRows();
   document.getElementById('eclipseCatalogPanel').style.display = 'flex';
   // The top Az/Alt/Day/Time/Dir/Mag/Obsc readout describes one instant of one event - meaningless
   // while just browsing the grid (there's no single "current" event/time here). visibility (not
@@ -1223,6 +1239,8 @@ function _eclipseRenderCatalogGrid() {
   const savedEvent = _eclipseActiveEvent;
   const savedLat = LAT, savedHemi = hemisphere, savedLon = LONG, savedLonHemi = lonHemisphere;
   for (const ev of events) {
+    // the kind tiles (solar / lunar), then the type, the same for both kinds (annular: solar only)
+    if (!_eclipseCatalogKinds[_eclIsLunar(ev) ? 'lunar' : 'solar']) continue;
     if (_eclipseCatalogTypeFilter !== 'all' && ev.type !== _eclipseCatalogTypeFilter) continue;
     const isUpcoming = _eclipseEventIsUpcoming(ev);
     if (isUpcoming !== _eclipseCatalogShowUpcoming) continue;
@@ -1256,7 +1274,7 @@ function _eclipseRenderCatalogGrid() {
       const hasCentral = circ.c2 !== null && circ.c3 !== null && _eclipseAnyVisibleIn(circ.c2, circ.c3);
       const typeLbl = document.createElement('div');
       typeLbl.className = 'eclipse-tile-type';
-      typeLbl.textContent = hasCentral ? (ev.type === 'annular' ? 'Annular' : 'Total') : 'Partial';
+      typeLbl.textContent = _eclIsLunar(ev) ? _eclLunTileType(circ) : hasCentral ? (ev.type === 'annular' ? 'Annular' : 'Total') : 'Partial';
       tile.appendChild(typeLbl);
 
       // Gallery badge - same window.ECLIPSE_GALLERY[event.id] the Visualization "Load gallery"
@@ -1301,6 +1319,18 @@ document.getElementById('eclipseCatalogTypeFilter').addEventListener('click', (e
   document.querySelectorAll('#eclipseCatalogTypeFilter .ns-btn').forEach((b) => b.classList.toggle('active', b === btn));
   _eclipseRenderCatalogGrid();
 });
+// Sun / blood-Moon tiles: each shows or hides its kind; the last one on stays on
+document.getElementById('eclipseCatalogKindFilter').addEventListener('click', (e) => {
+  const btn = e.target.closest('.eclipse-kind-tile');
+  if (!btn) return;
+  const k = btn.dataset.kind, other = k === 'solar' ? 'lunar' : 'solar';
+  if (_eclipseCatalogKinds[k] && !_eclipseCatalogKinds[other]) return;
+  _eclipseCatalogKinds[k] = !_eclipseCatalogKinds[k];
+  btn.classList.toggle('on', _eclipseCatalogKinds[k]);
+  btn.setAttribute('aria-pressed', String(_eclipseCatalogKinds[k]));
+  btn.title = (k === 'solar' ? 'Solar' : 'Lunar') + ' eclipses: ' + (_eclipseCatalogKinds[k] ? 'shown (click to hide)' : 'hidden (click to show)');
+  _eclipseRenderCatalogGrid();
+});
 document.getElementById('btnEclipseCatalogTimeMode').addEventListener('click', () => {
   _eclipseCatalogShowUpcoming = !_eclipseCatalogShowUpcoming;
   const btn = document.getElementById('btnEclipseCatalogTimeMode');
@@ -1342,11 +1372,14 @@ function enterEclipseVisualization() {
   document.getElementById('eclipsePanel').classList.add('visible');
   // Was a hardcoded "2026 Aug 12 Eclipse" string, so opening any OTHER catalog event kept showing
   // 2026's own date here - noticed during earlier §21.41 testing, now fixed for real.
+  const lunar = _eclIsLunar();
   document.getElementById('eclipsePanelTitle').textContent =
-    _eclipseActiveEvent.year + ' ' + MONTH_NAMES[_eclipseActiveEvent.dayMonth - 1] + ' ' + _eclipseActiveEvent.dayDay + ' Eclipse';
+    _eclipseActiveEvent.year + ' ' + MONTH_NAMES[_eclipseActiveEvent.dayMonth - 1] + ' ' + _eclipseActiveEvent.dayDay + (lunar ? ' Lunar Eclipse' : ' Eclipse');
   document.getElementById('btnEclipseVisExit').style.display = 'block';
   document.getElementById('btnEclipseMaxPhase').style.display = '';
+  // a lunar eclipse's greatest point: where the Moon is in the zenith at greatest eclipse (NASA's)
   document.getElementById('btnEclipseGreatestPoint').style.display = '';
+  _eclipseSyncDisplayRows();
   // valDay's 110px min-width exists to fit the general app's day1/day2 hover pairs - Eclipse only
   // ever shows one fixed date ("Aug 12"), so that width is wasted space that pushes the readout
   // bar (already carrying the extra Mag/Obsc fields, §21.13) toward wrapping at narrower widths.
@@ -1372,6 +1405,16 @@ function enterEclipseVisualization() {
   _eclipseUpdateGalleryUI();
   _eclipseUpdateDistanceToPath();
   resizeEclipse();
+}
+// Display rows that belong to one kind of eclipse: Corona to the solar ones, Shadow outline to the
+// lunar ones; the Catalog shows both (its tiles are of either kind).
+function _eclipseSyncDisplayRows() {
+  const viz = eclipseSubView === 'visualization', lunar = _eclIsLunar();
+  const row = (id) => { const e = document.getElementById(id); return e ? e.closest('label') : null; };
+  const c = row('chkEclipseCorona');
+  if (c) c.style.display = viz && lunar ? 'none' : '';
+  const sh = row('chkEclipseShadow');
+  if (sh) sh.style.display = viz && !lunar ? 'none' : '';
 }
 function exitEclipseVisualization() {
   _eclipseStopAnim();   // don't keep the rAF loop running once the canvas is hidden
@@ -1546,7 +1589,7 @@ function _eclipseDistanceToPath() {
 }
 function _eclipseUpdateDistanceToPath() {
   const row = document.getElementById('eclipseDistToPathRow');
-  const showRow = eclipseSubView === 'visualization' && _eclipseActiveEvent && _eclipseActiveEvent.type === 'total';
+  const showRow = eclipseSubView === 'visualization' && _eclipseActiveEvent && _eclipseActiveEvent.type === 'total' && !_eclIsLunar();
   row.style.display = showRow ? 'flex' : 'none';
   if (!showRow) return;
   const lbl = document.getElementById('lblEclipseDistToPath');
@@ -1894,6 +1937,7 @@ document.getElementById('chkEclipseLabels').addEventListener('change', _eclipseR
 document.getElementById('chkEclipseEquatorial').addEventListener('change', _eclipseRefreshCurrentView);
 document.getElementById('chkEclipseHorizon').addEventListener('change', _eclipseRefreshCurrentView);
 document.getElementById('chkEclipseCorona').addEventListener('change', _eclipseRefreshCurrentView);
+document.getElementById('chkEclipseShadow').addEventListener('change', _eclipseRefreshCurrentView);
 document.getElementById('btnEclipseEQLock').addEventListener('click', () => {
   document.getElementById('btnEclipseEQLock').classList.toggle('active');
   _eclipseRefreshCurrentView();

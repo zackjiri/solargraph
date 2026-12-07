@@ -41,6 +41,9 @@ function _eclMapCacheBust() {
 }
 // The event's map, or null while it loads (then the globe is redrawn when it is in)
 function _eclMapGet(id) {
+  // a lunar eclipse's map is computed here, not loaded (render-eclipse-lunar.js)
+  const lev = (window.ECLIPSE_EVENTS || []).find(e => e.id === id);
+  if (lev && _eclIsLunar(lev)) return _eclLunMapData(lev);
   if (_eclMap.data[id]) return _eclMap.data[id];
   const raw = window.ECLIPSE_MAPS && window.ECLIPSE_MAPS[id];
   if (raw) {
@@ -351,6 +354,7 @@ function _eclMapLabels(ctx, V, M, G, ev, h, lines) {
 // Called by _locPickDraw (render-locpick.js) over the Earth, clipped to the disc, while the window
 // shows an event's map.
 function _eclMapDraw(ctx, V, w, h) {
+  if (_eclIsLunar()) { _eclLunMapDraw(ctx, V, w, h); return; }
   const ev = _eclipseActiveEvent;
   const M = _eclMapGet(ev.id);
   if (!M) {
@@ -405,6 +409,7 @@ function _eclMapDraw(ctx, V, w, h) {
 // the bottom left is the time zones' legend), also kept free of the line labels and, through
 // _eclMapLegendBox, of the places' labels (render-locplaces.js)
 function _eclMapLegendLayout(ctx, M, ev, h) {
+  if (M && M.lunar) return _eclLunMapLegendLayout(ctx, M, ev, h);
   const central = ev.type === 'annular' ? 'annularity' : 'totality';
   const rows = [];
   if (M.north) {

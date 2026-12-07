@@ -110,7 +110,7 @@ async function _routeApply(hash) {
         if (_locPick.open && _locPick.ecl) _locPickSetOpen(false);
         if (eclipseSubView !== 'catalog') _eclipseExitVisualizationToCatalog();
       } else if (p[1] === 'visualization') {
-        const ev = (window.ECLIPSE_EVENTS || []).find(e => e.id === p[2] && e.be);
+        const ev = (window.ECLIPSE_EVENTS || []).find(e => e.id === p[2] && (e.be || e.kind === 'lunar'));
         if (ev && (ev !== _eclipseActiveEvent || eclipseSubView !== 'visualization')) {
           if (_locPick.open && _locPick.ecl) _locPickSetOpen(false);
           _eclipseSetActiveEvent(ev); _eclipseSubIndex = 1; _eclipseSubWheel.render(); enterEclipseVisualization();

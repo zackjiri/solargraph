@@ -322,10 +322,11 @@ function _moonDrawDisc(ctx, x, y, r, k, brightAngle, shadow) {
 //  - Brightness by the Lommel-Seeliger law the Moon follows, 2·μ0/(μ0 + μ) (μ0 = N·sun, μ = N
 //    towards the observer): a nearly flat disc that only darkens near the terminator, not a shaded
 //    ball; a soft terminator over a few degrees of μ0.
-//  - Albedo from NASA's map in a 256 × 128 thumbnail of the Globe's (data/moon/lroc_color_256.jpg,
-//    13.7 KB; the disc is at most ~38 px across, ~4.7° of longitude a pixel, the thumbnail 1.4° a
-//    texel), oriented by the Globe's IAU rotation model with libration (_nsGlobeMoonFrame), the maria
-//    ~55 % darker than the highlands (MOON_REAL_ALBEDO_LO); a plain disc until it has loaded.
+//  - Albedo from NASA's map: a 256 × 128 thumbnail of the Globe's (data/moon/lroc_color_256.jpg,
+//    1.4° a texel) for a small disc, a 1024 × 512 one (lroc_color_1k.jpg, 0.35°) for a disc wider
+//    than MOON_REAL_FULL_PX device px (Eclipse's close-up), oriented by the Globe's IAU rotation
+//    model with libration (_nsGlobeMoonFrame), the maria ~55 % darker than the highlands
+//    (MOON_REAL_ALBEDO_LO); a plain disc until it has loaded. Computed per device pixel, dithered.
 //  - The unlit part is left out (the sky shows through) but for earthshine, sunlight sent back by
 //    the Earth: uniform over the dark side, MOON_REAL_EARTHSHINE·(1 − k)³ of the lit side's
 //    brightness, so plain on a thin crescent, barely there by first quarter (next to the bright
@@ -341,33 +342,63 @@ function _moonDrawDisc(ctx, x, y, r, k, brightAngle, shadow) {
 //    (a circular segment from 0 at the umbra's edge to the full disc at the penumbra's, as in
 //    _nightSkyMoonEclipseLight); in the umbra the light bent by the Earth's air, copper, coming up
 //    with the eclipse's depth (grey and faint while most of the disc is still lit, full copper in
-//    totality, as the Globe shows it).
+//    totality, as the Globe shows it). The penumbra's light is drawn as the eye sees it, not in
+//    linear intensity: the segment law leaves only a sliver of the Sun just outside the umbra, so a
+//    linear drawing darkens a broad band there almost to the umbra's black and the edge looks soft;
+//    the eye, nearly logarithmic, sees that band as lit and the umbra's edge as sharp. So the share
+//    is raised to MOON_ECL_PEN_GAMMA (0.4: 1 % of the light reads 16 %, 10 % reads 40 %). The umbra's
+//    edge is one smooth crossing ±MOON_ECL_EDGE of the penumbra's width wide (a little softer than the blur Earth's
+//    air gives it): the copper fades out and the penumbra's light in by the same C² step
+//    (smootherstep), no kink at either end that the eye would see as a line. The sky's brightness
+//    (_nightSkyMoonEclipseLight) keeps the physical share.
+const MOON_ECL_PEN_GAMMA = 0.4, MOON_ECL_EDGE = 0.025;
 const MOON_REAL_ALBEDO_LO = 0.45, MOON_REAL_EARTHSHINE = 0.13;
 const MOON_REAL_HIGH = [236, 236, 228], MOON_REAL_LOW = [255, 205, 140], MOON_REAL_COPPER = [205, 78, 34];
 const _moonRealBuf = { canvas: null, ctx: null };
-// The thumbnail map, loaded once on first use: per texel an albedo 0..255, the luminance stretched
-// between its 2nd and 98th percentile (maria to highlands).
-let _moonMiniTex = null, _moonMiniLoading = false;
-function _moonLoadMini() {
-  if (_moonMiniTex || _moonMiniLoading) return;
-  _moonMiniLoading = true;
+// The maps, each loaded once on first use: per texel an albedo 0..255, the luminance stretched
+// between its 2nd and 98th percentile (maria to highlands, from a 1024-bin histogram). The
+// 256 × 128 thumbnail serves the small discs of Sky Map and Planetarium; a disc wider than
+// MOON_REAL_FULL_PX device px (Eclipse's close-up, a zoomed Planetarium) takes a 1024 × 512 map
+// (0.35° a texel, as fine as Eclipse's disc, ~0.36° a device px at its centre) once it is in; the
+// Globe's 2048 × 1024 would cost a bigger download and decode for nothing finer on screen. Loaded,
+// either redraws whichever view is on.
+const MOON_REAL_FULL_PX = 140;
+let _moonMiniTex = null, _moonMiniLoading = false, _moonFullTex = null, _moonFullLoading = false;
+function _moonTexLoad(src, done) {
   const img = new Image();
   img.onload = () => {
     const W = img.naturalWidth, H = img.naturalHeight;
     const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
     const c = cv.getContext('2d'); c.drawImage(img, 0, 0);
-    const src = c.getImageData(0, 0, W, H).data, n = W * H;
-    const lum = new Float32Array(n);
-    for (let i = 0; i < n; i++) lum[i] = 0.2126 * src[i * 4] + 0.7152 * src[i * 4 + 1] + 0.0722 * src[i * 4 + 2];
-    const sorted = Float32Array.from(lum).sort();
-    const lo = sorted[Math.floor(0.02 * n)], hi = Math.max(lo + 1, sorted[Math.floor(0.98 * n)]);
+    const d = c.getImageData(0, 0, W, H).data, n = W * H;
+    const lum = new Float32Array(n), hist = new Uint32Array(1024);
+    for (let i = 0; i < n; i++) {
+      const l = 0.2126 * d[i * 4] + 0.7152 * d[i * 4 + 1] + 0.0722 * d[i * 4 + 2];
+      lum[i] = l; hist[Math.min(1023, Math.floor(l * 4))]++;
+    }
+    const pct = (f) => { let acc = 0; for (let b = 0; b < 1024; b++) { acc += hist[b]; if (acc >= f * n) return b / 4; } return 255; };
+    const lo = pct(0.02), hi = Math.max(lo + 1, pct(0.98));
     const u = new Uint8Array(n);
     for (let i = 0; i < n; i++) u[i] = Math.round(255 * Math.max(0, Math.min(1, (lum[i] - lo) / (hi - lo))));
-    _moonMiniTex = { w: W, h: H, u };
+    done({ w: W, h: H, u });
     if (nightSkyActive) drawNightSky();
+    else if (typeof eclipseActive !== 'undefined' && eclipseActive) {
+      if (eclipseSubView === 'visualization') drawEclipse(parseFloat(document.getElementById('rngEclipseTime').value));
+      else _eclipseRenderCatalogGrid();
+    }
   };
-  img.onerror = () => console.warn('Night Sky: failed to load the Moon thumbnail map');
-  img.src = 'data/moon/lroc_color_256.jpg';
+  img.onerror = () => console.warn('Failed to load the Moon map ' + src);
+  img.src = src;
+}
+function _moonLoadMini() {
+  if (_moonMiniTex || _moonMiniLoading) return;
+  _moonMiniLoading = true;
+  _moonTexLoad('data/moon/lroc_color_256.jpg', (t) => { _moonMiniTex = t; });
+}
+function _moonLoadFull() {
+  if (_moonFullTex || _moonFullLoading) return;
+  _moonFullLoading = true;
+  _moonTexLoad('data/moon/lroc_color_1k.jpg', (t) => { _moonFullTex = t; });
 }
 function _moonRealTint(el) {
   const t = Math.max(0, Math.min(1, el / 20));
@@ -385,22 +416,33 @@ function _moonHorizonToDate() {
 }
 // Draws the Moon at screen point (x, y), radius r px. moon/sun: {az, el}; project(az, el) -> {x, y}
 // with the view's own projection; shadow: _moonShadowOnDisc's {dx, dy, rU, rP} or null.
-function _moonDrawReal(ctx, x, y, r, moon, sun, project, shadow) {
+// maxScale (optional): the most device px per CSS px to compute at (Eclipse's Play and scrubbing
+// pass 1: a quarter of the pixels, redrawn sharp once the motion stops); the map is still chosen
+// by the full size, so it does not change between the two.
+function _moonDrawReal(ctx, x, y, r, moon, sun, project, shadow, maxScale) {
   // refraction flattening near the horizon (render-nightsky.js), along the screen's vertical
   const flat = _nightSkyRefrFlattening(moon.el, _moonSemiDiamDeg(moon)), up = _nightSkyUpAngle(project, moon.az, moon.el);
   _moonLoadMini();
   const D2R = Math.PI / 180;
   const m = _skyDomeUnitVec(moon.az, moon.el), S = _skyDomeUnitVec(sun.az, sun.el);
-  // screen offsets of small steps in azimuth and altitude -> the sky tangent for a screen offset
-  const d = 0.2, c0 = project(moon.az, moon.el);
-  const pa = project(moon.az + d / Math.max(0.05, Math.cos(moon.el * D2R)), moon.el), pe = project(moon.az, moon.el + d);
-  if (!c0 || !pa || !pe) return;
   const ea = [Math.cos(moon.az * D2R), -Math.sin(moon.az * D2R), 0];   // east-ward tangent (horizon frame)
   const ee = _sd3Cross(ea, m);                                         // up-ward tangent (d m / d el)
+  // screen offsets of small steps along those two tangents -> the sky tangent for a screen offset.
+  // Steps of d degrees along the sky, not in azimuth: near the zenith a step in azimuth barely moves
+  // and the texture smeared into rings.
+  const d = 0.2, cd = Math.cos(d * D2R), sd = Math.sin(d * D2R);
+  const stepTo = (t) => { const v = [0, 1, 2].map(i => m[i] * cd + t[i] * sd); return project(Math.atan2(v[0], v[1]) / D2R, Math.asin(Math.max(-1, Math.min(1, v[2]))) / D2R); };
+  const c0 = project(moon.az, moon.el), pa = stepTo(ea), pe = stepTo(ee);
+  if (!c0 || !pa || !pe) return;
   const a11 = pa.x - c0.x, a21 = pa.y - c0.y, a12 = pe.x - c0.x, a22 = pe.y - c0.y, det = a11 * a22 - a12 * a21;
   if (Math.abs(det) < 1e-9) return;
   const toDate = _moonHorizonToDate();
-  const MT = _moonMiniTex, MF = MT ? _nsGlobeMoonFrame() : null;
+  // computed in device pixels (the canvas's own scale, ks), not CSS ones: at RES 2 a CSS pixel
+  // stretched over 2 × 2 showed as steps of brightness across the shading and the shadow's edge
+  const T0 = ctx.getTransform(), ksDev = Math.max(1, Math.hypot(T0.a, T0.b)), big = r * ksDev > MOON_REAL_FULL_PX;
+  const ks = maxScale ? Math.max(1, Math.min(ksDev, maxScale)) : ksDev, rd = r * ks;
+  if (big) _moonLoadFull();
+  const MT = big && _moonFullTex ? _moonFullTex : _moonMiniTex, MF = MT ? _nsGlobeMoonFrame() : null;
   const k = _moonPhase(_moonJDE(nightSkyYear, nightSkyMonth, nightSkyDay, nightSkyHourUT)).k;
   const shine = MOON_REAL_EARTHSHINE * Math.pow(1 - k, 3);
   const tint = _moonRealTint(moon.el);
@@ -412,66 +454,84 @@ function _moonDrawReal(ctx, x, y, r, moon, sun, project, shadow) {
   }
   const copperI = 0.05 + 0.25 * tintVis;
   const copper = [0, 1, 2].map(i => 150 + tintVis * (MOON_REAL_COPPER[i] - 150));
-  const R = Math.ceil(r) + 1, n = 2 * R;
+  const R = Math.ceil(rd) + 1, n = 2 * R;
+  let seed = 12345;   // dithering (±½ of a level) against banding in the dark gradients of the shadow
+  const rnd = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296 - 0.5; };
   const B = _moonRealBuf;
   if (!B.canvas) { B.canvas = document.createElement('canvas'); B.ctx = B.canvas.getContext('2d'); }
   if (B.canvas.width !== n || B.canvas.height !== n) { B.canvas.width = n; B.canvas.height = n; }
   const img = B.ctx.createImageData(n, n), px = img.data;
+  // horizon frame -> the Moon's own frame (MF, libration) in one 3 × 3 step: row k = toDate(e_i)·MF.k
+  let A = null;
+  if (MT) {
+    const bas = [toDate([1, 0, 0]), toDate([0, 1, 0]), toDate([0, 0, 1])];
+    const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    A = [MF.X, MF.Y, MF.Z].map(F => bas.map(b => dot(b, F)));
+  }
+  const Sx = S[0], Sy = S[1], Sz = S[2], mx = m[0], my = m[1], mz = m[2];
+  const eax = ea[0], eay = ea[1], eaz = ea[2], eex = ee[0], eey = ee[1], eez = ee[2];
+  const R2D = 180 / Math.PI, tw = MT ? MT.w : 0, th = MT ? MT.h : 0, tu = MT ? MT.u : null;
+  const shDx = shadow ? shadow.dx : 0, shDy = shadow ? shadow.dy : 0, rU = shadow ? shadow.rU : 0, rP = shadow ? shadow.rP : 0;
+  const edgeW = Math.max(0.75, MOON_ECL_EDGE * (rP - rU));   // half the crossing's width, CSS px
+  const tr = tint[0], tg = tint[1], tb = tint[2], cr = copper[0], cg = copper[1], cb = copper[2];
   for (let j = 0; j < n; j++) {
-    const oy = j + 0.5 - R;
+    const oy = (j + 0.5 - R) / ks;
     for (let i = 0; i < n; i++) {
-      const ox = i + 0.5 - R, q = Math.hypot(ox, oy) / r;
-      const cover = Math.max(0, Math.min(1, (1 - q) * r + 0.5));   // anti-aliased limb
+      const ox = (i + 0.5 - R) / ks, q = Math.hypot(ox, oy) / r;
+      const cover = Math.max(0, Math.min(1, (1 - q) * rd + 0.5));   // anti-aliased limb
       if (cover <= 0) continue;
       const s = Math.min(1, q);
       // sky tangent for this offset: solve [a11 a12; a21 a22]·[p q] = [ox oy]
       const pp = (a22 * ox - a12 * oy) / det, qq = (a11 * oy - a21 * ox) / det;
-      let u = [pp * ea[0] + qq * ee[0], pp * ea[1] + qq * ee[1], pp * ea[2] + qq * ee[2]];
-      const ul = Math.hypot(u[0], u[1], u[2]);
-      u = ul > 1e-12 ? u.map(v => v / ul) : [0, 0, 0];
+      let ux = pp * eax + qq * eex, uy = pp * eay + qq * eey, uz = pp * eaz + qq * eez;
+      const ul = Math.hypot(ux, uy, uz);
+      if (ul > 1e-12) { ux /= ul; uy /= ul; uz /= ul; } else { ux = uy = uz = 0; }
       const cz = Math.sqrt(Math.max(0, 1 - s * s));
-      const N = [s * u[0] - cz * m[0], s * u[1] - cz * m[1], s * u[2] - cz * m[2]];
-      const mu = cz, mu0 = N[0] * S[0] + N[1] * S[1] + N[2] * S[2];
+      const Nx = s * ux - cz * mx, Ny = s * uy - cz * my, Nz = s * uz - cz * mz;
+      const mu = cz, mu0 = Nx * Sx + Ny * Sy + Nz * Sz;
       let alb = 1;
-      if (MT) {
-        const Nd = toDate(N);
-        const sl = Math.atan2(Nd[0] * MF.Y[0] + Nd[1] * MF.Y[1] + Nd[2] * MF.Y[2], Nd[0] * MF.X[0] + Nd[1] * MF.X[1] + Nd[2] * MF.X[2]) / D2R;
-        const sb = Math.asin(Math.max(-1, Math.min(1, Nd[0] * MF.Z[0] + Nd[1] * MF.Z[1] + Nd[2] * MF.Z[2]))) / D2R;
-        // bilinear between texels (the thumbnail is coarse enough for it to matter at full zoom)
-        const fx = ((sl + 180) / 360) * MT.w - 0.5, fy = Math.max(0, Math.min(MT.h - 1.001, ((90 - sb) / 180) * MT.h - 0.5));
+      if (A) {
+        const X = A[0][0] * Nx + A[0][1] * Ny + A[0][2] * Nz;
+        const Y = A[1][0] * Nx + A[1][1] * Ny + A[1][2] * Nz;
+        const Z = A[2][0] * Nx + A[2][1] * Ny + A[2][2] * Nz;
+        const sl = Math.atan2(Y, X) * R2D, sb = Math.asin(Math.max(-1, Math.min(1, Z))) * R2D;
+        // bilinear between texels
+        const fx = ((sl + 180) / 360) * tw - 0.5, fy = Math.max(0, Math.min(th - 1.001, ((90 - sb) / 180) * th - 0.5));
         const x0 = Math.floor(fx), y0 = Math.floor(fy), tx = fx - x0, ty = fy - y0;
-        const xa = (x0 + MT.w) % MT.w, xb = (x0 + 1) % MT.w, r0 = y0 * MT.w, r1 = r0 + MT.w;
-        const u2 = ((MT.u[r0 + xa] * (1 - tx) + MT.u[r0 + xb] * tx) * (1 - ty) + (MT.u[r1 + xa] * (1 - tx) + MT.u[r1 + xb] * tx) * ty) / 255;
+        const xa = (x0 + tw) % tw, xb = (x0 + 1) % tw, r0 = y0 * tw, r1 = r0 + tw;
+        const u2 = ((tu[r0 + xa] * (1 - tx) + tu[r0 + xb] * tx) * (1 - ty) + (tu[r1 + xa] * (1 - tx) + tu[r1 + xb] * tx) * ty) / 255;
         alb = MOON_REAL_ALBEDO_LO + (1 - MOON_REAL_ALBEDO_LO) * u2;
       }
       // sunlit: Lommel-Seeliger with a soft terminator
       const term = Math.max(0, Math.min(1, (mu0 + 0.03) / 0.06));
-      let lit = mu0 > -0.03 ? term * Math.min(1.25, 2 * Math.max(0.02, mu0) / (Math.max(0.02, mu0) + Math.max(0.05, mu))) : 0;
+      const lit = mu0 > -0.03 ? term * Math.min(1.25, 2 * Math.max(0.02, mu0) / (Math.max(0.02, mu0) + Math.max(0.05, mu))) : 0;
       let direct = 1, refr = 0;
       if (shadow && lit > 0) {
-        const ds = Math.hypot(ox - shadow.dx, oy - shadow.dy);
-        if (ds < shadow.rP) {
-          if (ds <= shadow.rU) { direct = 0; refr = 1; }
-          else {
-            const hh = 2 * (ds - shadow.rU) / (shadow.rP - shadow.rU);
-            direct = (Math.acos(1 - hh) - (1 - hh) * Math.sqrt(Math.max(0, 2 * hh - hh * hh))) / Math.PI;
-            refr = Math.max(0, 1 - (ds - shadow.rU) / (0.08 * (shadow.rP - shadow.rU)));
-          }
+        // one smooth crossing of the umbra's edge (see MOON_ECL_EDGE): the copper fades out and the
+        // penumbra's light fades in over the same zone, by a C² step, so no kink is left to read
+        // as a line; the penumbra's light taken edgeW further out keeps it rising from 0 there
+        const ds = Math.hypot(ox - shDx, oy - shDy);
+        if (ds < rP + edgeW) {
+          const x = ds - rU, st = Math.max(0, Math.min(1, (x + edgeW) / (2 * edgeW)));
+          const sm = st * st * st * (st * (st * 6 - 15) + 10);
+          const hh = Math.min(2, 2 * Math.max(0, x + edgeW) / (rP - rU));
+          direct = sm * Math.pow((Math.acos(1 - hh) - (1 - hh) * Math.sqrt(Math.max(0, 2 * hh - hh * hh))) / Math.PI, MOON_ECL_PEN_GAMMA);
+          refr = 1 - sm;
         }
       }
       const a = 0.92 * alb;
-      const L = lit * direct, Lr = lit * refr * copperI, Le = (1 - term) * shine;
-      for (let c = 0; c < 3; c++) {
-        px[(j * n + i) * 4 + c] = Math.min(255, a * (tint[c] * (L + Le) + copper[c] * Lr));
-      }
-      px[(j * n + i) * 4 + 3] = 255 * cover;
+      const L = lit * direct, Lr = lit * refr * copperI, Le = (1 - term) * shine, o = (j * n + i) * 4;
+      px[o] = Math.min(255, a * (tr * (L + Le) + cr * Lr) + rnd());
+      px[o + 1] = Math.min(255, a * (tg * (L + Le) + cg * Lr) + rnd());
+      px[o + 2] = Math.min(255, a * (tb * (L + Le) + cb * Lr) + rnd());
+      px[o + 3] = 255 * cover;
     }
   }
   B.ctx.putImageData(img, 0, 0);
   ctx.save();
   ctx.globalCompositeOperation = 'screen';
   _nightSkySquash(ctx, x, y, flat, up);
-  ctx.drawImage(B.canvas, -R, -R);
+  ctx.drawImage(B.canvas, -R / ks, -R / ks, n / ks, n / ks);
   ctx.restore();
 }
 
