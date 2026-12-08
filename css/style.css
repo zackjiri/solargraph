@@ -4543,3 +4543,10 @@
   .eclipse-kind-tile:not(.on):hover svg { opacity: 0.75; }
   body.light .eclipse-kind-tile { border-color: #9aa3ad; }
   body.light .eclipse-kind-tile.on { border-color: var(--accent); }
+  /* The gallery toggle left of the Sun / Moon tiles (same tile, on = only the events with a photo
+     gallery), and a vertical line between them: a filter of another sort than the kind */
+  .eclipse-gallery-filter { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+  #btnEclipseCatalogGallery { color: #d8dce2; }
+  body.light #btnEclipseCatalogGallery:not(.on) { color: #4a4f57; }
+  .eclipse-filter-sep { width: 1px; height: 20px; background: #5a5f68; }
+  body.light .eclipse-filter-sep { background: #9aa3ad; }
