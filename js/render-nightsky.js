@@ -268,6 +268,7 @@ function enterNightSky() {
   // no meaning for a real star map - hidden the same way Eclipse already hides it for its own
   // duration (enterEclipse/exitEclipse, render-eclipse.js), restored on exit below.
   document.getElementById('headerFormula').style.display = 'none';
+  _hdrNotesFit();
   // Apparent/Mean/Standard only drives the general app's displayHour()/EoT pipeline; Night Sky's
   // times are always clock time at the Time zone offset and never read timeDisplayMode, so the
   // switcher has no effect here. Hidden like in Eclipse: visibility, not display, since the
@@ -306,6 +307,7 @@ function exitNightSky() {
   document.getElementById('nightSkyTopRow').style.display = 'none';
   document.getElementById('mainCanvas').style.pointerEvents = '';
   document.getElementById('headerFormula').style.display = '';
+  _hdrNotesFit();
   document.getElementById('btnTimeMode').style.visibility = '';
   nightSkyActive = false;
   _nightSkyMagHoldSync();   // no field holds the Mag ≤ slider outside Night Sky

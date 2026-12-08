@@ -120,6 +120,58 @@ function _eclipseSunAltAt(t) {
 function _eclipseBodyAltAt(t) {
   return _eclIsLunar() ? _eclLunMoonAltAt(t) : _eclipseSunAltAt(t);
 }
+// The Moon's az/el over the Sun at engine time t (solar events), as the Visualization places it
+function _eclipseSolarMoonAzEl(t) {
+  const ev = _eclipseActiveEvent, D2R = Math.PI / 180;
+  const { H, deltaRad } = _eclipseSunGeom(t);
+  const circ = _eclipseLocalCirc(t);
+  const scaleDeg = (ev.sunSemidiamDeg + _eclipseMoonSemidiamTopoAt(t)) / circ.L1;
+  const dRA = (ev.uvSign * circ.u * scaleDeg * D2R) / Math.cos(deltaRad);
+  const decMoon = deltaRad + ev.uvSign * circ.v * scaleDeg * D2R;
+  return sunPositionTrue(H - dRA, decMoon, LAT * hemisphere * D2R);
+}
+// Altitude (degrees) of the lowest point of what is seen of the eclipsed body at t; >= 0 when all
+// of it is above the horizon. Lunar: the Moon's lower limb (apparent altitude). Solar: the lowest
+// point of the Sun's uncovered part (geometric altitude, as the Sun is drawn), which lies on the
+// Sun's limb outside the Moon or on the Moon's limb inside the Sun, both sampled every 2 degrees in
+// a local frame (x east, y up); in totality nothing is uncovered and the whole disc counts.
+function _eclipseSeenLowAlt(t) {
+  if (_eclIsLunar()) { const m = _eclLunMoonAt(t); return m.el - _moonSemiDiamDeg(m); }
+  const { H, deltaRad } = _eclipseSunGeom(t);
+  const sun = sunPositionTrue(H, deltaRad, LAT * hemisphere * Math.PI / 180);
+  const R = _eclipseActiveEvent.sunSemidiamDeg;
+  if (sun.el >= R + 1) return sun.el - R;
+  const m = _eclipseSolarMoonAzEl(t), rM = _eclipseMoonSemidiamTopoAt(t);
+  let daz = m.az - sun.az; daz -= 360 * Math.round(daz / 360);
+  const mx = daz * Math.cos(sun.el * Math.PI / 180), my = m.el - sun.el;
+  let low = Infinity;
+  for (let k = 0; k < 360; k += 2) {
+    const c = Math.cos(k * Math.PI / 180), sn = Math.sin(k * Math.PI / 180);
+    const sy = R * sn;
+    if (Math.hypot(R * c - mx, sy - my) > rM) low = Math.min(low, sy);
+    const qx = mx + rM * c, qy = my + rM * sn;
+    if (Math.hypot(qx, qy) < R) low = Math.min(low, qy);
+  }
+  return sun.el + (low === Infinity ? -R : low);
+}
+// The moment in [lo, hi] nearest tPeak when all that is seen is above the horizon, or null when
+// there is none. The phase deepens towards tPeak and eases after it, so the nearest such moment is
+// also the deepest one.
+function _eclipseSeenNearest(lo, hi, tPeak) {
+  if (_eclipseSeenLowAlt(tPeak) >= 0) return tPeak;
+  const cands = _eclipseScanRoots(_eclipseSeenLowAlt, lo, hi, 1000);
+  if (_eclipseSeenLowAlt(lo) >= 0) cands.push(lo);
+  if (_eclipseSeenLowAlt(hi) >= 0) cands.push(hi);
+  let best = null;
+  for (let r of cands) {
+    // step off the root onto the side where it is all up
+    const dir = r < tPeak ? -1 : 1;
+    for (let k = 0; k < 20 && _eclipseSeenLowAlt(r) < 0; k++) r += dir * 1e-5;
+    if (_eclipseSeenLowAlt(r) < 0) continue;
+    if (best === null || Math.abs(r - tPeak) < Math.abs(best - tPeak)) best = r;
+  }
+  return best;
+}
 
 // ── Contact times (C1/C4 = partial begins/ends, C2/C3 = totality begins/ends if in the path) ──
 // Root-finds m(t)-L1(t)=0 (C1,C4) and m(t)-L2(t)=0 (C2,C3) by scanning the whole valid window for
@@ -165,12 +217,15 @@ function _eclipseRecompute() {
   // than a below-horizon instant the user would just have to scrub away from immediately. tMax
   // itself stays available for the Stats panel's "at max" figures (an objective property of the
   // eclipse, not of what's visible from here) - just not as a slider destination.
+  // The landing moment is the deepest one when all that is seen of the Sun is above the horizon
+  // (_eclipseSeenNearest). A Sun that never gets its uncovered part all up lands at the moment
+  // nearest tMax with its centre up: tMax clamped into the window after sunrise and before sunset.
   let defaultT = tMax;
-  if (visible && _eclipseSunAltAt(tMax) < 0) {
-    const sunsetRoots = _eclipseScanRoots((t) => _eclipseSunAltAt(t), c1, c4, 1000);
-    for (const r of sunsetRoots) {
-      if (_eclipseSunAltAt(r - 0.001) > 0) { defaultT = r; break; }   // + -> - crossing = sunset, not sunrise
-    }
+  const seenT = visible ? _eclipseSeenNearest(c1, c4, tMax) : null;
+  if (seenT !== null) defaultT = seenT;
+  else if (visible && _eclipseSunAltAt(tMax) < 0 && _eclipseAnyVisibleIn(c1, c4)) {
+    const w = _eclipseVisibleWindow(c1, c4);
+    defaultT = Math.max(w.start, Math.min(w.end, tMax));
   }
 
   _eclipseCircumstances = { visible, c1, c4, c2, c3, tMax, mMin, defaultT };
@@ -1003,7 +1058,15 @@ function drawEclipse(t, canvasEl, updateReadout = true) {
 // physics/variable names (m < |L2|, ECLIPSE_TOTALITY_GREY, etc.) stay generic "totality" since
 // they describe the same central-phase geometry regardless of which type it actually is.
 function _eclipseCentralPhaseWord() {
-  return (_eclipseActiveEvent && _eclipseActiveEvent.type === 'annular') ? 'annular' : 'totality';
+  return _eclipseCentralKind(_eclipseActiveEvent, _eclipseCircumstances) === 'annular' ? 'annular' : 'totality';
+}
+// 'total' or 'annular': the central phase of the active event as seen here. A hybrid eclipse is total
+// along part of its path and annular along the rest; here it is total if the umbral cone reaches the
+// observer (L2 < 0) in the middle of the central phase (circ: this place's circumstances, or null)
+function _eclipseCentralKind(ev, circ) {
+  if (!ev || ev.type !== 'hybrid') return ev && ev.type === 'annular' ? 'annular' : 'total';
+  if (!circ || circ.c2 === null || circ.c3 === null) return 'total';
+  return _eclipseLocalCirc((circ.c2 + circ.c3) / 2).L2 < 0 ? 'total' : 'annular';
 }
 function _eclipseUpdateCircTable() {
   if (_eclIsLunar()) { _eclLunUpdateCircTable(); return; }
@@ -1098,7 +1161,7 @@ function _eclipseUpdateStatsTable() {
 // entered only once a Catalog tile is picked (or the sub-view wheel is stepped manually).
 // ─────────────────────────────────────────────────────────────────────────────────────────────
 let eclipseActive = false;
-let eclipseSubView = 'catalog';   // 'catalog' | 'visualization' - which Eclipse sub-view is on screen
+let eclipseSubView = 'catalog';   // 'catalog' | 'visualization' | 'sky' - on screen; 'visualization' (ECLIPSE) and 'sky' (the three sky modes) are both VISUALIZATION on the Eclipse wheel
 function enterEclipse() {
   if (typeof theaterMode3D !== 'undefined' && theaterMode3D && typeof exitTheater3D === 'function') exitTheater3D();
   if (typeof sunGraphActive !== 'undefined' && sunGraphActive && typeof exitSunGraph === 'function') exitSunGraph();
@@ -1141,6 +1204,7 @@ function enterEclipse() {
   // it, so the slot carries the catalogue's own caveat instead.
   document.getElementById('headerFormula').style.display = 'none';
   document.getElementById('headerEclipseNote').style.display = 'inline';
+  _hdrNotesFit();
   // Always land on Catalog first, regardless of which sub-view was showing last time Eclipse was
   // active - Visualization only loads once a specific event tile is picked.
   _eclipseSubIndex = 0;
@@ -1149,14 +1213,31 @@ function enterEclipse() {
 
   if (typeof updateViewButtons === 'function') updateViewButtons();
 }
+// The header notes (the projection formula, Eclipse's catalogue note) show only while they fit on
+// one line: each shown note is laid out again and hidden (.no-fit) when it wraps. Runs on every
+// change of the header's size and after the notes are swapped.
+function _hdrNotesFit() {
+  for (const id of ['headerFormula', 'headerEclipseNote']) {
+    const el = document.getElementById(id);
+    el.classList.remove('no-fit');
+    const cs = getComputedStyle(el);
+    if (cs.display === 'none') continue;
+    if (el.getBoundingClientRect().height > parseFloat(cs.fontSize) * 1.9) el.classList.add('no-fit');
+  }
+}
+new ResizeObserver(() => _hdrNotesFit()).observe(document.querySelector('header'));
+if (document.fonts) document.fonts.ready.then(_hdrNotesFit);
 function exitEclipse() {
-  if (eclipseSubView === 'visualization') exitEclipseVisualization(); else exitEclipseCatalog();
+  if (eclipseSubView === 'visualization') exitEclipseVisualization();
+  else if (eclipseSubView === 'sky') exitEclipseSky(); else exitEclipseCatalog();
+  document.getElementById('eclipseSkyProjSwitch').style.display = 'none';
   document.getElementById('eclipseSubRow').style.display = 'none';
   document.getElementById('btnTimeMode').style.visibility = '';
-  // Cleared, not set to a literal display value - the narrow-screen rule that hides it under
-  // 1000px (css/style.css) has to keep winning after Eclipse hands it back.
+  // Cleared, not set to a literal display value: the one-line rule (.no-fit, _hdrNotesFit) has to
+  // keep winning after Eclipse hands it back.
   document.getElementById('headerFormula').style.display = '';
   document.getElementById('headerEclipseNote').style.display = 'none';
+  _hdrNotesFit();
   document.getElementById('mainCanvas').style.pointerEvents = '';
   eclipseActive = false;
 
@@ -1194,11 +1275,44 @@ function exitEclipse() {
 // LAT/LONG in Greatest-Eclipse mode) - _eclipseRenderCatalogGrid() saves/restores them around the
 // whole grid so this never disturbs whatever Visualization actually has active.
 let _eclipseCatalogKinds = { solar: true, lunar: true };   // the Sun / blood-Moon tiles of the filter bar
-let _eclipseCatalogTypeFilter = 'all';    // 'all' | 'total' | 'partial' | 'annular' - filters on event.type
-let _eclipseCatalogShowUpcoming = false;   // false = past (default), true = upcoming - filters on the
-                                            // event's own calendar date vs. today's REAL-WORLD date
-                                            // (not the app's Day calibration), see
-                                            // _eclipseEventIsUpcoming() below
+let _eclipseCatalogTypeFilter = 'all';    // 'all' | 'total' | 'partial' | 'annular' | 'penumbral' (_eclipseTypePasses)
+let _eclipseCatalogPenumbral = false;     // PENUMBRAL's state: off (struck through) ALL leaves the penumbral eclipses out, on ALL takes them in
+// From/To years, inclusive, shared by CATALOG and SKY (the two-handle range in the filter bar);
+// set to the catalog's whole span once the event scripts have loaded (_eclipseYearRangeInit)
+let _eclipseYearRange = { from: 0, to: 9999 };
+function _eclipseYearBounds() {
+  const ys = (window.ECLIPSE_EVENTS || []).map((e) => e.year);
+  return ys.length ? { min: Math.min(...ys), max: Math.max(...ys) } : { min: 2000, max: 2030 };
+}
+// Whether an eclipse of type (event.type, or the type seen from a place: _eclipseLocalType) passes
+// the type filter. ALL takes the penumbral ones in only while PENUMBRAL's state is on. A hybrid
+// passes TOTAL and ANNULAR.
+function _eclipseTypePasses(type) {
+  const f = _eclipseCatalogTypeFilter;
+  if (f === 'all') return type !== 'penumbral' || _eclipseCatalogPenumbral;
+  return type === f || (type === 'hybrid' && (f === 'total' || f === 'annular'));
+}
+// The deepest phase seen from the current Location (circ: its circumstances, _eclipseRecompute):
+// solar 'total', 'annular' (a hybrid by its kind here, _eclipseCentralKind) or 'partial'; lunar
+// 'total', 'partial' or 'penumbral' (_eclLunTileType)
+function _eclipseLocalType(ev, circ) {
+  if (_eclIsLunar(ev)) return _eclLunTileType(circ).replace(' lunar', '').toLowerCase();
+  const hasCentral = circ.c2 !== null && circ.c3 !== null && _eclipseAnyVisibleIn(circ.c2, circ.c3);
+  return hasCentral ? _eclipseCentralKind(ev, circ) : 'partial';
+}
+// The kind (kinds = {solar, lunar}) and the year range, for both sub-views. The type is checked
+// here only with byType (the catalog type, event.type: TOTAL means total somewhere on Earth); seen
+// from the Location (CATALOG's MY LOCATION, SKY) it is checked once the circumstances are known.
+function _eclipsePassesFilters(ev, kinds, byType) {
+  if (!kinds[_eclIsLunar(ev) ? 'lunar' : 'solar']) return false;
+  if (byType && !_eclipseTypePasses(ev.type)) return false;
+  return ev.year >= _eclipseYearRange.from && ev.year <= _eclipseYearRange.to;
+}
+function _eclipseOnFiltersChanged() {
+  if (typeof eclipseSubView !== 'undefined' && eclipseSubView === 'sky') {
+    if (typeof _eclSkyCache !== 'undefined') { _eclSkyCache.key = null; _eclSkyDrawSoon(); }
+  } else _eclipseRenderCatalogGrid();
+}
 let _eclipseCatalogUseGreatest = false;   // false = my Location, true = each event's own Greatest Eclipse point
 // Compares an event's calendar date (event.year/dayMonth/dayDay) against today's actual date - a
 // same-day event still counts as upcoming (hasn't necessarily happened yet today).
@@ -1214,6 +1328,7 @@ const ECLIPSE_CATALOG_TILE_PX = 300;      // fixed render resolution - CSS scale
 function enterEclipseCatalog() {
   eclipseSubView = 'catalog';
   exitEclipseVisualization();
+  exitEclipseSky();
   _eclipseSyncDisplayRows();
   document.getElementById('eclipseCatalogPanel').style.display = 'flex';
   // The top Az/Alt/Day/Time/Dir/Mag/Obsc readout describes one instant of one event - meaningless
@@ -1239,11 +1354,10 @@ function _eclipseRenderCatalogGrid() {
   const savedEvent = _eclipseActiveEvent;
   const savedLat = LAT, savedHemi = hemisphere, savedLon = LONG, savedLonHemi = lonHemisphere;
   for (const ev of events) {
-    // the kind tiles (solar / lunar), then the type, the same for both kinds (annular: solar only)
-    if (!_eclipseCatalogKinds[_eclIsLunar(ev) ? 'lunar' : 'solar']) continue;
-    if (_eclipseCatalogTypeFilter !== 'all' && ev.type !== _eclipseCatalogTypeFilter) continue;
+    // the kind tiles (solar / lunar), the type (the same for both kinds; annular: solar only), the years
+    // the type: GREATEST ECLIPSE the catalog type, MY LOCATION the type seen from here (below)
+    if (!_eclipsePassesFilters(ev, _eclipseCatalogKinds, _eclipseCatalogUseGreatest)) continue;
     const isUpcoming = _eclipseEventIsUpcoming(ev);
-    if (isUpcoming !== _eclipseCatalogShowUpcoming) continue;
     _eclipseActiveEvent = ev;
     if (_eclipseCatalogUseGreatest) {
       LAT = ev.greatestEclipse.lat; hemisphere = ev.greatestEclipse.hemisphere;
@@ -1252,6 +1366,9 @@ function _eclipseRenderCatalogGrid() {
       LAT = savedLat; hemisphere = savedHemi; LONG = savedLon; lonHemisphere = savedLonHemi;
     }
     const circ = _eclipseRecompute();
+    if (!_eclipseAnyVisible(circ)) continue;   // not seen from here (or from its Greatest point): no tile
+    const localType = _eclipseLocalType(ev, circ);
+    if (!_eclipseCatalogUseGreatest && !_eclipseTypePasses(localType)) continue;
 
     const tile = document.createElement('div');
     tile.className = 'catalog-tile';
@@ -1261,7 +1378,7 @@ function _eclipseRenderCatalogGrid() {
     dateLbl.classList.toggle('upcoming', isUpcoming);
     tile.appendChild(dateLbl);
 
-    if (_eclipseAnyVisible(circ)) {
+    {
       const cv = document.createElement('canvas');
       cv.className = 'eclipse-tile-canvas';
       cv.width = ECLIPSE_CATALOG_TILE_PX; cv.height = ECLIPSE_CATALOG_TILE_PX;
@@ -1271,15 +1388,13 @@ function _eclipseRenderCatalogGrid() {
       // Global event.type (Total/Annular) only actually applies at a given location if totality/
       // annularity itself is above the horizon here - otherwise this location only ever sees the
       // surrounding partial phase, regardless of what the eclipse does elsewhere on Earth.
-      const hasCentral = circ.c2 !== null && circ.c3 !== null && _eclipseAnyVisibleIn(circ.c2, circ.c3);
       const typeLbl = document.createElement('div');
       typeLbl.className = 'eclipse-tile-type';
-      typeLbl.textContent = _eclIsLunar(ev) ? _eclLunTileType(circ) : hasCentral ? (ev.type === 'annular' ? 'Annular' : 'Total') : 'Partial';
+      typeLbl.textContent = localType[0].toUpperCase() + localType.slice(1) + (_eclIsLunar(ev) ? ' lunar' : '');
       tile.appendChild(typeLbl);
 
       // Gallery badge - same window.ECLIPSE_GALLERY[event.id] the Visualization "Load gallery"
-      // button itself checks (§ below). Only on the visible/clickable branch - a greyed-out
-      // "NO ECLIPSE" tile isn't something you can open into regardless of whether photos exist.
+      // button itself checks (§ below).
       if (window.ECLIPSE_GALLERY && window.ECLIPSE_GALLERY[ev.id]) {
         const badge = document.createElement('img');
         badge.className = 'eclipse-tile-gallery-badge';
@@ -1292,21 +1407,19 @@ function _eclipseRenderCatalogGrid() {
       tile.title = 'Open ' + ev.label;
       tile.addEventListener('click', () => {
         _eclipseSetActiveEvent(ev);
+        _eclipseVisOrigin = 'catalog';
         _eclipseSubIndex = 1;
         _eclipseSubWheel.render();
         enterEclipseVisualization();
       });
-    } else {
-      tile.classList.add('no-eclipse');
-      const blank = document.createElement('div');
-      blank.className = 'eclipse-tile-canvas eclipse-tile-blank';
-      tile.appendChild(blank);
-      const noneLbl = document.createElement('div');
-      noneLbl.className = 'eclipse-tile-none';
-      noneLbl.textContent = 'NO ECLIPSE';
-      tile.appendChild(noneLbl);
     }
     grid.appendChild(tile);
+  }
+  if (!grid.children.length) {
+    const none = document.createElement('div');
+    none.className = 'eclipse-catalog-empty';
+    none.textContent = 'No eclipse visible from here in this period';
+    grid.appendChild(none);
   }
   _eclipseActiveEvent = savedEvent;
   LAT = savedLat; hemisphere = savedHemi; LONG = savedLon; lonHemisphere = savedLonHemi;
@@ -1315,31 +1428,130 @@ function _eclipseRenderCatalogGrid() {
 document.getElementById('eclipseCatalogTypeFilter').addEventListener('click', (e) => {
   const btn = e.target.closest('.ns-btn');
   if (!btn || !document.getElementById('eclipseCatalogTypeFilter').contains(btn)) return;
-  _eclipseCatalogTypeFilter = btn.dataset.type;
-  document.querySelectorAll('#eclipseCatalogTypeFilter .ns-btn').forEach((b) => b.classList.toggle('active', b === btn));
-  _eclipseRenderCatalogGrid();
+  // PENUMBRAL is a type with a state: off, a click turns it on and shows the penumbral eclipses;
+  // on, a click turns it off and shows ALL (without them). The other types leave the state as it is.
+  const t = btn.dataset.type;
+  if (t === 'penumbral') {
+    _eclipseCatalogPenumbral = !_eclipseCatalogPenumbral;
+    _eclipseCatalogTypeFilter = _eclipseCatalogPenumbral ? 'penumbral' : 'all';
+  } else _eclipseCatalogTypeFilter = t;
+  _eclipseTypeFilterSync();
+  _eclipseOnFiltersChanged();
 });
 // Sun / blood-Moon tiles: each shows or hides its kind; the last one on stays on
 document.getElementById('eclipseCatalogKindFilter').addEventListener('click', (e) => {
   const btn = e.target.closest('.eclipse-kind-tile');
   if (!btn) return;
   const k = btn.dataset.kind, other = k === 'solar' ? 'lunar' : 'solar';
+  if (eclipseSubView === 'sky') { _eclSkySetKind(k); return; }   // SKY: one kind at a time, its own state
   if (_eclipseCatalogKinds[k] && !_eclipseCatalogKinds[other]) return;
   _eclipseCatalogKinds[k] = !_eclipseCatalogKinds[k];
   btn.classList.toggle('on', _eclipseCatalogKinds[k]);
   btn.setAttribute('aria-pressed', String(_eclipseCatalogKinds[k]));
   btn.title = (k === 'solar' ? 'Solar' : 'Lunar') + ' eclipses: ' + (_eclipseCatalogKinds[k] ? 'shown (click to hide)' : 'hidden (click to show)');
+  _eclSkySyncFilterBar();   // PENUMBRAL shows with the lunar ones
   _eclipseRenderCatalogGrid();
 });
-document.getElementById('btnEclipseCatalogTimeMode').addEventListener('click', () => {
-  _eclipseCatalogShowUpcoming = !_eclipseCatalogShowUpcoming;
-  const btn = document.getElementById('btnEclipseCatalogTimeMode');
-  btn.classList.toggle('on', _eclipseCatalogShowUpcoming);
-  btn.setAttribute('aria-checked', String(_eclipseCatalogShowUpcoming));
-  document.getElementById('eclipseCatalogTimeModeLabelA').classList.toggle('active-loc', !_eclipseCatalogShowUpcoming);
-  document.getElementById('eclipseCatalogTimeModeLabelB').classList.toggle('active-loc', _eclipseCatalogShowUpcoming);
-  _eclipseRenderCatalogGrid();
+// The From/To range: two range inputs over one track; neither handle passes the other
+function _eclipseYearRangeSync() {
+  const f = document.getElementById('rngEclipseYearFrom'), t = document.getElementById('rngEclipseYearTo');
+  const { min, max } = _eclipseYearBounds();
+  f.value = _eclipseYearRange.from; t.value = _eclipseYearRange.to;
+  for (const [id, y] of [['valEclipseYearFrom', _eclipseYearRange.from], ['valEclipseYearTo', _eclipseYearRange.to]]) {
+    const el = document.getElementById(id);
+    el.textContent = y;
+    el.classList.toggle('partial', !_eclipseYearIsFull(y));
+    el.title = _eclipseYearIsFull(y) ? '' : y + ': not every eclipse of this year is in the catalog';
+  }
+  const span = Math.max(1, max - min), fill = document.getElementById('eclipseYearFill');
+  fill.style.left = ((_eclipseYearRange.from - min) / span * 100) + '%';
+  fill.style.right = ((max - _eclipseYearRange.to) / span * 100) + '%';
+}
+// The years the catalog holds in full (every NASA eclipse, tools/eclipse-import.py); others, such as
+// 1999 with only Aug 11, show grey on the slider
+const ECLIPSE_CATALOG_FULL_YEARS = { from: 2000, to: 2030 };
+function _eclipseYearIsFull(y) { return y >= ECLIPSE_CATALOG_FULL_YEARS.from && y <= ECLIPSE_CATALOG_FULL_YEARS.to; }
+// Default: this year ± 5, inside the catalog's span; the axis under the track marks the decades
+function _eclipseYearRangeInit() {
+  const { min, max } = _eclipseYearBounds();
+  for (const id of ['rngEclipseYearFrom', 'rngEclipseYearTo']) {
+    const el = document.getElementById(id);
+    el.min = min; el.max = max;
+  }
+  const now = new Date().getFullYear();
+  _eclipseYearRange = { from: Math.max(min, Math.min(max, now - 5)), to: Math.min(max, Math.max(min, now + 5)) };
+  const axis = document.getElementById('eclipseYearAxis');
+  axis.innerHTML = '';
+  for (let y = Math.ceil(min / 10) * 10; y <= max; y += 10) {
+    const t = document.createElement('span');
+    t.className = 'eclipse-year-tick';
+    t.style.left = 'calc(6.5px + (100% - 13px) * ' + ((y - min) / Math.max(1, max - min)) + ')';
+    t.textContent = y;
+    axis.appendChild(t);
+  }
+  _eclipseYearRangeSync();
+}
+_eclipseYearRangeInit();
+// While a handle moves only the years and the fill follow; the Catalog or the sky is recomputed once
+// the slider is let go (change: keyboard steps, pointer release below)
+document.getElementById('rngEclipseYearFrom').addEventListener('input', (e) => {
+  _eclipseYearRange.from = Math.min(Number(e.target.value), _eclipseYearRange.to);
+  _eclipseYearRangeSync();
 });
+document.getElementById('rngEclipseYearTo').addEventListener('input', (e) => {
+  _eclipseYearRange.to = Math.max(Number(e.target.value), _eclipseYearRange.from);
+  _eclipseYearRangeSync();
+});
+for (const id of ['rngEclipseYearFrom', 'rngEclipseYearTo']) document.getElementById(id).addEventListener('change', () => _eclipseOnFiltersChanged());
+// The track takes the pointer itself: the handle nearest the press moves; when both sit on the
+// same year, the first move decides (left: From, right: To). The inputs keep the keyboard.
+(function () {
+  const track = document.querySelector('.eclipse-year-track');
+  const THUMB = 13;
+  let drag = null;
+  const yearAt = (x) => {
+    const r = track.getBoundingClientRect(), { min, max } = _eclipseYearBounds();
+    const f = Math.min(1, Math.max(0, (x - r.left - THUMB / 2) / Math.max(1, r.width - THUMB)));
+    return Math.round(min + f * (max - min));
+  };
+  const xOf = (y) => {
+    const r = track.getBoundingClientRect(), { min, max } = _eclipseYearBounds();
+    return r.left + THUMB / 2 + (r.width - THUMB) * (y - min) / Math.max(1, max - min);
+  };
+  const apply = (which, y) => {
+    if (which === 'from') _eclipseYearRange.from = Math.min(y, _eclipseYearRange.to);
+    else _eclipseYearRange.to = Math.max(y, _eclipseYearRange.from);
+    _eclipseYearRangeSync();
+  };
+  track.addEventListener('pointerdown', (e) => {
+    if (e.button > 0) return;
+    e.preventDefault();
+    const dF = Math.abs(e.clientX - xOf(_eclipseYearRange.from)), dT = Math.abs(e.clientX - xOf(_eclipseYearRange.to));
+    const tie = Math.abs(dF - dT) < 1;
+    drag = { id: e.pointerId, x0: e.clientX, which: tie ? null : (dF < dT ? 'from' : 'to'), was: [_eclipseYearRange.from, _eclipseYearRange.to] };
+    try { track.setPointerCapture(e.pointerId); } catch (_) { /* synthetic pointer */ }
+    if (drag.which) apply(drag.which, yearAt(e.clientX));
+    document.getElementById(drag.which === 'to' ? 'rngEclipseYearTo' : 'rngEclipseYearFrom').focus({ preventScroll: true });
+  });
+  track.addEventListener('pointermove', (e) => {
+    if (!drag || e.pointerId !== drag.id) return;
+    if (!drag.which) {
+      if (Math.abs(e.clientX - drag.x0) < 2) return;
+      // a press left of a shared spot that is not at the very start goes to From, right to To
+      drag.which = e.clientX < drag.x0 ? 'from' : 'to';
+    }
+    apply(drag.which, yearAt(e.clientX));
+  });
+  const end = (e) => {
+    if (!drag || e.pointerId !== drag.id) return;
+    if (!drag.which) apply(e.clientX < xOf(_eclipseYearRange.from) ? 'from' : 'to', yearAt(e.clientX));
+    const moved = drag.was[0] !== _eclipseYearRange.from || drag.was[1] !== _eclipseYearRange.to;
+    drag = null;
+    if (moved) _eclipseOnFiltersChanged();   // recomputed once, on release
+  };
+  track.addEventListener('pointerup', end);
+  track.addEventListener('pointercancel', (e) => { if (drag && e.pointerId === drag.id) { drag = null; _eclipseOnFiltersChanged(); } });
+})();
 document.getElementById('btnEclipseCatalogLocMode').addEventListener('click', () => {
   _eclipseCatalogUseGreatest = !_eclipseCatalogUseGreatest;
   const btn = document.getElementById('btnEclipseCatalogLocMode');
@@ -1349,6 +1561,19 @@ document.getElementById('btnEclipseCatalogLocMode').addEventListener('click', ()
   document.getElementById('eclipseCatalogLocModeLabelB').classList.toggle('active-loc', _eclipseCatalogUseGreatest);
   _eclipseRenderCatalogGrid();
 });
+// The chosen type lit; PENUMBRAL struck through while its state is off
+function _eclipseTypeFilterSync() {
+  for (const b of document.querySelectorAll('#eclipseCatalogTypeFilter .ns-btn')) {
+    b.classList.toggle('active', b.dataset.type === _eclipseCatalogTypeFilter);
+    if (b.dataset.type === 'penumbral') {
+      const on = _eclipseCatalogPenumbral;
+      b.classList.toggle('excluded', !on);
+      b.title = on ? 'Penumbral eclipses, taken into ALL: click to leave them out (back to ALL)'
+                   : 'Penumbral eclipses are left out of ALL: click to show them';
+    }
+  }
+}
+_eclipseTypeFilterSync();
 // LAT/hemisphere/LONG/lonHemisphere change hook (controls.js's applyLat/applyLong/btnN/btnS/btnE/
 // btnW) - refreshes whichever Eclipse sub-view is actually on screen, rather than unconditionally
 // jumping back to Catalog the way calling enterEclipse() itself would (that function is also the
@@ -1356,6 +1581,7 @@ document.getElementById('btnEclipseCatalogLocMode').addEventListener('click', ()
 function _eclipseRefreshForLocationChange() {
   if (!eclipseActive) return;
   if (eclipseSubView === 'visualization') enterEclipseVisualization();
+  else if (eclipseSubView === 'sky') _eclSkyInvalidate();
   else _eclipseRenderCatalogGrid();
 }
 
@@ -1364,6 +1590,7 @@ function _eclipseRefreshForLocationChange() {
 function enterEclipseVisualization() {
   eclipseSubView = 'visualization';
   exitEclipseCatalog();
+  exitEclipseSky();
 
   document.getElementById('eclipseCanvas').style.display = 'block';
   document.getElementById('eclipseSliderRow').style.display = 'flex';
@@ -1376,6 +1603,9 @@ function enterEclipseVisualization() {
   document.getElementById('eclipsePanelTitle').textContent =
     _eclipseActiveEvent.year + ' ' + MONTH_NAMES[_eclipseActiveEvent.dayMonth - 1] + ' ' + _eclipseActiveEvent.dayDay + (lunar ? ' Lunar Eclipse' : ' Eclipse');
   document.getElementById('btnEclipseVisExit').style.display = 'block';
+  // the Visualization's mode wheel (render-eclipse-sky.js) at ECLIPSE, where the sky modes have it
+  document.getElementById('eclipseSkyProjSwitch').style.display = 'flex';
+  if (typeof _eclSkyModeSync === 'function') _eclSkyModeSync();
   document.getElementById('btnEclipseMaxPhase').style.display = '';
   // a lunar eclipse's greatest point: where the Moon is in the zenith at greatest eclipse (NASA's)
   document.getElementById('btnEclipseGreatestPoint').style.display = '';
@@ -1407,7 +1637,7 @@ function enterEclipseVisualization() {
   resizeEclipse();
 }
 // Display rows that belong to one kind of eclipse: Corona to the solar ones, Shadow outline to the
-// lunar ones; the Catalog shows both (its tiles are of either kind).
+// lunar ones; the Catalog shows both (its tiles are of either kind); SKY shows only Daily path.
 function _eclipseSyncDisplayRows() {
   const viz = eclipseSubView === 'visualization', lunar = _eclIsLunar();
   const row = (id) => { const e = document.getElementById(id); return e ? e.closest('label') : null; };
@@ -1415,6 +1645,15 @@ function _eclipseSyncDisplayRows() {
   if (c) c.style.display = viz && lunar ? 'none' : '';
   const sh = row('chkEclipseShadow');
   if (sh) sh.style.display = viz && !lunar ? 'none' : '';
+  // SKY draws neither the corona nor the shadow outline; its own row is the daily path
+  const sky = eclipseSubView === 'sky';
+  if (sky) { if (c) c.style.display = 'none'; if (sh) sh.style.display = 'none'; }
+  for (const id of ['chkEclipseGrid', 'chkEclipseLabels', 'chkEclipseEquatorial', 'chkEclipseHorizon']) {
+    const r = row(id);
+    if (r) r.style.display = sky ? 'none' : '';
+  }
+  const dp = row('chkEclipseSkyDayPath');
+  if (dp) dp.style.display = sky ? '' : 'none';
 }
 function exitEclipseVisualization() {
   _eclipseStopAnim();   // don't keep the rAF loop running once the canvas is hidden
@@ -1425,6 +1664,7 @@ function exitEclipseVisualization() {
   if (typeof _locPick !== 'undefined' && _locPick.ecl) _locPickSetOpen(false);   // the map belongs to the event
   document.getElementById('eclipsePanel').classList.remove('visible');
   document.getElementById('btnEclipseVisExit').style.display = 'none';
+  if (eclipseSubView !== 'sky') document.getElementById('eclipseSkyProjSwitch').style.display = 'none';
   document.getElementById('btnEclipseMaxPhase').style.display = 'none';
   document.getElementById('btnEclipseGreatestPoint').style.display = 'none';
   document.getElementById('eclipseDistToPathRow').style.display = 'none';
@@ -1433,7 +1673,8 @@ function exitEclipseVisualization() {
 }
 
 // Catalog/Visualization sub-view switcher - same wheel-picker widget as the Analyzer sub-view
-// switcher and Sky Dome's projection switch (makeWheelPicker(), controls.js).
+// switcher and Sky Dome's projection switch (makeWheelPicker(), controls.js). Inside VISUALIZATION
+// the mode wheel (render-eclipse-sky.js) picks ECLIPSE or one of the SKY projections.
 const ECLIPSE_SUB_VALUES = ['catalog', 'visualization'];
 const ECLIPSE_SUB_LABELS = ['CATALOG', 'VISUALIZATION'];
 const ECLIPSE_SUB_N = ECLIPSE_SUB_VALUES.length;
@@ -1443,7 +1684,8 @@ function stepEclipseSubWheel(dir) {
 }
 function commitEclipseSubWheel() {
   const target = ECLIPSE_SUB_VALUES[_eclipseSubIndex];
-  if (target === 'catalog') enterEclipseCatalog(); else enterEclipseVisualization();
+  if (target === 'catalog') enterEclipseCatalog();
+  else if (eclipseSubView === 'catalog') { _eclSkyOpenMode(_eclSkyVisMode); return; }   // the last Visualization mode
   _eclipseSubWheel.render();
 }
 const _eclipseSubWheel = makeWheelPicker(document.getElementById('eclipseSubWheelTrack'), {
@@ -1458,7 +1700,14 @@ function _eclipseExitVisualizationToCatalog() {
   _eclipseSubWheel.render();
   enterEclipseCatalog();
 }
-document.getElementById('btnEclipseVisExit').addEventListener('click', _eclipseExitVisualizationToCatalog);
+// Where leaving the Visualization goes: back to the sub-view it was opened from (a catalog tile or
+// a SKY band), SKY with its projection, turn and zoom as they were
+let _eclipseVisOrigin = 'catalog';   // 'catalog' | 'sky'
+function _eclipseLeaveVisualization() {
+  if (_eclipseVisOrigin !== 'sky') { _eclipseExitVisualizationToCatalog(); return; }
+  _eclSkyOpenMode(_eclSkyProj);
+}
+document.getElementById('btnEclipseVisExit').addEventListener('click', _eclipseLeaveVisualization);
 document.getElementById('btnEclipseSubDec').addEventListener('click', () => { stepEclipseSubWheel(-1); commitEclipseSubWheel(); });
 document.getElementById('btnEclipseSubInc').addEventListener('click', () => { stepEclipseSubWheel(1);  commitEclipseSubWheel(); });
 _eclipseSubWheel.render();
@@ -1474,7 +1723,7 @@ _eclipseSubWheel.render();
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && typeof eclipseActive !== 'undefined' && eclipseActive && eclipseSubView === 'visualization'
       && !document.getElementById('eclipseGalleryModal').classList.contains('visible')) {
-    _eclipseExitVisualizationToCatalog();
+    _eclipseLeaveVisualization();
   }
 });
 
@@ -1784,6 +2033,7 @@ document.addEventListener('keydown', (e) => {
 });
 
 function resizeEclipse() {
+  if (eclipseActive && eclipseSubView === 'visualization' && typeof _eclSkyPlaceModeWheel === 'function') _eclSkyPlaceModeWheel();
   if (!eclipseActive) return;
   const container = document.getElementById('canvasContainer');
   const cv = document.getElementById('eclipseCanvas');
@@ -1942,7 +2192,10 @@ document.getElementById('btnEclipseEQLock').addEventListener('click', () => {
   document.getElementById('btnEclipseEQLock').classList.toggle('active');
   _eclipseRefreshCurrentView();
 });
-window.addEventListener('resize', () => { if (eclipseActive && eclipseSubView === 'visualization') resizeEclipse(); });
+window.addEventListener('resize', () => {
+  if (eclipseActive && eclipseSubView === 'visualization') resizeEclipse();
+  else if (eclipseActive && eclipseSubView === 'sky') resizeEclipseSky();
+});
 
 // Top-level mode button, a peer of Gallery/Analyzer rather than an Analyzer sub-view - it still
 // piggybacks on Analyzer's canvas-container/panel/calibration scaffolding (see enterEclipse()

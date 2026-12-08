@@ -15,7 +15,7 @@
 // last, while the pointer is over the Earth, a faint row for the point under it. A name: the
 // search's for a place picked there, else the nearest town of the same time zone (Natural Earth's
 // places, render-locplaces.js) in italic as 'near …', at sea or with no town in the zone the
-// coordinates in italic. On the Eclipse map no comparison: the Location's row (and the pointer's).
+// coordinates in italic. The Eclipse map has no bar (hidden, not updated): it covered the map.
 // A clock button after each name makes that place the reference (one at a time, again to let go):
 // every row's times and strip then run on the reference's local time, so the moments line up under
 // each other. The bar sits in a light frame that takes the pointer: no Location is set through it.
@@ -283,7 +283,7 @@ function _locPickBarDrawPins(ctx, V) {
 function _locPickBarWatch(open) {
   clearInterval(_locPickBar.timer); _locPickBar.timer = 0;
   if (!open) { _locPickBar.hover = null; _locPickBarSetAdding(false); return; }
-  _locPickBar.timer = setInterval(() => { if (_locPick.open && _tzDateInstant() !== null) _locPickBarSync(); }, 500);
+  _locPickBar.timer = setInterval(() => { if (_locPick.open && !_locPick.ecl && _tzDateInstant() !== null) _locPickBarSync(); }, 500);
 }
 document.getElementById('locPickAdd').addEventListener('click', () => _locPickBarSetAdding(_locPickBar.adding === null));
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && _locPickBar.adding !== null) { _locPickBarSetAdding(false); e.stopPropagation(); } }, true);

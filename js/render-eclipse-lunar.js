@@ -152,6 +152,7 @@ function _eclLunAwaitTexture() {
       _eclLunTexWait = false;
       if (eclipseActive) {
         if (eclipseSubView === 'visualization') drawEclipse(parseFloat(document.getElementById('rngEclipseTime').value));
+        else if (eclipseSubView === 'sky') drawEclipseSky();
         else _eclipseRenderCatalogGrid();
       }
       return;
@@ -164,14 +165,17 @@ function _eclLunAwaitTexture() {
 // ── Circumstances ─────────────────────────────────────────────────────────────────────────────
 // Same shape as the solar engine's: c1/c4 the penumbral contacts, c2/c3 totality, u1/u4 the
 // partial phase. The contacts are the same for every place; what the Location changes is whether
-// the Moon is up (_eclipseBodyAltAt). Landing moment: greatest eclipse, or the visible instant
-// nearest it when the Moon is down then.
+// the Moon is up (_eclipseBodyAltAt). Landing moment: greatest eclipse, or the instant nearest it
+// with the Moon's whole disc up (_eclipseSeenNearest); when the disc never clears the horizon, the
+// instant nearest it with the centre up.
 function _eclLunRecompute() {
   const c = _eclLunContacts().c;
   const circ = { lunar: true, visible: true, c1: c.p1, c4: c.p4, c2: c.u2 !== undefined ? c.u2 : null, c3: c.u3 !== undefined ? c.u3 : null,
     u1: c.u1 !== undefined ? c.u1 : null, u4: c.u4 !== undefined ? c.u4 : null, tMax: 0, mMin: _eclipseActiveEvent.axisDeg, defaultT: 0 };
   _eclipseCircumstances = circ;
-  if (_eclLunMoonAltAt(0) < 0 && _eclipseAnyVisibleIn(circ.c1, circ.c4)) {
+  const seenT = _eclipseSeenNearest(circ.c1, circ.c4, 0);
+  if (seenT !== null) circ.defaultT = seenT;
+  else if (_eclLunMoonAltAt(0) < 0 && _eclipseAnyVisibleIn(circ.c1, circ.c4)) {
     const w = _eclipseVisibleWindow(circ.c1, circ.c4);
     circ.defaultT = Math.max(w.start, Math.min(w.end, 0));
   }

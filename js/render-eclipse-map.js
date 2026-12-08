@@ -410,7 +410,7 @@ function _eclMapDraw(ctx, V, w, h) {
 // _eclMapLegendBox, of the places' labels (render-locplaces.js)
 function _eclMapLegendLayout(ctx, M, ev, h) {
   if (M && M.lunar) return _eclLunMapLegendLayout(ctx, M, ev, h);
-  const central = ev.type === 'annular' ? 'annularity' : 'totality';
+  const central = ev.type === 'annular' ? 'annularity' : ev.type === 'hybrid' ? 'totality and annularity' : 'totality';
   const rows = [];
   if (M.north) {
     let sub = '';
@@ -428,7 +428,14 @@ function _eclMapLegendLayout(ctx, M, ev, h) {
   rows.push({ kind: 'ge', text: 'Greatest eclipse' });
   const lineH = 15, pad = 8;
   const H = pad * 2 + rows.reduce((s, r) => s + lineH + (r.sub ? 12 : 0), 0) - 3;
-  const x0 = 12, y0 = _locPickHeadTextBottom() + 8;   // render-locpick.js
+  // under the head's text, and under a data source's line that a narrow window puts there
+  let top = _locPickHeadTextBottom();   // render-locpick.js
+  const cvTop = document.getElementById('locPickCanvas').getBoundingClientRect().top;
+  for (const id of ['locPickCreditTop', 'locPickLpCreditTop']) {
+    const el = document.getElementById(id);
+    if (el && el.offsetParent !== null) top = Math.max(top, el.getBoundingClientRect().bottom - cvTop);
+  }
+  const x0 = 12, y0 = top + 8;
   ctx.font = "10px 'Share Tech Mono', monospace";
   const W = pad * 2 + 22 + Math.max(...rows.map(r => Math.max(ctx.measureText(r.text).width, r.sub ? ctx.measureText(r.sub).width * 0.9 : 0)));
   _eclMap.legendRows = rows.map(r => r.text);

@@ -384,6 +384,7 @@ function _moonTexLoad(src, done) {
     if (nightSkyActive) drawNightSky();
     else if (typeof eclipseActive !== 'undefined' && eclipseActive) {
       if (eclipseSubView === 'visualization') drawEclipse(parseFloat(document.getElementById('rngEclipseTime').value));
+      else if (eclipseSubView === 'sky') drawEclipseSky();
       else _eclipseRenderCatalogGrid();
     }
   };

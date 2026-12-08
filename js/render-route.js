@@ -2,7 +2,8 @@
 // The part after # names the view on screen, lowercase segments split by /:
 //   #gallery/gen-<generation id>/<image>
 //   #analyzer/3d-model | image | sun-graph | sky-dome/(sky-map | az-el-chart | planetarium)
-//   #eclipse/catalog | eclipse/visualization/<event id>[/map]
+//   #eclipse/catalog | eclipse/visualization/(<event id>[/map] | planetarium | sky-map | panorama)
+//     (the old #eclipse/sky opens the sky in its current projection)
 //   #night-sky/catalog | night-sky/visualization/(planetarium[/<Catalog photo id>] | sky-map |
 //     orbit/(earth | moon | sun) | sun-graph)
 // and after any of them, while the globe of the Location's SELECT is open over it:
@@ -18,6 +19,7 @@
 // camera and display settings are not in the address.
 const ROUTE_ANALYZER = ['3d-model', 'image', 'sun-graph', 'sky-dome'];   // _modeWheelIndex order (controls.js)
 const ROUTE_SKYDOME = { dome: 'sky-map', matrix: 'az-el-chart', planet3d: 'planetarium' };
+const ROUTE_ECLSKY = { planetarium: 'planetarium', skymap: 'sky-map', panorama: 'panorama' };
 const ROUTE_NIGHTSKY = { planetarium: 'planetarium', skymap: 'sky-map', globe: 'orbit', sungraph: 'sun-graph' };
 let _routeBusy = false;   // while an address is being applied, nothing is written
 let _routeLast = null;    // the address last written here: another one is a change from outside, not yet applied
@@ -40,6 +42,7 @@ function _routeViewParts() {
     return p;
   }
   if (typeof eclipseActive !== 'undefined' && eclipseActive) {
+    if (eclipseSubView === 'sky') return ['eclipse', 'visualization', ROUTE_ECLSKY[_eclSkyProj]];
     if (eclipseSubView !== 'visualization' || !_eclipseActiveEvent) return ['eclipse', 'catalog'];
     const p = ['eclipse', 'visualization', _eclipseActiveEvent.id];
     if (_locPick.open && _locPick.ecl === _eclipseActiveEvent.id) p.push('map');
@@ -109,13 +112,17 @@ async function _routeApply(hash) {
       if (p[1] === 'catalog') {
         if (_locPick.open && _locPick.ecl) _locPickSetOpen(false);
         if (eclipseSubView !== 'catalog') _eclipseExitVisualizationToCatalog();
+      } else if (p[1] === 'sky' || (p[1] === 'visualization' && Object.values(ROUTE_ECLSKY).includes(p[2]))) {
+        if (_locPick.open && _locPick.ecl) _locPickSetOpen(false);
+        const proj = p[1] === 'sky' ? _eclSkyProj : Object.keys(ROUTE_ECLSKY).find((k) => ROUTE_ECLSKY[k] === p[2]);
+        if (eclipseSubView !== 'sky' || proj !== _eclSkyProj) _eclSkyOpenMode(proj);
       } else if (p[1] === 'visualization') {
         const ev = (window.ECLIPSE_EVENTS || []).find(e => e.id === p[2] && (e.be || e.kind === 'lunar'));
         if (ev && (ev !== _eclipseActiveEvent || eclipseSubView !== 'visualization')) {
           if (_locPick.open && _locPick.ecl) _locPickSetOpen(false);
-          _eclipseSetActiveEvent(ev); _eclipseSubIndex = 1; _eclipseSubWheel.render(); enterEclipseVisualization();
+          _eclipseSetActiveEvent(ev); _eclipseVisOrigin = 'catalog'; _eclipseSubIndex = 1; _eclipseSubWheel.render(); enterEclipseVisualization();
         } else if (!ev && eclipseSubView !== 'visualization' && _eclipseActiveEvent) {
-          _eclipseSubIndex = 1; _eclipseSubWheel.render(); enterEclipseVisualization();
+          _eclipseVisOrigin = 'catalog'; _eclipseSubIndex = 1; _eclipseSubWheel.render(); enterEclipseVisualization();
         }
         const mapOpen = _locPick.open && _locPick.ecl === (_eclipseActiveEvent && _eclipseActiveEvent.id);
         if (p[3] === 'map' && !mapOpen && eclipseSubView === 'visualization') _eclMapOpen();
