@@ -38,6 +38,7 @@ function _eclSkySyncFilterBar() {
     }
   }
   document.getElementById('btnEclipseCatalogLocMode').closest('.eclipse-catalog-locmode').style.display = sky ? 'none' : '';
+  document.getElementById('eclipseCatalogGalleryFilter').style.display = sky ? 'none' : '';   // CATALOG only
 }
 // The filter bar's height as the sky modes show it (full width, location switch hidden, ANNULAR
 // hidden for the Moon), measured unseen while ECLIPSE is on screen, so the mode wheel stays at one height in all
@@ -48,14 +49,16 @@ function _eclSkySkyBarHeight() {
   const loc = document.getElementById('btnEclipseCatalogLocMode').closest('.eclipse-catalog-locmode');
   const ann = document.querySelector('#eclipseCatalogTypeFilter .ns-btn[data-type="annular"]');
   const pen = document.querySelector('#eclipseCatalogTypeFilter .ns-btn[data-type="penumbral"]');
+  const gal = document.getElementById('eclipseCatalogGalleryFilter');
   const info = document.getElementById('eclipsePanel'), infoOn = info.classList.contains('visible');
-  const keep = [panel.style.display, panel.style.visibility, panel.classList.contains('sky'), loc.style.display, ann.style.display, pen.style.display];
+  const keep = [panel.style.display, panel.style.visibility, panel.classList.contains('sky'), loc.style.display, ann.style.display, pen.style.display, gal.style.display];
   info.classList.remove('visible');   // the event's info panel narrows the area; the sky modes have none
   panel.style.visibility = 'hidden'; panel.style.display = 'flex'; panel.classList.add('sky');
   loc.style.display = 'none'; ann.style.display = _eclSkyKind === 'lunar' ? 'none' : ''; pen.style.display = _eclSkyKind === 'lunar' ? '' : 'none';
+  gal.style.display = 'none';
   const h = bar.offsetHeight;
   panel.style.display = keep[0]; panel.style.visibility = keep[1]; panel.classList.toggle('sky', keep[2]);
-  loc.style.display = keep[3]; ann.style.display = keep[4]; pen.style.display = keep[5];
+  loc.style.display = keep[3]; ann.style.display = keep[4]; pen.style.display = keep[5]; gal.style.display = keep[6];
   info.classList.toggle('visible', infoOn);
   return h;
 }

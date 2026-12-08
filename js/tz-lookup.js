@@ -1,5 +1,5 @@
 // ─── Time zone from the Location ────────────────────────────────────────────────────────────────
-// SET HERE and a click on the globe (SELECT, the Eclipse map) set the Time zone too: the IANA zone
+// SET HERE, a click on the globe (SELECT, the Eclipse map) and opening an eclipse set the Time zone too: the IANA zone
 // of the point from data/timezones/tz-grid.js (made by tools/tz-grid.js from timezone-boundary-
 // builder; boundaries © OpenStreetMap contributors, ODbL), its offset from the browser's own copy
 // of the IANA tz database (Intl). The grid is loaded on the first use, not with the page.

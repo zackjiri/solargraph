@@ -351,7 +351,22 @@ function _moonDrawDisc(ctx, x, y, r, k, brightAngle, shadow) {
 //    air gives it): the copper fades out and the penumbra's light in by the same C² step
 //    (smootherstep), no kink at either end that the eye would see as a line. The sky's brightness
 //    (_nightSkyMoonEclipseLight) keeps the physical share.
+//    The umbra is not even: the air bends the most light just inside its edge and the least to its
+//    centre, so the copper is brighter and turns orange-white towards the edge and dark red-brown
+//    towards the centre (as photographs show at the start of totality). With f the distance from
+//    the shadow's centre over the umbra's radius, the copper's brightness runs from
+//    MOON_ECL_UMBRA_CORE to MOON_ECL_UMBRA_RIM times its mean and its colour from MOON_REAL_COPPER
+//    to MOON_ECL_UMBRA_RIM_RGB, both by f^MOON_ECL_UMBRA_POW, and both scaled by the eclipse's depth
+//    (tintVis): in the partial phase, next to the sunlit part, the umbra looks even. That light
+//    fades out just outside the umbra (over MOON_ECL_UMBRA_OUT of the penumbra's width) instead of
+//    at its edge, so the last sliver of sunlit disc is not darker than the rim. The sky's brightness
+//    (_nightSkyMoonEclipseLight) keeps the physical share.
 const MOON_ECL_PEN_GAMMA = 0.4, MOON_ECL_EDGE = 0.025;
+const MOON_ECL_UMBRA_CORE = 0.5, MOON_ECL_UMBRA_RIM = 3.0, MOON_ECL_UMBRA_POW = 2.2, MOON_ECL_UMBRA_OUT = 0.15;
+// the copper's mean brightness (of the sunlit disc's) in the partial phase and in totality: even the
+// rim of a total eclipse stays well below the sunlit part of the partial phase
+const MOON_ECL_COPPER_PARTIAL = 0.05, MOON_ECL_COPPER_TOTAL = 0.15;
+const MOON_ECL_UMBRA_RIM_RGB = [255, 218, 175];
 const MOON_REAL_ALBEDO_LO = 0.45, MOON_REAL_EARTHSHINE = 0.13;
 const MOON_REAL_HIGH = [236, 236, 228], MOON_REAL_LOW = [255, 205, 140], MOON_REAL_COPPER = [205, 78, 34];
 const _moonRealBuf = { canvas: null, ctx: null };
@@ -453,7 +468,7 @@ function _moonDrawReal(ctx, x, y, r, moon, sun, project, shadow, maxScale) {
     const dc = Math.hypot(shadow.dx, shadow.dy);
     tintVis = Math.pow(Math.max(0, Math.min(1, (shadow.rU - (dc - r)) / (2 * r))), 3);
   }
-  const copperI = 0.05 + 0.25 * tintVis;
+  const copperI = MOON_ECL_COPPER_PARTIAL + (MOON_ECL_COPPER_TOTAL - MOON_ECL_COPPER_PARTIAL) * tintVis;
   const copper = [0, 1, 2].map(i => 150 + tintVis * (MOON_REAL_COPPER[i] - 150));
   const R = Math.ceil(rd) + 1, n = 2 * R;
   let seed = 12345;   // dithering (±½ of a level) against banding in the dark gradients of the shadow
@@ -506,7 +521,7 @@ function _moonDrawReal(ctx, x, y, r, moon, sun, project, shadow, maxScale) {
       // sunlit: Lommel-Seeliger with a soft terminator
       const term = Math.max(0, Math.min(1, (mu0 + 0.03) / 0.06));
       const lit = mu0 > -0.03 ? term * Math.min(1.25, 2 * Math.max(0.02, mu0) / (Math.max(0.02, mu0) + Math.max(0.05, mu))) : 0;
-      let direct = 1, refr = 0;
+      let direct = 1, refr = 0, uf = 0;
       if (shadow && lit > 0) {
         // one smooth crossing of the umbra's edge (see MOON_ECL_EDGE): the copper fades out and the
         // penumbra's light fades in over the same zone, by a C² step, so no kink is left to read
@@ -517,14 +532,23 @@ function _moonDrawReal(ctx, x, y, r, moon, sun, project, shadow, maxScale) {
           const sm = st * st * st * (st * (st * 6 - 15) + 10);
           const hh = Math.min(2, 2 * Math.max(0, x + edgeW) / (rP - rU));
           direct = sm * Math.pow((Math.acos(1 - hh) - (1 - hh) * Math.sqrt(Math.max(0, 2 * hh - hh * hh))) / Math.PI, MOON_ECL_PEN_GAMMA);
-          refr = 1 - sm;
+          // towards the umbra's edge the copper brightens and turns orange-white (see above)
+          // with the eclipse's depth (tintVis): in the partial phase the umbra stays even and dark.
+          // The bent light does not stop at the edge: it fades out over MOON_ECL_UMBRA_OUT of the
+          // penumbra's width, so the deep penumbra by the edge, where the Sun's sliver is still
+          // tiny, is not darker than the umbra's bright rim
+          uf = tintVis * Math.pow(Math.min(1, ds / rU), MOON_ECL_UMBRA_POW);
+          const wOut = Math.max(edgeW, MOON_ECL_UMBRA_OUT * (rP - rU));
+          const so = Math.max(0, Math.min(1, (x + edgeW) / (edgeW + wOut)));
+          refr = (1 - so * so * so * (so * (so * 6 - 15) + 10)) * (1 + tintVis * (MOON_ECL_UMBRA_CORE - 1) + (MOON_ECL_UMBRA_RIM - MOON_ECL_UMBRA_CORE) * uf);
         }
       }
       const a = 0.92 * alb;
       const L = lit * direct, Lr = lit * refr * copperI, Le = (1 - term) * shine, o = (j * n + i) * 4;
-      px[o] = Math.min(255, a * (tr * (L + Le) + cr * Lr) + rnd());
-      px[o + 1] = Math.min(255, a * (tg * (L + Le) + cg * Lr) + rnd());
-      px[o + 2] = Math.min(255, a * (tb * (L + Le) + cb * Lr) + rnd());
+      const ucr = cr + uf * (MOON_ECL_UMBRA_RIM_RGB[0] - cr), ucg = cg + uf * (MOON_ECL_UMBRA_RIM_RGB[1] - cg), ucb = cb + uf * (MOON_ECL_UMBRA_RIM_RGB[2] - cb);
+      px[o] = Math.min(255, a * (tr * (L + Le) + ucr * Lr) + rnd());
+      px[o + 1] = Math.min(255, a * (tg * (L + Le) + ucg * Lr) + rnd());
+      px[o + 2] = Math.min(255, a * (tb * (L + Le) + ucb * Lr) + rnd());
       px[o + 3] = 255 * cover;
     }
   }

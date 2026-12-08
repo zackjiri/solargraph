@@ -19,6 +19,9 @@ function _eclipseSetActiveEvent(event) {
   if (typeof eclipseActive !== 'undefined' && eclipseActive) {
     const slider = document.getElementById('rngEclipseTime');
     if (slider) drawEclipse(parseFloat(slider.value));
+    // the Time zone: the Location's zone at this event's moment, summer time included
+    // (tz-lookup.js); a zone grid that cannot be loaded leaves the field as it is
+    if (typeof _tzApplyForLocation === 'function') _tzApplyForLocation(hemisphere * LAT, lonHemisphere * LONG);
   }
 }
 
@@ -1275,6 +1278,7 @@ function exitEclipse() {
 // LAT/LONG in Greatest-Eclipse mode) - _eclipseRenderCatalogGrid() saves/restores them around the
 // whole grid so this never disturbs whatever Visualization actually has active.
 let _eclipseCatalogKinds = { solar: true, lunar: true };   // the Sun / blood-Moon tiles of the filter bar
+let _eclipseCatalogGalleryOnly = false;   // the gallery tile: only the events with a photo gallery
 let _eclipseCatalogTypeFilter = 'all';    // 'all' | 'total' | 'partial' | 'annular' | 'penumbral' (_eclipseTypePasses)
 let _eclipseCatalogPenumbral = false;     // PENUMBRAL's state: off (struck through) ALL leaves the penumbral eclipses out, on ALL takes them in
 // From/To years, inclusive, shared by CATALOG and SKY (the two-handle range in the filter bar);
@@ -1357,6 +1361,7 @@ function _eclipseRenderCatalogGrid() {
     // the kind tiles (solar / lunar), the type (the same for both kinds; annular: solar only), the years
     // the type: GREATEST ECLIPSE the catalog type, MY LOCATION the type seen from here (below)
     if (!_eclipsePassesFilters(ev, _eclipseCatalogKinds, _eclipseCatalogUseGreatest)) continue;
+    if (_eclipseCatalogGalleryOnly && !(window.ECLIPSE_GALLERY && window.ECLIPSE_GALLERY[ev.id])) continue;
     const isUpcoming = _eclipseEventIsUpcoming(ev);
     _eclipseActiveEvent = ev;
     if (_eclipseCatalogUseGreatest) {
@@ -1418,7 +1423,7 @@ function _eclipseRenderCatalogGrid() {
   if (!grid.children.length) {
     const none = document.createElement('div');
     none.className = 'eclipse-catalog-empty';
-    none.textContent = 'No eclipse visible from here in this period';
+    none.textContent = _eclipseCatalogGalleryOnly ? 'No eclipse with a photo gallery for these filters' : 'No eclipse visible from here in this period';
     grid.appendChild(none);
   }
   _eclipseActiveEvent = savedEvent;
@@ -1437,6 +1442,16 @@ document.getElementById('eclipseCatalogTypeFilter').addEventListener('click', (e
   } else _eclipseCatalogTypeFilter = t;
   _eclipseTypeFilterSync();
   _eclipseOnFiltersChanged();
+});
+// Gallery tile: on, the catalog shows only the events with a photo gallery (filelist_eclipse.json)
+document.getElementById('btnEclipseCatalogGallery').addEventListener('click', (e) => {
+  _eclipseCatalogGalleryOnly = !_eclipseCatalogGalleryOnly;
+  const btn = e.currentTarget;
+  btn.classList.toggle('on', _eclipseCatalogGalleryOnly);
+  btn.setAttribute('aria-pressed', String(_eclipseCatalogGalleryOnly));
+  btn.title = _eclipseCatalogGalleryOnly ? 'Only the eclipses with a photo gallery (click to show all)'
+                                         : 'All eclipses (click to show only those with a photo gallery)';
+  _eclipseRenderCatalogGrid();
 });
 // Sun / blood-Moon tiles: each shows or hides its kind; the last one on stays on
 document.getElementById('eclipseCatalogKindFilter').addEventListener('click', (e) => {
@@ -1907,6 +1922,17 @@ function _eclipseParseTimeUtc(str) {
   const [h, m, s] = str.split(':').map(Number);
   return h + m / 60 + (s || 0) / 3600;
 }
+// A gallery photo's time in hours from 00:00 UTC of the event's date (event.id, "YYYY-MM-DD").
+// photo.dateUtc ("YYYY-MM-DD") is optional: without it the photo's timeUtc is on the event's date,
+// with it on that date (the day after or before, when the photo was taken across midnight UTC).
+function _eclipsePhotoHours(photo, eventId) {
+  let h = _eclipseParseTimeUtc(photo.timeUtc);
+  if (photo.dateUtc && photo.dateUtc !== eventId) {
+    const days = (Date.parse(photo.dateUtc + 'T00:00:00Z') - Date.parse(eventId + 'T00:00:00Z')) / 86400000;
+    if (isFinite(days)) h += 24 * days;
+  }
+  return h;
+}
 
 let _eclipseLoadedGallery = null;   // the gallery object currently shown as slider markers, or null
 // Single source of truth for the button's label/visibility and the markers themselves - called
@@ -1976,7 +2002,7 @@ function _eclipseRenderGalleryMarkers(gallery) {
   wrap.innerHTML = '';
 
   const items = gallery.photos.map((photo) => {
-    const t = _eclipseParseTimeUtc(photo.timeUtc) - _eclipseActiveEvent.t0UtcHours;
+    const t = _eclipsePhotoHours(photo, _eclipseActiveEvent.id) - _eclipseActiveEvent.t0UtcHours;
     const pct = Math.max(0, Math.min(100, (t - min) / span * 100));
     return { photo, t, pct };
   }).sort((a, b) => a.pct - b.pct);
