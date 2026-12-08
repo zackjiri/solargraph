@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Solargraphy Explorer</title>
-  <link rel="stylesheet" href="css/style.css?perfdebug740">
+  <link rel="stylesheet" href="css/style.css?perfdebug766">
 </head>
 <body>
 <!-- Gallery hides the readout row (body.view-gallery, render-route.js _routeSync); set before the
@@ -30,7 +30,7 @@
       </svg>
     </a>
     <span id="headerFormula">pinhole projection definition: x = 2 r α &nbsp;•&nbsp; y = 2 r cos α tan ϕ</span>
-    <span id="headerEclipseNote">not a complete catalog: these eclipses are the author's own choice</span>
+    <span id="headerEclipseNote">all eclipses 2000 to 2030 (NASA)</span>
     <!-- Clock, mode toggle and theme button form one flush-right group, anchored by the auto margin
          on .time-mode-wrap (css/style.css). The clock is hidden in Eclipse, so it must keep its box
          there (visibility, not display, see enterEclipse) - dropping the box would move the auto
@@ -50,7 +50,7 @@
       <div class="mode-toggle">
         <button class="mode-btn active-gallery" id="btnModeGallery" title="Browse and compare captured solargraphs">Gallery</button>
         <button class="mode-btn" id="btnModeAnalyzer" title="Simulate and calibrate the pinhole projection">Analyzer</button>
-        <button class="mode-btn mode-btn-eclipse" id="btnModeEclipse" title="2026-08-12 total solar eclipse, computed from Besselian elements for the current Calibration location - experimental">Eclipse</button>
+        <button class="mode-btn mode-btn-eclipse" id="btnModeEclipse" title="Solar and lunar eclipses 2000 to 2030 from NASA data, seen from the current Calibration location - experimental">Eclipse</button>
         <button class="mode-btn mode-btn-night-sky" id="btnModeNightSky" title="Real star map (constellations) for the current Calibration location and date/time - experimental">Night Sky</button>
       </div>
       <!-- Sub-toggles, shown only in Analyzer; sit flush under the toggle (widths matched in JS) -->
@@ -480,6 +480,14 @@
       <canvas id="sunGraphCanvas"></canvas>
       <canvas id="skyDomeCanvas"></canvas>
       <canvas id="eclipseCanvas"></canvas>
+      <!-- Eclipse SKY: every filtered eclipse seen from here as a band (js/render-eclipse-sky.js) -->
+      <canvas id="eclipseSkyCanvas"></canvas>
+      <div class="nightsky-submode-row eclipse-sky-proj wheel-row" id="eclipseSkyProjSwitch" title="Visualization mode: one eclipse, or all filtered eclipses on the sky – drag, tap a side value, or use the arrows">
+        <button class="wheel-btn" id="btnEclipseSkyProjDec" title="Previous mode">◀</button>
+        <div class="wheel-track" id="eclipseSkyProjWheelTrack"></div>
+        <button class="wheel-btn" id="btnEclipseSkyProjInc" title="Next mode">▶</button>
+      </div>
+      <div id="eclipseSkyTip" class="eclipse-sky-tip"></div>
       <canvas id="nightSkyCanvas"></canvas>
       <!-- Night Sky sub-mode switch (top-right of the canvas) - same widget/positioning idiom as
            Sky Dome's own projection switch (.skydome-proj-row/#skyDomeProjRow, render-skydome.js) -
@@ -849,17 +857,24 @@
               <svg viewBox="0 0 20 20" aria-hidden="true"><defs><radialGradient id="eclKindBlood" cx="0.4" cy="0.38" r="0.7"><stop offset="0" stop-color="#d0602c"/><stop offset="0.7" stop-color="#9a3418"/><stop offset="1" stop-color="#5e1c0c"/></radialGradient></defs><circle cx="10" cy="10" r="7.5" fill="url(#eclKindBlood)"/><circle cx="7.6" cy="8.2" r="1.7" fill="#7a2812" opacity="0.7"/><circle cx="12.4" cy="11.6" r="2.3" fill="#7a2812" opacity="0.6"/><circle cx="9.4" cy="13.4" r="1.1" fill="#7a2812" opacity="0.6"/></svg>
             </button>
           </div>
-          <div class="ns-toggle catalog-type-filter" id="eclipseCatalogTypeFilter" title="Filter by eclipse type (solar and lunar alike; annular is solar only)">
+          <div class="ns-toggle catalog-type-filter" id="eclipseCatalogTypeFilter" title="Filter by eclipse type: with MY LOCATION by the deepest phase seen from here, with GREATEST ECLIPSE by the catalog type (annular is solar only, penumbral lunar only; PENUMBRAL switches on and off, and ALL takes the penumbral eclipses in only while it is on; a hybrid solar eclipse counts as total and as annular)">
             <button class="ns-btn active" data-type="all">ALL</button>
             <button class="ns-btn" data-type="total">TOTAL</button>
             <button class="ns-btn" data-type="partial">PARTIAL</button>
             <button class="ns-btn" data-type="annular">ANNULAR</button>
+            <button class="ns-btn" data-type="penumbral">PENUMBRAL</button>
           </div>
           </div>
-          <div class="eclipse-catalog-locmode">
-            <span class="eclipse-catalog-locmode-label active-loc" id="eclipseCatalogTimeModeLabelA">PAST</span>
-            <button class="eclipse-catalog-locmode-switch" id="btnEclipseCatalogTimeMode" role="switch" aria-checked="false" title="Show upcoming events instead of ones whose calendar date is already behind us"></button>
-            <span class="eclipse-catalog-locmode-label" id="eclipseCatalogTimeModeLabelB">UPCOMING</span>
+          <!-- From/To years (render-eclipse.js _eclipseYearRange), shared by CATALOG and SKY -->
+          <div class="eclipse-year-range" id="eclipseYearRange" title="Show the eclipses from the first to the last year; the catalog is complete from 2000 to 2030">
+            <span class="eclipse-year-val" id="valEclipseYearFrom"></span>
+            <div class="eclipse-year-track">
+              <div class="eclipse-year-fill" id="eclipseYearFill"></div>
+              <input type="range" id="rngEclipseYearFrom" step="1" aria-label="From year">
+              <input type="range" id="rngEclipseYearTo" step="1" aria-label="To year">
+              <div class="eclipse-year-axis" id="eclipseYearAxis" aria-hidden="true"></div>
+            </div>
+            <span class="eclipse-year-val" id="valEclipseYearTo"></span>
           </div>
           <div class="eclipse-catalog-locmode">
             <span class="eclipse-catalog-locmode-label active-loc" id="eclipseCatalogLocModeLabelA">MY LOCATION</span>
@@ -1222,6 +1237,7 @@
       <label class="chk-row" title="Overlay the horizon as a translucent black half-plane (90% opaque, 10% see-through) - shows when the Sun has actually set for this observer, even though the Sun/Moon diagram stays fixed regardless"><input type="checkbox" id="chkEclipseHorizon" checked> Horizon</label>
       <label class="chk-row" title="Extra darkening + fade-in corona image around the moment Obscuration reaches 100% (TOTAL events only) - a couple of seconds either side of C2/C3"><input type="checkbox" id="chkEclipseCorona" checked> Corona</label>
       <label class="chk-row" title="Outline Earth's umbra (copper) and penumbra (grey) around the Moon, with the shadow's centre (lunar eclipses)"><input type="checkbox" id="chkEclipseShadow"> Shadow outline</label>
+      <label class="chk-row" title="The Sun's (or the Moon's) whole path above the horizon on each eclipse day, dotted (SKY)"><input type="checkbox" id="chkEclipseSkyDayPath"> Daily path</label>
     </div>
 
     <!-- Night Sky's own Display section - replaces #displaySection/#eclipseDisplaySection while
@@ -1646,68 +1662,190 @@
   © 2026 <a href="mailto:zack.jiri@gmail.com" style="color:inherit;text-decoration:none;letter-spacing:0.08em">JIRI ZACH</a> &nbsp;•&nbsp; Solargraphy Explorer ver. 6.12.07
 </div>
 
-<script src="js/sky-astro.js?perfdebug740"></script>
-<script src="js/allsky-model.js?perfdebug740"></script>
-<script src="js/core.js?perfdebug740"></script>
-<script src="js/calib-segments.js?perfdebug740"></script>
-<script src="js/exposure-gap.js?perfdebug740"></script>
-<script src="js/render-2d.js?perfdebug740"></script>
-<script src="js/controls.js?perfdebug740"></script>
-<script src="js/render-sungraph.js?perfdebug740"></script>
-<script src="js/render-3d.js?perfdebug740"></script>
-<script src="js/render-skydome.js?perfdebug740"></script>
-<script src="js/render-moon.js?perfdebug740"></script>
-<script src="js/render-planets.js?perfdebug740"></script>
-<script src="js/render-milkyway.js?perfdebug740"></script>
-<script src="js/render-deepsky.js?perfdebug740"></script>
-<script src="js/render-skyglow.js?perfdebug740"></script>
-<script src="js/render-nightsky.js?perfdebug740"></script>
-<script src="js/render-nightsky-equipment.js?perfdebug740"></script>
-<script src="js/render-nightsky-equipment-mount.js?perfdebug740"></script>
-<script src="js/render-nightsky-trails.js?perfdebug740"></script>
-<script src="js/render-nightsky-allsky.js?perfdebug740"></script>
-<script src="js/render-nightsky-sungraph.js?perfdebug740"></script>
-<script src="js/render-nightsky-globe.js?perfdebug740"></script>
-<script src="js/render-nightsky-solar.js?perfdebug740"></script>
-<script src="js/render-search.js?perfdebug740"></script>
-<script src="js/render-locpick-cities.js?perfdebug740"></script>
-<script src="js/render-locpick.js?perfdebug740"></script>
-<script src="js/tz-lookup.js?perfdebug740"></script>
-<script src="js/daylight-model.js?perfdebug740"></script>
-<script src="js/render-locpick-daylight.js?perfdebug740"></script>
-<script src="js/lp-lookup.js?perfdebug740"></script>
-<script src="js/lp-dir.js?perfdebug740"></script>
-<script src="js/render-locpick-glow.js?perfdebug740"></script>
-<script src="js/render-tzsearch.js?perfdebug740"></script>
-<script src="js/render-locplaces.js?perfdebug740"></script>
-<script src="js/render-locpick-bar.js?perfdebug740"></script>
-<script src="js/render-eclipse-map.js?perfdebug740"></script>
-<script src="js/render-export.js?perfdebug740"></script>
-<script src="js/eclipse-data/2026-08-12.js?perfdebug740"></script>
-<script src="js/eclipse-data/2011-01-04.js?perfdebug740"></script>
-<script src="js/eclipse-data/2015-03-20.js?perfdebug740"></script>
-<script src="js/eclipse-data/2021-06-10.js?perfdebug740"></script>
-<script src="js/eclipse-data/2022-10-25.js?perfdebug740"></script>
-<script src="js/eclipse-data/2008-08-01.js?perfdebug740"></script>
-<script src="js/eclipse-data/1999-08-11.js?perfdebug740"></script>
-<script src="js/eclipse-data/2027-08-02.js?perfdebug740"></script>
-<script src="js/eclipse-data/2025-09-07.js?perfdebug740"></script>
-<script src="js/eclipse-data/2008-02-21.js?perfdebug740"></script>
-<script src="js/eclipse-data/2011-06-15.js?perfdebug740"></script>
-<script src="js/eclipse-data/2011-12-10.js?perfdebug740"></script>
-<script src="js/eclipse-data/2013-04-25.js?perfdebug740"></script>
-<script src="js/eclipse-data/2015-09-28.js?perfdebug740"></script>
-<script src="js/eclipse-data/2017-08-07.js?perfdebug740"></script>
-<script src="js/eclipse-data/2018-07-27.js?perfdebug740"></script>
-<script src="js/eclipse-data/2019-01-21.js?perfdebug740"></script>
-<script src="js/eclipse-data/2019-07-16.js?perfdebug740"></script>
-<script src="js/eclipse-data/2023-10-28.js?perfdebug740"></script>
-<script src="js/eclipse-data/2024-09-18.js?perfdebug740"></script>
-<script src="js/eclipse-data/2026-08-28.js?perfdebug740"></script>
-<script src="js/eclipse-data/2028-12-31.js?perfdebug740"></script>
-<script src="js/render-eclipse-lunar.js?perfdebug740"></script>
-<script src="js/render-eclipse.js?perfdebug740"></script>
-<script src="js/render-fullscreen.js?perfdebug740"></script>
-<script src="js/render-route.js?perfdebug740"></script>
+<script src="js/sky-astro.js?perfdebug766"></script>
+<script src="js/allsky-model.js?perfdebug766"></script>
+<script src="js/core.js?perfdebug766"></script>
+<script src="js/calib-segments.js?perfdebug766"></script>
+<script src="js/exposure-gap.js?perfdebug766"></script>
+<script src="js/render-2d.js?perfdebug766"></script>
+<script src="js/controls.js?perfdebug766"></script>
+<script src="js/render-sungraph.js?perfdebug766"></script>
+<script src="js/render-3d.js?perfdebug766"></script>
+<script src="js/render-skydome.js?perfdebug766"></script>
+<script src="js/render-moon.js?perfdebug766"></script>
+<script src="js/render-planets.js?perfdebug766"></script>
+<script src="js/render-milkyway.js?perfdebug766"></script>
+<script src="js/render-deepsky.js?perfdebug766"></script>
+<script src="js/render-skyglow.js?perfdebug766"></script>
+<script src="js/render-nightsky.js?perfdebug766"></script>
+<script src="js/render-nightsky-equipment.js?perfdebug766"></script>
+<script src="js/render-nightsky-equipment-mount.js?perfdebug766"></script>
+<script src="js/render-nightsky-trails.js?perfdebug766"></script>
+<script src="js/render-nightsky-allsky.js?perfdebug766"></script>
+<script src="js/render-nightsky-sungraph.js?perfdebug766"></script>
+<script src="js/render-nightsky-globe.js?perfdebug766"></script>
+<script src="js/render-nightsky-solar.js?perfdebug766"></script>
+<script src="js/render-search.js?perfdebug766"></script>
+<script src="js/render-locpick-cities.js?perfdebug766"></script>
+<script src="js/render-locpick.js?perfdebug766"></script>
+<script src="js/tz-lookup.js?perfdebug766"></script>
+<script src="js/daylight-model.js?perfdebug766"></script>
+<script src="js/render-locpick-daylight.js?perfdebug766"></script>
+<script src="js/lp-lookup.js?perfdebug766"></script>
+<script src="js/lp-dir.js?perfdebug766"></script>
+<script src="js/render-locpick-glow.js?perfdebug766"></script>
+<script src="js/render-tzsearch.js?perfdebug766"></script>
+<script src="js/render-locplaces.js?perfdebug766"></script>
+<script src="js/render-locpick-bar.js?perfdebug766"></script>
+<script src="js/render-eclipse-map.js?perfdebug766"></script>
+<script src="js/render-export.js?perfdebug766"></script>
+<script src="js/eclipse-data/2026-08-12.js?perfdebug766"></script>
+<script src="js/eclipse-data/2011-01-04.js?perfdebug766"></script>
+<script src="js/eclipse-data/2015-03-20.js?perfdebug766"></script>
+<script src="js/eclipse-data/2021-06-10.js?perfdebug766"></script>
+<script src="js/eclipse-data/2022-10-25.js?perfdebug766"></script>
+<script src="js/eclipse-data/2008-08-01.js?perfdebug766"></script>
+<script src="js/eclipse-data/1999-08-11.js?perfdebug766"></script>
+<script src="js/eclipse-data/2027-08-02.js?perfdebug766"></script>
+<script src="js/eclipse-data/2025-09-07.js?perfdebug766"></script>
+<script src="js/eclipse-data/2008-02-21.js?perfdebug766"></script>
+<script src="js/eclipse-data/2011-06-15.js?perfdebug766"></script>
+<script src="js/eclipse-data/2011-12-10.js?perfdebug766"></script>
+<script src="js/eclipse-data/2013-04-25.js?perfdebug766"></script>
+<script src="js/eclipse-data/2015-09-28.js?perfdebug766"></script>
+<script src="js/eclipse-data/2017-08-07.js?perfdebug766"></script>
+<script src="js/eclipse-data/2018-07-27.js?perfdebug766"></script>
+<script src="js/eclipse-data/2019-01-21.js?perfdebug766"></script>
+<script src="js/eclipse-data/2019-07-16.js?perfdebug766"></script>
+<script src="js/eclipse-data/2023-10-28.js?perfdebug766"></script>
+<script src="js/eclipse-data/2024-09-18.js?perfdebug766"></script>
+<script src="js/eclipse-data/2026-08-28.js?perfdebug766"></script>
+<script src="js/eclipse-data/2028-12-31.js?perfdebug766"></script>
+<!-- 2000 to 2030 from NASA by tools/eclipse-import.py -->
+<script src="js/eclipse-data/2000-01-21.js?perfdebug766"></script>
+<script src="js/eclipse-data/2000-02-05.js?perfdebug766"></script>
+<script src="js/eclipse-data/2000-07-01.js?perfdebug766"></script>
+<script src="js/eclipse-data/2000-07-16.js?perfdebug766"></script>
+<script src="js/eclipse-data/2000-07-31.js?perfdebug766"></script>
+<script src="js/eclipse-data/2000-12-25.js?perfdebug766"></script>
+<script src="js/eclipse-data/2001-01-09.js?perfdebug766"></script>
+<script src="js/eclipse-data/2001-06-21.js?perfdebug766"></script>
+<script src="js/eclipse-data/2001-07-05.js?perfdebug766"></script>
+<script src="js/eclipse-data/2001-12-14.js?perfdebug766"></script>
+<script src="js/eclipse-data/2001-12-30.js?perfdebug766"></script>
+<script src="js/eclipse-data/2002-05-26.js?perfdebug766"></script>
+<script src="js/eclipse-data/2002-06-10.js?perfdebug766"></script>
+<script src="js/eclipse-data/2002-06-24.js?perfdebug766"></script>
+<script src="js/eclipse-data/2002-11-20.js?perfdebug766"></script>
+<script src="js/eclipse-data/2002-12-04.js?perfdebug766"></script>
+<script src="js/eclipse-data/2003-05-16.js?perfdebug766"></script>
+<script src="js/eclipse-data/2003-05-31.js?perfdebug766"></script>
+<script src="js/eclipse-data/2003-11-09.js?perfdebug766"></script>
+<script src="js/eclipse-data/2003-11-23.js?perfdebug766"></script>
+<script src="js/eclipse-data/2004-04-19.js?perfdebug766"></script>
+<script src="js/eclipse-data/2004-05-04.js?perfdebug766"></script>
+<script src="js/eclipse-data/2004-10-14.js?perfdebug766"></script>
+<script src="js/eclipse-data/2004-10-28.js?perfdebug766"></script>
+<script src="js/eclipse-data/2005-04-08.js?perfdebug766"></script>
+<script src="js/eclipse-data/2005-04-24.js?perfdebug766"></script>
+<script src="js/eclipse-data/2005-10-03.js?perfdebug766"></script>
+<script src="js/eclipse-data/2005-10-17.js?perfdebug766"></script>
+<script src="js/eclipse-data/2006-03-14.js?perfdebug766"></script>
+<script src="js/eclipse-data/2006-03-29.js?perfdebug766"></script>
+<script src="js/eclipse-data/2006-09-07.js?perfdebug766"></script>
+<script src="js/eclipse-data/2006-09-22.js?perfdebug766"></script>
+<script src="js/eclipse-data/2007-03-03.js?perfdebug766"></script>
+<script src="js/eclipse-data/2007-03-19.js?perfdebug766"></script>
+<script src="js/eclipse-data/2007-08-28.js?perfdebug766"></script>
+<script src="js/eclipse-data/2007-09-11.js?perfdebug766"></script>
+<script src="js/eclipse-data/2008-02-07.js?perfdebug766"></script>
+<script src="js/eclipse-data/2008-08-16.js?perfdebug766"></script>
+<script src="js/eclipse-data/2009-01-26.js?perfdebug766"></script>
+<script src="js/eclipse-data/2009-02-09.js?perfdebug766"></script>
+<script src="js/eclipse-data/2009-07-07.js?perfdebug766"></script>
+<script src="js/eclipse-data/2009-07-22.js?perfdebug766"></script>
+<script src="js/eclipse-data/2009-08-06.js?perfdebug766"></script>
+<script src="js/eclipse-data/2009-12-31.js?perfdebug766"></script>
+<script src="js/eclipse-data/2010-01-15.js?perfdebug766"></script>
+<script src="js/eclipse-data/2010-06-26.js?perfdebug766"></script>
+<script src="js/eclipse-data/2010-07-11.js?perfdebug766"></script>
+<script src="js/eclipse-data/2010-12-21.js?perfdebug766"></script>
+<script src="js/eclipse-data/2011-06-01.js?perfdebug766"></script>
+<script src="js/eclipse-data/2011-07-01.js?perfdebug766"></script>
+<script src="js/eclipse-data/2011-11-25.js?perfdebug766"></script>
+<script src="js/eclipse-data/2012-05-20.js?perfdebug766"></script>
+<script src="js/eclipse-data/2012-06-04.js?perfdebug766"></script>
+<script src="js/eclipse-data/2012-11-13.js?perfdebug766"></script>
+<script src="js/eclipse-data/2012-11-28.js?perfdebug766"></script>
+<script src="js/eclipse-data/2013-05-10.js?perfdebug766"></script>
+<script src="js/eclipse-data/2013-05-25.js?perfdebug766"></script>
+<script src="js/eclipse-data/2013-10-18.js?perfdebug766"></script>
+<script src="js/eclipse-data/2013-11-03.js?perfdebug766"></script>
+<script src="js/eclipse-data/2014-04-15.js?perfdebug766"></script>
+<script src="js/eclipse-data/2014-04-29.js?perfdebug766"></script>
+<script src="js/eclipse-data/2014-10-08.js?perfdebug766"></script>
+<script src="js/eclipse-data/2014-10-23.js?perfdebug766"></script>
+<script src="js/eclipse-data/2015-04-04.js?perfdebug766"></script>
+<script src="js/eclipse-data/2015-09-13.js?perfdebug766"></script>
+<script src="js/eclipse-data/2016-03-09.js?perfdebug766"></script>
+<script src="js/eclipse-data/2016-03-23.js?perfdebug766"></script>
+<script src="js/eclipse-data/2016-09-01.js?perfdebug766"></script>
+<script src="js/eclipse-data/2016-09-16.js?perfdebug766"></script>
+<script src="js/eclipse-data/2017-02-11.js?perfdebug766"></script>
+<script src="js/eclipse-data/2017-02-26.js?perfdebug766"></script>
+<script src="js/eclipse-data/2017-08-21.js?perfdebug766"></script>
+<script src="js/eclipse-data/2018-01-31.js?perfdebug766"></script>
+<script src="js/eclipse-data/2018-02-15.js?perfdebug766"></script>
+<script src="js/eclipse-data/2018-07-13.js?perfdebug766"></script>
+<script src="js/eclipse-data/2018-08-11.js?perfdebug766"></script>
+<script src="js/eclipse-data/2019-01-06.js?perfdebug766"></script>
+<script src="js/eclipse-data/2019-07-02.js?perfdebug766"></script>
+<script src="js/eclipse-data/2019-12-26.js?perfdebug766"></script>
+<script src="js/eclipse-data/2020-01-10.js?perfdebug766"></script>
+<script src="js/eclipse-data/2020-06-05.js?perfdebug766"></script>
+<script src="js/eclipse-data/2020-06-21.js?perfdebug766"></script>
+<script src="js/eclipse-data/2020-07-05.js?perfdebug766"></script>
+<script src="js/eclipse-data/2020-11-30.js?perfdebug766"></script>
+<script src="js/eclipse-data/2020-12-14.js?perfdebug766"></script>
+<script src="js/eclipse-data/2021-05-26.js?perfdebug766"></script>
+<script src="js/eclipse-data/2021-11-19.js?perfdebug766"></script>
+<script src="js/eclipse-data/2021-12-04.js?perfdebug766"></script>
+<script src="js/eclipse-data/2022-04-30.js?perfdebug766"></script>
+<script src="js/eclipse-data/2022-05-16.js?perfdebug766"></script>
+<script src="js/eclipse-data/2022-11-08.js?perfdebug766"></script>
+<script src="js/eclipse-data/2023-04-20.js?perfdebug766"></script>
+<script src="js/eclipse-data/2023-05-05.js?perfdebug766"></script>
+<script src="js/eclipse-data/2023-10-14.js?perfdebug766"></script>
+<script src="js/eclipse-data/2024-03-25.js?perfdebug766"></script>
+<script src="js/eclipse-data/2024-04-08.js?perfdebug766"></script>
+<script src="js/eclipse-data/2024-10-02.js?perfdebug766"></script>
+<script src="js/eclipse-data/2025-03-14.js?perfdebug766"></script>
+<script src="js/eclipse-data/2025-03-29.js?perfdebug766"></script>
+<script src="js/eclipse-data/2025-09-21.js?perfdebug766"></script>
+<script src="js/eclipse-data/2026-02-17.js?perfdebug766"></script>
+<script src="js/eclipse-data/2026-03-03.js?perfdebug766"></script>
+<script src="js/eclipse-data/2027-02-06.js?perfdebug766"></script>
+<script src="js/eclipse-data/2027-02-20.js?perfdebug766"></script>
+<script src="js/eclipse-data/2027-07-18.js?perfdebug766"></script>
+<script src="js/eclipse-data/2027-08-17.js?perfdebug766"></script>
+<script src="js/eclipse-data/2028-01-12.js?perfdebug766"></script>
+<script src="js/eclipse-data/2028-01-26.js?perfdebug766"></script>
+<script src="js/eclipse-data/2028-07-06.js?perfdebug766"></script>
+<script src="js/eclipse-data/2028-07-22.js?perfdebug766"></script>
+<script src="js/eclipse-data/2029-01-14.js?perfdebug766"></script>
+<script src="js/eclipse-data/2029-06-12.js?perfdebug766"></script>
+<script src="js/eclipse-data/2029-06-26.js?perfdebug766"></script>
+<script src="js/eclipse-data/2029-07-11.js?perfdebug766"></script>
+<script src="js/eclipse-data/2029-12-05.js?perfdebug766"></script>
+<script src="js/eclipse-data/2029-12-20.js?perfdebug766"></script>
+<script src="js/eclipse-data/2030-06-01.js?perfdebug766"></script>
+<script src="js/eclipse-data/2030-06-15.js?perfdebug766"></script>
+<script src="js/eclipse-data/2030-11-25.js?perfdebug766"></script>
+<script src="js/eclipse-data/2030-12-09.js?perfdebug766"></script>
+<script src="js/render-eclipse-lunar.js?perfdebug766"></script>
+<script src="js/render-eclipse.js?perfdebug766"></script>
+<script src="js/render-eclipse-sky.js?perfdebug766"></script>
+<script src="js/render-fullscreen.js?perfdebug766"></script>
+<script src="js/render-route.js?perfdebug766"></script>
 </body>
 </html>
