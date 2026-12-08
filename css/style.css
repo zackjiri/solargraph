@@ -273,15 +273,10 @@
      them on enter/exit); hidden by default so the swap only ever has to reveal it. */
   #headerEclipseNote { display: none; }
 
-  /* Both header notes are purely informational - the first thing to drop when the header is tight,
-     so the mode toggle + its sub-view wheel (which the user actually needs to operate) get the room
-     instead of being squeezed off the right edge on tablet-width screens. The header's only <span>s
-     (verified: .readout's own spans are a sibling of <header>, not a descendant), so this selector
-     can't catch anything else by accident. !important because the swap above sets display inline,
-     which would otherwise keep the Eclipse note on screen at widths where the formula hides. */
-  @media (max-width: 1000px) {
-    header span { display: none !important; }
-  }
+  /* Both header notes are purely informational: a note shows only while it fits on one line
+     (_hdrNotesFit, render-eclipse.js, sets .no-fit when it would wrap), so the mode toggle and its
+     sub-view wheel keep their room. !important beats the inline display the Eclipse swap sets. */
+  header span.no-fit { display: none !important; }
 
   /* Readout bar. Wraps (not hidden via overflow) below the width where every field - including the
      Eclipse-only Mag/Obsc pair (§21.13) or CHMI's SSV10M/T - actually fits on one line; on a
@@ -2074,7 +2069,7 @@
   #btnTheaterExit:hover, #btnEclipseVisExit:hover { color: var(--text); }
   /* Eclipse Visualization's own copy sits one full button-height (20px) lower than 3D Model's -
      the plain top:10px position overlaps the eclipse canvas's own Az/Alt axis labels up there. */
-  #btnEclipseVisExit { top: 30px; }
+  #btnEclipseVisExit { top: 30px; }   /* above the Visualization's mode wheel; JS places both (_eclSkyPlaceModeWheel) */
 
   /* Theater zoom – vertical slider under the exit button */
   #theaterZoomCtl {
@@ -3196,6 +3191,28 @@
     cursor: default;
   }
 
+  /* Eclipse SKY (js/render-eclipse-sky.js): the catalog panel keeps only its filter bar, the
+     canvas fills the space under it (top set by resizeEclipseSky) */
+  #eclipseSkyCanvas {
+    position: absolute; left: 0; top: 0;
+    display: none;
+    background: #050608;
+    z-index: 10;
+    cursor: default;
+    touch-action: none;
+  }
+  .catalog-panel.sky { bottom: auto; overflow: visible; }
+  .catalog-panel.sky .catalog-grid { display: none; }
+  /* SKY's projection wheel: Night Sky's sub-mode wheel (.nightsky-submode-row); JS sets its top under the filter bar */
+  .eclipse-sky-proj { z-index: 12; }
+  .eclipse-sky-tip {
+    position: absolute; z-index: 13; display: none; pointer-events: none;
+    padding: 5px 8px; border-radius: var(--radius-sm);
+    background: rgba(7,9,13,0.85); border: 1px solid var(--border);
+    color: var(--text); font-family: var(--mono); font-size: 11px; white-space: nowrap;
+  }
+  body.light .eclipse-sky-tip { background: rgba(255,255,255,0.92); }
+
   /* Night Sky view - full-canvas real star map, same takeover pattern as the other four (see
      js/render-nightsky.js: enterNightSky/exitNightSky). The sky circle drawn INSIDE the canvas
      (_nightSkyDrawSkyMap's own #000c22 fill) always reads as night regardless of theme - but the
@@ -3238,7 +3255,7 @@
      browsing-UI chrome regardless of what each catalog's tiles actually contain, so they carry a
      shared class (applied alongside each catalog's own #id for its JS to target) instead of being
      duplicated per catalog. Content that's genuinely specific to one catalog (Eclipse's live tile
-     preview canvas, type badge, "NO ECLIPSE" state, gallery badge) stays under its own
+     preview canvas, type badge, gallery badge) stays under its own
      .eclipse-tile-* class names below, unshared. */
   .catalog-panel {
     position: absolute; inset: 0;
@@ -3283,6 +3300,11 @@
      room than Eclipse's 260px default: "SOLAR SYSTEM" needs ~92px at this font and padding, so six
      equal segments take 600px. */
   #nightSkyCatalogTypeFilter { min-width: 600px; }
+  /* Eclipse's five (ALL/TOTAL/PARTIAL/ANNULAR/PENUMBRAL): "PENUMBRAL" needs ~76px, so five equal
+     segments take 400px; with ANNULAR or PENUMBRAL hidden the four share it */
+  #eclipseCatalogTypeFilter { min-width: 400px; }
+  #eclipseCatalogTypeFilter .ns-btn[data-type="penumbral"] { font-style: italic; }   /* the type with its own on/off state */
+  #eclipseCatalogTypeFilter .ns-btn.excluded { text-decoration: line-through; }   /* PENUMBRAL left out of ALL */
   .catalog-type-filter .ns-btn {
     flex: 1 1 0;
     min-width: 0;      /* without this, flex:1 alone still yields content-driven widths (the longest
@@ -3326,12 +3348,6 @@
     transition: color 0.15s;
   }
   .eclipse-catalog-locmode-label.active-loc { color: var(--text); font-weight: bold; }
-  /* Past/Upcoming switch reuses the same pill component above, but its two labels get their own
-     colour when active instead of the generic --text - matching the colour their own filtered
-     tiles' date labels use (.eclipse-tile-date / .eclipse-tile-date.upcoming), so the switch itself
-     previews which colour you're about to see in the grid. */
-  #eclipseCatalogTimeModeLabelA.active-loc { color: var(--accent); }
-  #eclipseCatalogTimeModeLabelB.active-loc { color: var(--accent-green); }
   .eclipse-catalog-locmode-switch {
     position: relative;
     flex: 0 0 auto;
@@ -3355,6 +3371,44 @@
   }
   .eclipse-catalog-locmode-switch.on { background: var(--accent); }
   .eclipse-catalog-locmode-switch.on::after { left: 15px; }
+  /* From/To years: two range inputs stacked on one track; only their thumbs take the pointer, so
+     each handle can be grabbed wherever it sits (render-eclipse.js _eclipseYearRangeSync) */
+  .eclipse-year-range { display: flex; align-items: center; gap: 8px; }
+  .eclipse-year-val {
+    font-family: var(--mono); font-size: 10px; letter-spacing: 0.06em;
+    color: var(--text); font-weight: bold; min-width: 30px; text-align: center;
+  }
+  .eclipse-year-track { position: relative; width: 200px; height: 17px; margin-bottom: 11px; cursor: pointer; touch-action: none; }
+  /* the decade axis under the track, its ticks where the handle's centre stands on that year */
+  .eclipse-year-axis { position: absolute; left: 0; right: 0; top: 15px; height: 12px; pointer-events: none; }
+  .eclipse-year-tick {
+    position: absolute; top: 0; transform: translateX(-50%); padding-top: 3px;
+    font-family: var(--mono); font-size: 8px; line-height: 9px; color: var(--dim);
+  }
+  .eclipse-year-tick::before {
+    content: ''; position: absolute; left: 50%; top: 0; width: 1px; height: 3px; background: var(--dim);
+  }
+  .eclipse-year-val.partial { color: var(--dim); font-weight: normal; }   /* a year the catalog does not hold in full */
+  .eclipse-catalog-empty { grid-column: 1 / -1; padding: 40px 0; text-align: center; color: var(--dim); font-family: var(--mono); font-size: 11px; letter-spacing: 0.06em; }
+  .eclipse-year-track::before {
+    content: ''; position: absolute; left: 0; right: 0; top: 7px; height: 3px;
+    border-radius: 2px; background: var(--control-fill-hover);
+  }
+  .eclipse-year-fill { position: absolute; top: 7px; height: 3px; border-radius: 2px; background: var(--accent); }
+  .eclipse-year-track input[type=range] {
+    position: absolute; left: 0; top: 0; width: 100%; height: 17px; margin: 0;
+    background: none; pointer-events: none; -webkit-appearance: none; appearance: none;
+  }
+  .eclipse-year-track input[type=range]::-webkit-slider-runnable-track { background: none; height: 17px; }
+  .eclipse-year-track input[type=range]::-webkit-slider-thumb {
+    -webkit-appearance: none; pointer-events: none;
+    width: 13px; height: 13px; margin-top: 2px; border-radius: 50%;
+    background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,0.4); border: none;
+  }
+  .eclipse-year-track input[type=range]::-moz-range-thumb {
+    pointer-events: none; width: 13px; height: 13px; border-radius: 50%;
+    background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,0.4); border: none;
+  }
 
   /* Tile grid - one square tile per catalog entry (Eclipse: window.ECLIPSE_EVENTS; Night Sky:
      window.NIGHTSKY_ASTRO_CATALOG). 210px = 140px + 50%. */
@@ -3434,10 +3488,6 @@
     display: block;
     object-fit: cover;
   }
-  /* No canvas render for a location that never sees this event (§ perf note in
-     _eclipseRenderCatalogGrid) - a flat grey square stands in for it instead. */
-  .eclipse-tile-blank { background: #1c1e22; }
-  .catalog-tile.no-eclipse { opacity: 0.5; }
   /* Night Sky's last tile under ALL, the link to Photo calibration: a picture not yet in place
      leaves a plain dark square instead of the browser's broken-image mark */
   .catalog-tile-thumb.missing { background: #1c1e22; }
@@ -3454,21 +3504,12 @@
     color: var(--accent);
     text-align: center;
   }
-  .eclipse-tile-none {
-    font-family: var(--mono);
-    font-size: 11px;
-    font-weight: bold;
-    letter-spacing: 0.05em;
-    color: var(--accent-red);
-    text-align: center;
-  }
 
   /* Light: Catalog's own background is a hardcoded dark fill (not var(--panel)), same reason
      .canvas-container/#sunGraphCanvas/#skyDomeCanvas each need their own override above - and the
-     "no eclipse here" blank tile / the Type filter's grey-on-black "ALL active" look are both
-     tuned for that dark backdrop, so they need to flip too rather than just going along for free. */
+     Type filter's grey-on-black "ALL active" look is tuned for that dark backdrop, so it needs to
+     flip too rather than just going along for free. */
   body.light .catalog-panel { background: #ffffff; }
-  body.light .eclipse-tile-blank { background: #d8dee4; }
   body.light .catalog-type-filter { border-color: #000; }
   body.light .catalog-type-filter .ns-btn.active {
     background: var(--accent);
@@ -3911,6 +3952,7 @@
   /* the readout: two lines, the time zone on its zone's colour and the Bortle class on its class's,
      the text white outlined in black so it reads on any of them */
   #locPickInfo { margin-top: 5px; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
+  #locPickWin.ecl #locPickInfo { display: none; }   /* the Eclipse map: no place rows, they cover the map */
   /* the bar (js/render-locpick-bar.js): a row per place in a grid, so the strips line up */
   #locPickBar {
     display: grid; grid-template-columns: 9px 96px 14px auto minmax(90px, 200px) auto auto auto 14px;   /* the strip gives way in a narrow window */
