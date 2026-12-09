@@ -96,6 +96,7 @@ function exitEclipseSky() {
   cv.style.display = 'none';
   if (eclipseSubView !== 'visualization') document.getElementById('eclipseSkyProjSwitch').style.display = 'none';
   document.getElementById('eclipseSkyTip').style.display = 'none';
+  document.getElementById('btnEclipseSkyMapRotate').style.display = 'none';
   const panel = document.getElementById('eclipseCatalogPanel');
   panel.classList.remove('sky');
   panel.style.display = 'none';
@@ -222,7 +223,7 @@ function _eclSkyInvalidate() {
 // ── Projections ────────────────────────────────────────────────────────────────────────────────
 // PLANETARIUM uses Night Sky's equidistant fisheye with SKY's own camera, swapped into
 // _nightSkyPlanet3D only while SKY draws or hit-tests, so Night Sky's view is never moved.
-// SKY MAP is Night Sky's planisphere (_skyDomePoint), turned so the culmination side is at the top.
+// SKY MAP is Night Sky's planisphere (_skyDomePoint), turned by _eclSkyMapRotDeg() (below).
 // PANORAMA is Sky Dome's Matrix chart: azimuth 0-360 across, the culmination side in the centre.
 const _eclSkyCam = { camAz: Math.PI, camEl: 0.5, zoom: 1.0, hemi: null };
 const ECL_SKY_PANO_GROUND_PX = 24;
@@ -243,7 +244,21 @@ function _eclSkyCamForHemisphere() {
   _eclSkyCam.camAz = hemisphere >= 0 ? Math.PI : 0;
   _eclSkyCam.camEl = 0.5;
 }
-function _eclSkyMapRotDeg() { return hemisphere >= 0 ? 180 : 0; }
+// SKY MAP's rotation, degrees clockwise as Night Sky's nightSkyMapRot: by default N at the top on the
+// northern hemisphere (S, where the eclipses culminate, at the bottom) and S at the top on the
+// southern; the round button (#btnEclipseSkyMapRotate) adds 90° per click (_eclSkyMapTurn)
+let _eclSkyMapTurn = 0;
+function _eclSkyMapRotDeg() { return ((hemisphere >= 0 ? 0 : 180) + _eclSkyMapTurn) % 360; }
+function _eclSkyMapRotSync() {
+  const b = document.getElementById('btnEclipseSkyMapRotate');
+  b.style.display = eclipseSubView === 'sky' && _eclSkyProj === 'skymap' ? 'flex' : 'none';
+  b.title = 'Turn the map 90° clockwise (now ' + NIGHTSKY_MAP_ROT_TOP[_eclSkyMapRotDeg()] + ' at the top)';
+}
+document.getElementById('btnEclipseSkyMapRotate').addEventListener('click', (e) => {
+  e.stopPropagation();
+  _eclSkyMapTurn = (_eclSkyMapTurn + 90) % 360;
+  drawEclipseSky();
+});
 function _eclSkyLayout(w, h) {
   if (_eclSkyProj === 'planetarium') return Object.assign(_nightSkyPlanetLayout(w, h), { w, h });
   if (_eclSkyProj === 'skymap') return Object.assign(_nightSkyLayout(w, h), { w, h });
@@ -571,6 +586,7 @@ function drawEclipseSky() {
   ctx.setTransform(RES, 0, 0, RES, 0, 0);
   ctx.clearRect(0, 0, w, h);
   _eclSkyCamForHemisphere();
+  _eclSkyMapRotSync();
   const bands = _eclSkyBands();
   const L = _eclSkyLayout(w, h);
   const paint = () => {
