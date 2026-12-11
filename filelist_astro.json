@@ -495,47 +495,6 @@
     ]
   }
 },  
-{
-  "id": "A2024-05-10_AUR05",
-  "object_name": "Aurora borealis",
-  "category": "landscape",
-  "date_utc": "2024-05-10",
-  "time_utc": "20:40:15",
-  "timezone": 2,
-  "lat": 49.242919,
-  "lat_hemisphere": "N",
-  "lon": 16.570472,
-  "lon_hemisphere": "E",
-  "ra": "5h15m50s",
-  "dec": "36°44'28\"",
-  "fov_w_deg": 29,
-  "fov_h_deg": 17.9,
-  "rotation_deg": 35,
-  "thumbnail": "img/astro/A2024-05-10_AUR05_T.jpg",
-  "full": "img/astro/A2024-05-10_AUR05.jpg",
-  "calib": {
-    "kind": "frame",
-    "image": "img/astro/A2024-05-10_AUR05.jpg",
-    "image_size": [1800, 1200],
-    "axis_radec": [78.95824, 36.74122],
-    "roll_deg": 35.011,
-    "east": "left",
-    "projection": "rectilinear",
-    "f_px": 2945.43,
-    "k1": 0,
-    "center_px": [900, 600],
-    "crop_px": [137, 137, 1663, 1063],
-    "span_min": 0,
-    "rms_px": 0.79,
-    "pins": [
-      { "obj": "moon", "px": [409.5, 830.7], "r_px": 12.88 },
-      { "hip": 23416, "px": [1216.8, 372], "dt_min": 0 },
-      { "hip": 24608, "px": [1167.6, 203.5], "dt_min": 0 },
-      { "hip": 28380, "px": [559.3, 301.4], "dt_min": 0 },
-      { "hip": 19811, "px": [1534.9, 742.2], "dt_min": 0 }
-    ]
-  }
-},
   {
   "id": "A2024-05-11_AUR06",
   "object_name": "Aurora borealis",
