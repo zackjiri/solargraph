@@ -1590,7 +1590,7 @@ function _locPickZoomAt(zoom, x, y) {
     cv.classList.toggle('off-earth', !_locPick.hover);   // off the Earth the disc grows or shrinks under the cursor
     _locPickRequest();
   }, { passive: false });
-  if (typeof ResizeObserver !== 'undefined') new ResizeObserver(() => { if (_locPick.open) _locPickRequest(); }).observe(cv);
+  if (typeof ResizeObserver !== 'undefined') new ResizeObserver(function ro() { if (window._rszDefer && _rszDefer(ro)) return; if (_locPick.open) _locPickRequest(); }).observe(cv);
 })();
 document.getElementById('btnLocSelect').addEventListener('click', () => _locPickSetOpen(!_locPick.open));
 // The header's globe (#btnHdrGlobe): the same as SELECT; out of the header in Gallery (the clock

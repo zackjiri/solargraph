@@ -1025,7 +1025,8 @@ function resizeCanvas() {
   draw();
 }
 
-new ResizeObserver(() => { if (imgBitmap) resizeCanvas(); })
+// turning a phone: once, when the size has settled (_rszDefer, index.html)
+new ResizeObserver(function ro() { if (window._rszDefer && _rszDefer(ro)) return; if (imgBitmap) resizeCanvas(); })
   .observe(document.getElementById('canvasContainer'));
 
 // ─── Custom arc ────────────────────────────────────────────────────────────

@@ -1285,7 +1285,7 @@ function _nsSgReadout(p) {
   cv.addEventListener('mouseleave', () => { if (_nsSgActive()) { _nsSgCursorPt = null; _nsSgReadout(null); } });
   const container = document.getElementById('canvasContainer');
   if (container && typeof ResizeObserver !== 'undefined') {
-    new ResizeObserver(() => { if (_nsSgActive()) { _sgFitCanvas(); _nsSgDraw(); } }).observe(container);
+    new ResizeObserver(function ro() { if (window._rszDefer && _rszDefer(ro)) return; if (_nsSgActive()) { _sgFitCanvas(); _nsSgDraw(); } }).observe(container);
     // Collapsing/expanding the time strip changes the room it takes.
     new ResizeObserver(() => { if (_nsSgActive()) _nsSgDraw(); }).observe(document.getElementById('nightSkyTimeWrap'));
   }

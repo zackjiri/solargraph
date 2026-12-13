@@ -2055,7 +2055,7 @@ let _skyDomePlanet3DDragging = false;
 (function () {
   const container = document.getElementById('canvasContainer');
   if (container && typeof ResizeObserver !== 'undefined') {
-    new ResizeObserver(() => { if (skyDomeActive) resizeSkyDome(); }).observe(container);
+    new ResizeObserver(function ro() { if (window._rszDefer && _rszDefer(ro)) return; if (skyDomeActive) resizeSkyDome(); }).observe(container);
   }
 })();
 

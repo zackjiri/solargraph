@@ -1218,6 +1218,6 @@ function _sgUpdateReadout() {
 (function () {
   const container = document.getElementById('canvasContainer');
   if (container && typeof ResizeObserver !== 'undefined') {
-    new ResizeObserver(() => { if (sunGraphActive) resizeSunGraph(); }).observe(container);
+    new ResizeObserver(function ro() { if (window._rszDefer && _rszDefer(ro)) return; if (sunGraphActive) resizeSunGraph(); }).observe(container);
   }
 })();

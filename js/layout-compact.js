@@ -19,6 +19,8 @@ function _cmpCoarse() { return matchMedia('(pointer: coarse)').matches; }
 // the page runs full screen only from the Home Screen
 function _cmpFsSupported() { return !!(document.fullscreenEnabled || document.webkitFullscreenEnabled); }
 function _cmpStandalone() { return matchMedia('(display-mode: standalone)').matches || navigator.standalone === true; }
+// run from the Home Screen (or the Dock): body.cmp-standalone, for the extra gap under the status bar (--cmp-sat)
+document.body.classList.toggle('cmp-standalone', _cmpStandalone());
 function _cmpSaved() {
   try { const v = localStorage.getItem(CMP_KEY); return v === 'compact' || v === 'full' ? v : null; }
   catch (e) { return null; }

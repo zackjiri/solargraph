@@ -1449,7 +1449,8 @@ document.getElementById('chkCladding').addEventListener('change', (e) => {
 }
 
 // Resize theater canvas when container changes size
-new ResizeObserver(() => {
+new ResizeObserver(function ro() {
+  if (window._rszDefer && _rszDefer(ro)) return;   // turning a phone: once, when settled
   if (!theaterMode3D) return;
   const container = document.getElementById('canvasContainer');
   const theaterCv = document.getElementById('can3dTheater');
