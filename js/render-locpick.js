@@ -39,6 +39,9 @@ const _locPick = {
   // Sunrise or Sunset, the time base of the last two ('local', 'utc', 'location'), the band shown alone;
   // the layer, mode and base kept while the page is open (#btnLocPickDaylight, #locPickDlLegend)
   dl: false, dlMode: 'rise', dlBase: 'local', dlLabels: 'cities', dlHi: { hover: null, pin: null },   // Sunrise, Local, Cities at first
+  // Sunrise and Sunset: the time on the day, or the date of the year's earliest or latest event
+  // ('day', 'earliest', 'latest'; #locPickDlYear), kept while the page is open
+  dlYear: 'day',
   // the night's shade over the bands per mode (#locPickDlNight, _locPickDlNightDraw), kept while
   // the page is open; where it was last drawn: {s: the subsolar unit vector, R: the disc's radius}
   dlNight: { length: false, rise: true, set: true }, dlNightDrawn: null,

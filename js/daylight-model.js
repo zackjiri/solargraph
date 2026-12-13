@@ -475,3 +475,165 @@ function _dlLocalSrc(mode, D) {
   };
   return (L[mode] = { nx, ny, v, err, flag, at });
 }
+
+// ─── Year: the earliest and latest event ─────────────────────────────────────────────────────────
+// Sunrise and Sunset's Earliest and Latest (design: specs/2026-12-13-daylight-year-extremes-design.md):
+// the day of the year (1 Jan to 31 Dec of the drawn date's year) on which the event comes earliest
+// or latest. The event's UT time at longitude 0 for every day and every latitude row of DL_GRID
+// (lat = row / 2 - 90) is kept per event and year (_dlYearTable); a place's longitude adds a
+// constant (lon / 15) to every day, which leaves the day of the extreme as it is, so in UTC and the
+// Location's time the day is the row's. In the Local base a zone's clock changes add their hours
+// to the days they hold (_dlYearZoneDst). Compared exact (not cut to the minute: near the
+// extreme the time moves by seconds a day), the earlier day on a tie. Places are
+// banded by the day of the year (DL_YEAR_STARTS), finer near the solstices where most of the Earth's
+// extremes fall, coloured round the year.
+// The bands' first days in a common year (0 = 1 Jan; 29 Feb counts as 28 Feb): within 10 days of a
+// solstice 1 day each, then 2 days for 10 days more, then 4 days for 20 more, the rest of each half
+// of the year in two bands; 86 bands. Jun 21 is day 171, Dec 21 day 354; a boundary falls on 1 Jan.
+const DL_YEAR_STARTS = (() => {
+  const r = (a, b, st) => { const o = []; for (let d = a; d < b; d += st) o.push(d); return o; };
+  return [...r(0, 10, 2), ...r(10, 30, 4), 30, 81,
+    ...r(131, 151, 4), ...r(151, 161, 2), ...r(161, 182, 1), ...r(182, 192, 2), ...r(192, 212, 4),
+    212, 263, ...r(314, 334, 4), ...r(334, 344, 2), ...r(344, 365, 1)];
+})();
+const DL_YEAR_BANDS = DL_YEAR_STARTS.length;   // band codes 0..85, below the polar codes 250, 251
+const DL_YEAR_MDAYS = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];   // a common year
+const DL_YEAR_M0 = DL_YEAR_MDAYS.reduce((o, n, i) => (o.push(o[i] + n), o), [0]);   // each month's first day
+// the band of a date: the last band starting on or before it
+function _dlYearBandOf(month, day) {
+  const d = DL_YEAR_M0[month - 1] + Math.min(day, DL_YEAR_MDAYS[month - 1]) - 1;
+  let lo = 0, hi = DL_YEAR_BANDS - 1;
+  while (lo < hi) { const m = (lo + hi + 1) >> 1; if (DL_YEAR_STARTS[m] <= d) lo = m; else hi = m - 1; }
+  return lo;
+}
+// a common-year day -> [day of month, month index]
+function _dlYearDayMd(d) {
+  let m = 0; while (m < 11 && DL_YEAR_M0[m + 1] <= d) m++;
+  return [d - DL_YEAR_M0[m] + 1, m];
+}
+// '21 Jun', '15–16 Jun', '29 Jun–2 Jul', '31 Jul–20 Sep'
+function _dlYearBandText(b) {
+  const [d0, m0] = _dlYearDayMd(DL_YEAR_STARTS[b]), [d1, m1] = _dlYearDayMd((b + 1 < DL_YEAR_BANDS ? DL_YEAR_STARTS[b + 1] : 365) - 1);
+  if (m0 === m1 && d0 === d1) return d0 + ' ' + DL_MONTHS[m0];
+  return m0 === m1 ? d0 + '–' + d1 + ' ' + DL_MONTHS[m0] : d0 + ' ' + DL_MONTHS[m0] + '–' + d1 + ' ' + DL_MONTHS[m1];
+}
+// The palette round the bands [band position of a date, rgb], so each band is an equal colour step:
+// the June bands warm, green through yellow (the solstice gold) and orange to crimson, the December
+// bands cool, purple through blue (the solstice azure) to teal, the long bands between joining them
+const DL_YEAR_ANCHORS = (() => {
+  const at = (m, d) => _dlYearBandOf(m, d) + 0.5;
+  const A = [[at(5, 13), [30, 110, 60]], [at(5, 31), [50, 160, 60]], [at(6, 11), [140, 200, 50]], [at(6, 17), [230, 225, 50]],
+    [at(6, 21), [250, 190, 40]], [at(6, 25), [245, 140, 30]], [at(7, 2), [230, 90, 40]], [at(7, 14), [205, 45, 45]],
+    [at(7, 31), [160, 25, 70]], [at(9, 21), [115, 40, 90]], [at(11, 12), [140, 55, 170]], [at(11, 30), [110, 70, 220]],
+    [at(12, 11), [70, 85, 225]], [at(12, 17), [45, 120, 235]], [at(12, 21), [50, 165, 240]], [at(12, 25), [80, 200, 235]],
+    [at(12, 31), [70, 215, 200]]];
+  const n = DL_YEAR_BANDS;
+  A.push([at(1, 11) + n, [40, 170, 150]], [at(1, 31) + n, [50, 140, 100]], [at(3, 23) + n, [70, 110, 80]], [A[0][0] + n, A[0][1]]);
+  return A;
+})();
+function _dlYearColor(b) {
+  const A = DL_YEAR_ANCHORS, n = DL_YEAR_BANDS;
+  let p = ((b % n) + n) % n + 0.5;
+  if (p < A[0][0]) p += n;
+  let i = 1; while (i < A.length - 1 && p > A[i][0]) i++;
+  const t = (p - A[i - 1][0]) / (A[i][0] - A[i - 1][0]);
+  return A[i - 1][1].map((c, k) => Math.round(c + (A[i][1][k] - c) * t));
+}
+const _dlYearTables = new Map();   // 'event|year' -> table, the last two
+const _dlYearMemo = new Map();     // 'event|kind|year' -> Map('row|dst' -> result)
+// The event's UT time at longitude 0 for every day of the year and latitude row: { n, md
+// (month * 100 + day per day), g (row-major by row, NaN where the event does not occur), none (per
+// row: 0, 1 no event all year in polar day, 2 in polar night) }. About 130k model calls, once.
+function _dlYearTable(event, year) {
+  const key = event + '|' + year;
+  let T = _dlYearTables.get(key);
+  if (T) return T;
+  const leap = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0), n = leap ? 366 : 365;
+  const md = new Uint16Array(n);
+  for (let d = 0, m = 1, dd = 1; d < n; d++) {
+    md[d] = m * 100 + dd;
+    if (++dd > (m === 2 && leap ? 29 : DL_YEAR_MDAYS[m - 1])) { dd = 1; m++; }
+  }
+  const rows = DL_GRID.ny, g = new Float64Array(rows * n), none = new Uint8Array(rows);
+  for (let r = 0; r < rows; r++) {
+    const lat = DL_GRID.lat0 + r * DL_GRID.dLat;
+    let any = false, pd = 0, pn = 0;
+    for (let d = 0; d < n; d++) {
+      const e = _solarEventsAt(lat, 0, year, Math.floor(md[d] / 100), md[d] % 100);
+      const v = e.polarDay || e.polarNight ? NaN : event === 'rise' ? e.riseUT : e.setUT;
+      g[r * n + d] = v;
+      if (v === v) any = true; else if (e.polarDay) pd++; else pn++;
+    }
+    if (!any) none[r] = pd >= pn ? 1 : 2;
+  }
+  if (_dlYearTables.size >= 2) _dlYearTables.delete(_dlYearTables.keys().next().value);
+  _dlYearTables.set(key, T = { n, md, g, none });
+  return T;
+}
+// The day of the extreme in row: { day, v } (v the compared value, UT h at lon 0 plus the period's
+// hour), null when the row has no event all year. dst: null or a zone's clock changes
+// (_dlYearZoneDst), each day shifted by its add hours.
+function _dlYearExtreme(event, kind, year, row, dst) {
+  const mk = event + '|' + kind + '|' + year;
+  let M = _dlYearMemo.get(mk);
+  if (!M) { if (_dlYearMemo.size >= 8) _dlYearMemo.delete(_dlYearMemo.keys().next().value); _dlYearMemo.set(mk, M = new Map()); }
+  const key = row + (dst ? '|' + dst.sig : '');
+  if (M.has(key)) return M.get(key);
+  const T = _dlYearTable(event, year), n = T.n, g = T.g, o = row * n, early = kind === 'earliest';
+  let best = -1, bv = 0;
+  for (let d = 0; d < n; d++) {
+    let v = g[o + d];
+    if (v !== v) continue;
+    if (dst) v += dst.add[d];
+    if (best < 0 || (early ? v < bv : v > bv)) { best = d; bv = v; }
+  }
+  const res = best < 0 ? null : { day: best, v: bv };
+  M.set(key, res);
+  return res;
+}
+// A zone's clock changes in year: { add (Float32Array, hours over its smallest offset per day, the
+// offset at 12:00 UT of the day), sig (the changes as text, the memo's key) }, null when the offset
+// is the same all year or the browser does not know the zone. Sampled every DL_YEAR_DST_STEP days,
+// each change between two samples found by bisection (a period shorter than the step between two
+// samples would be missed; Ramadan's in Morocco lasts about a month).
+const DL_YEAR_DST_STEP = 14;
+const _dlYearDstC = new Map();
+function _dlYearZoneDst(zone, year) {
+  const key = zone + '|' + year;
+  if (_dlYearDstC.has(key)) return _dlYearDstC.get(key);
+  const n = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0) ? 366 : 365;
+  const o = (d) => _tzOffsetAt(zone, Date.UTC(year, 0, 1 + d, 12));
+  const off = new Float32Array(n), S = [];
+  for (let d = 0; d < n - 1; d += DL_YEAR_DST_STEP) S.push(d);
+  S.push(n - 1);
+  const v = S.map(o);
+  let res = null;
+  if (!v.includes(null) && v.some((x) => x !== v[0])) {
+    const changes = [];
+    for (let i = 0; i < S.length; i++) {
+      off[S[i]] = v[i];
+      if (i === 0) continue;
+      let lo = S[i - 1], hi = S[i];
+      const a = v[i - 1];
+      if (v[i] !== a) {   // the first day with the new offset
+        while (hi - lo > 1) { const m = (lo + hi) >> 1; if (o(m) === a) lo = m; else hi = m; }
+        changes.push(hi + ':' + v[i]);
+      }
+      for (let d = S[i - 1] + 1; d < S[i]; d++) off[d] = d < hi ? a : v[i];
+    }
+    const min = Math.min(...v);
+    for (let d = 0; d < n; d++) off[d] -= min;
+    res = { add: off, sig: v[0] + '|' + changes.join(',') };
+  }
+  _dlYearDstC.set(key, res);
+  return res;
+}
+// The extreme at a point (signed degrees) for zone (a zone name for the Local base, else null):
+// { day, md, band, none } (none 'day' or 'night' when its row has no event all year)
+function _dlYearAt(event, kind, year, lat, zone) {
+  const row = Math.max(0, Math.min(DL_GRID.ny - 1, Math.round((lat - DL_GRID.lat0) / DL_GRID.dLat)));
+  const dst = zone ? _dlYearZoneDst(zone, year) : null, r = _dlYearExtreme(event, kind, year, row, dst);
+  if (!r) { const k = _dlYearTable(event, year).none[row]; return { day: -1, md: 0, band: -1, none: k === 1 ? 'day' : 'night' }; }
+  const md = _dlYearTable(event, year).md[r.day];
+  return { day: r.day, md, band: _dlYearBandOf(Math.floor(md / 100), md % 100), none: null };
+}

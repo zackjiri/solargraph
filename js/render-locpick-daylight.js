@@ -67,8 +67,15 @@ const LOC_PICK_DL_PARALLEL_MAX = 60;    // ... kept within this latitude, clear 
 function _locPickDlWant() {
   const mode = _locPick.dlMode, base = mode === 'length' ? '' : _locPick.dlBase;
   const info = _dlLocationOffsetInfo(), off = base === 'location' ? info.h : 0, D = _dlDate(info);
+  const yr = _locPickDlYearKind() || '';
+  if (yr) return { mode, base, off, D, yr, local: true, reps: null, mb: mode + '|' + base + '|' + yr, key: [mode, base, D.year, yr].join('|') };
   const reps = base === 'local' && _tzGrid.data ? _locPickDlLocalReps() : null;
-  return { mode, base, off, D, local: base === 'local', reps, mb: mode + '|' + base, key: [mode, base, off, D.year, D.month, D.day, reps].join('|') };
+  return { mode, base, off, D, yr, local: base === 'local', reps, mb: mode + '|' + base, key: [mode, base, off, D.year, D.month, D.day, reps].join('|') };
+}
+// Sunrise and Sunset's year view: 'earliest' or 'latest', null for the day's (and in Day length)
+function _locPickDlYearKind() {
+  const y = _locPick.dlYear;
+  return _locPick.dlMode !== 'length' && (y === 'earliest' || y === 'latest') ? y : null;
 }
 // The layer's shapes for the current date, mode and base, or null when it draws nothing. While the
 // date (or the Location's offset) keeps changing, the shapes are made at most every
@@ -83,6 +90,10 @@ function _locPickDlState() {
   const wait = LOC_PICK_DL_THROTTLE_MS - (performance.now() - _locPickDlMadeAt);
   if (C && C.mb === W.mb && wait > 0) { _locPickDlLater(wait); return C; }
   const { mode, base, off, D } = W;   // base: the colours' range (_dlRange)
+  if (W.yr) {   // the year view: no shapes, drawn per pixel from the yearly model (_locPickDlYearMake)
+    _locPickDlMadeAt = performance.now();
+    return (_locPickDlCache = { key: W.key, mb: W.mb, mode, base, off, D, year: D.year, kind: W.yr, step: 0, levels: [], below: null, none: null, local: true });
+  }
   if (reps) {   // the local base: the levels of every offset in use
     const levels = [];
     for (const o of reps) for (const L of _dlShapes(mode, D, o).levels) levels.push({ level: L.level, rings: L.rings.map(_locPickDlRing), band: null });
@@ -111,7 +122,7 @@ function _locPickDlLoadZones() {
 // Whether the disc should keep the offset, latitude and longitude of each pixel (_locPickDrawEarth):
 // the layer shows Sunrise or Sunset in the local base
 function _locPickDlNeedsZones() {
-  if (!_locPick.dl || _locPick.ecl || _locPick.dlMode === 'length' || _locPick.dlBase !== 'local') return false;
+  if (!_locPick.dl || _locPick.ecl || _locPick.dlMode === 'length' || (_locPick.dlBase !== 'local' && !_locPickDlYearKind())) return false;
   _locPickDlLoadZones();
   return true;
 }
@@ -407,7 +418,8 @@ function _locPickDlGeom(V, w, h, S) {
 // (_locPick.veilSrc, built while _locPickDlNeedsZones); each pixel's band is its UT value bilinear
 // from the grid (_dlLocalSrc) plus its offset on the dial, the model itself where the value lies
 // closer to a band edge than the cell's error bound or where the cell touches the polar day or
-// night. Band codes: 0..47 the half hours, 48 polar day, 49 polar night, 255 off the disc.
+// night. Band codes: 0..47 the half hours (the year view's dates 0..DL_YEAR_BANDS - 1), 250 polar
+// day, 251 polar night (LOC_PICK_DL_PD, LOC_PICK_DL_PN), 255 off the disc.
 // Fill: the band's colour, the polar areas in the palette's ends with the hatching's stripes
 // lightened (LOC_PICK_ZONE_HATCH_PX); lines: both pixels where the band differs from the right or
 // the lower neighbour, the band's colour toward white (toward black in the light theme), not while
@@ -425,7 +437,7 @@ function _locPickDlDrawLocal(ctx, V, S) {
   const lt = document.body.classList.contains('light'), key = [S.key, Z.gen, lt].join('|');
   const hi = _locPickDlHiBand();
   let B = _locPickDlLocalC;
-  if (!B || B.key !== key) B = _locPickDlLocalC = _locPickDlLocalMake(S, Z, lt, key, hi);
+  if (!B || B.key !== key) B = _locPickDlLocalC = (S.year ? _locPickDlYearMake : _locPickDlLocalMake)(S, Z, lt, key, hi);
   else if (B.hi !== _locPickDlHiKey(hi)) _locPickDlLocalAlpha(B, hi);
   ctx.save();
   ctx.beginPath(); ctx.arc(V.cx, V.cy, V.R, 0, Math.PI * 2); ctx.clip();
@@ -435,11 +447,14 @@ function _locPickDlDrawLocal(ctx, V, S) {
   if (hi !== null && hi !== 'day' && hi !== 'night') _locPickPickHatchOver(ctx, B.mask, Z.x0, Z.y0, Z.sw / Z.q, Z.sh / Z.q, 'dl');
   ctx.restore();
 }
-// The band codes picked by hi (_locPickDlHiBand): 1 for each picked of 0..49, null with none
+const LOC_PICK_DL_PD = 250, LOC_PICK_DL_PN = 251;   // the polar day's and night's band codes
+// The band codes picked by hi (_locPickDlHiBand): 1 for each picked of 0..251, null with none
 function _locPickDlLocalPicked(hi) {
   if (hi === null) return null;
-  const m = new Uint8Array(50);
-  for (let b = 0; b < 50; b++) m[b] = _locPickDlHiHas(hi, b < 48 ? b : b === 48 ? 'day' : 'night') ? 1 : 0;
+  const m = new Uint8Array(252);
+  for (let b = 0; b < LOC_PICK_DL_PD; b++) m[b] = _locPickDlHiHas(hi, b) ? 1 : 0;
+  m[LOC_PICK_DL_PD] = _locPickDlHiHas(hi, 'day') ? 1 : 0;
+  m[LOC_PICK_DL_PN] = _locPickDlHiHas(hi, 'night') ? 1 : 0;
   return m;
 }
 // The image's alpha for the pick hi: the picked bands and the lines whole, the rest dimmed
@@ -462,7 +477,7 @@ function _locPickDlLocalMask(B, m) {
   if (!m) { cv.getContext('2d').clearRect(0, 0, w, h); return; }
   if (!B.maskImg || B.maskImg.width !== w || B.maskImg.height !== h) B.maskImg = new ImageData(w, h);
   const px = B.maskImg.data, band = B.band;
-  for (let k = 0, o = 3; k < band.length; k++, o += 4) { const b = band[k]; px[o] = b < 48 && m[b] ? 255 : 0; }
+  for (let k = 0, o = 3; k < band.length; k++, o += 4) { const b = band[k]; px[o] = b < LOC_PICK_DL_PD && m[b] ? 255 : 0; }
   cv.getContext('2d').putImageData(B.maskImg, 0, 0);
 }
 function _locPickDlLocalMake(S, Z, lt, key, hi) {
@@ -479,7 +494,7 @@ function _locPickDlLocalMake(S, Z, lt, key, hi) {
     let i = fx | 0, j = fy | 0;
     if (i > nx - 2) i = nx - 2; if (j > nx - 2) j = nx - 2;   // the grid is square (nx = ny)
     const c = j * (nx - 1) + i, f = flag[c];
-    if (f === 1 || f === 2) { band[k] = 47 + f; continue; }
+    if (f === 1 || f === 2) { band[k] = LOC_PICK_DL_PD - 1 + f; continue; }
     let t, exact = f === 3;
     if (!exact) {
       const ax = fx - i, ay = fy - j, g = j * nx + i, a = v[g], b = v[g + 1], d = v[g + nx];
@@ -491,7 +506,7 @@ function _locPickDlLocalMake(S, Z, lt, key, hi) {
     }
     if (exact) {
       at(lat, lon, out); fallback++;
-      if (out.none) { band[k] = 47 + out.none; continue; }
+      if (out.none) { band[k] = LOC_PICK_DL_PD - 1 + out.none; continue; }
       t = out.v * 2 + offs[oc];
       while (t < 0) t += 48;
       while (t >= 48) t -= 48;
@@ -500,12 +515,48 @@ function _locPickDlLocalMake(S, Z, lt, key, hi) {
     band[k] = b > 47 ? 47 : b;
   }
   const t1 = performance.now();
+  return _locPickDlLocalPaint(band, Z, lt, key, hi, (b) => _dlColor(S.mode, b, S.base), 48, t0, t1, fallback);
+}
+// The year view's image (Sunrise, Sunset: Earliest, Latest): per pixel the band of the day of the
+// extreme in its latitude row (_dlYearExtreme), in the Local base with its zone's daylight-saving
+// period (at sea none), else the row's alone; one answer per zone and row, kept for the call.
+function _locPickDlYearMake(S, Z, lt, key, hi) {
+  const t0 = performance.now(), { sw, sh, oi, zi, la } = Z, n = sw * sh, band = new Uint8Array(n).fill(255);
+  const T = _dlYearTable(S.mode, S.year), G = _tzGrid.data, local = S.base === 'local', memo = new Map();
+  const rows = DL_GRID.ny, dsts = new Map();
+  for (let k = 0; k < n; k++) {
+    if (oi[k] === 255) continue;
+    let row = Math.round((la[k] - DL_GRID.lat0) / DL_GRID.dLat);
+    if (row < 0) row = 0; else if (row > rows - 1) row = rows - 1;
+    const z = local && zi ? zi[k] : 0, mk = z * rows + row;
+    let b = memo.get(mk);
+    if (b === undefined) {
+      let dst = null;
+      if (z && G) {
+        if (!dsts.has(z)) dsts.set(z, _dlYearZoneDst(G.zones[z - 1], S.year));
+        dst = dsts.get(z);
+      }
+      const r = _dlYearExtreme(S.mode, S.kind, S.year, row, dst);
+      if (!r) b = T.none[row] === 1 ? LOC_PICK_DL_PD : LOC_PICK_DL_PN;
+      else { const md = T.md[r.day]; b = _dlYearBandOf(Math.floor(md / 100), md % 100); }
+      memo.set(mk, b);
+    }
+    band[k] = b;
+  }
+  return _locPickDlLocalPaint(band, Z, lt, key, hi, _dlYearColor, DL_YEAR_BANDS, t0, performance.now(), 0);
+}
+// The image of band codes band (0..nb - 1 a band, LOC_PICK_DL_PD and _PN the polar day and night,
+// 255 off the disc) in colorOf's colours, with the lines and the hatching; t0 and t1 the bands' start and end (the
+// timings kept with it). Shared by the Local base (_locPickDlLocalMake) and the year view.
+function _locPickDlLocalPaint(band, Z, lt, key, hi, colorOf, nb, t0, t1, fallback) {
+  const { sw, sh, q } = Z, n = sw * sh;
   // the image in one pass: the lines (both pixels of a change toward the right or the lower
   // neighbour, marked ahead), the hatching's stripes, the colours as packed RGBA
-  const pal = new Uint32Array(50 * 4), toward = lt ? 0 : 255, mix = LOC_PICK_DL_LINE_MIX;
+  const pal = new Uint32Array(252 * 4), toward = lt ? 0 : 255, mix = LOC_PICK_DL_LINE_MIX;
   const dim = Math.round(255 * LOC_PICK_DL_DIM_ALPHA / LOC_PICK_DL_ALPHA), picked = _locPickDlLocalPicked(hi);
-  for (let b = 0; b < 50; b++) {
-    const c = b < 48 ? _dlColor(S.mode, b, S.base) : LOC_PICK_DL_POLAR[b === 48 ? 'day' : 'night'];
+  for (let b = 0; b < 252; b++) {
+    if (b === nb) b = LOC_PICK_DL_PD;
+    const c = b < nb ? colorOf(b) : LOC_PICK_DL_POLAR[b === LOC_PICK_DL_PD ? 'day' : 'night'];
     const al = !picked || picked[b] ? 255 : dim;
     for (let m = 0; m < 4; m++) {   // plain, hatched, line, hatched line
       let r = c[0], g = c[1], bl = c[2];
@@ -525,7 +576,7 @@ function _locPickDlLocalMake(S, Z, lt, key, hi) {
       if (j + 1 < sh) { const r = band[k + sw]; if (r !== 255 && r !== b) ln[k] = ln[k + sw] = 1; }
     }
     let m = 0;
-    if (b > 47 && (i + j) % pitch < lw) { m = 1; hatched++; }
+    if (b >= LOC_PICK_DL_PD && (i + j) % pitch < lw) { m = 1; hatched++; }
     if (ln[k]) { m |= 2; lines++; }
     px32[k] = pal[4 * b + m];
   }
@@ -568,8 +619,14 @@ function _locPickDlTagValue(lat, lon, D, mode, off, base) {
   const c = _dlClock(mode === 'rise' ? e.riseUT : e.setUT, off);
   return { text: _dlFmt(mode, cut(c)), rgb: _dlColor(mode, _dlBand(mode, c), base) };
 }
+// The year view's tag: the day of the extreme ('17 Jun'), in its band's colour
+function _locPickDlYearTag(lat, lon, T) {
+  const r = _dlYearAt(T.mode, T.yr, T.D.year, lat, _locPickDlYearZone(lat, lon));
+  if (r.none) return { text: 'polar ' + r.none, rgb: LOC_PICK_DL_POLAR[r.none] };
+  return { text: (r.md % 100) + ' ' + DL_MONTHS[Math.floor(r.md / 100) - 1], rgb: _dlYearColor(r.band) };
+}
 const _locPickDlCity = _locPickCityOwners.daylight = {
-  D: null, mode: 'length', base: '', off: 0,
+  D: null, mode: 'length', base: '', off: 0, yr: null,
   // the frame's date, mode and base; none without the layer, on the Eclipse map, or without the zones' data
   frame() {
     const T = _locPickDlCity, D = _locPickDlDrawnDate;
@@ -577,8 +634,9 @@ const _locPickDlCity = _locPickCityOwners.daylight = {
     if (!_locPick.dl || _locPick.ecl || !D || !_tzGrid.data) return false;
     T.D = D; T.mode = _locPick.dlMode; T.base = T.mode === 'length' ? '' : _locPick.dlBase;
     T.off = T.base === 'location' ? _locPickDlBaseOffset() : 0;
-    const ms = T.base === 'local' ? _tzModeInstant() : null;   // the zones' offsets (DST) at the mode's moment
-    const key = [D.year, D.month, D.day, T.mode, T.base, T.off, ms === null ? '' : Math.floor(ms / 3600000)].join('|');
+    T.yr = _locPickDlYearKind();
+    const ms = T.base === 'local' && !T.yr ? _tzModeInstant() : null;   // the zones' offsets (DST) at the mode's moment
+    const key = T.yr ? [D.year, T.mode, T.base, T.yr].join('|') : [D.year, D.month, D.day, T.mode, T.base, T.off, ms === null ? '' : Math.floor(ms / 3600000)].join('|');
     if (!_locPickDlTagC || _locPickDlTagC.key !== key) _locPickDlTagC = { key, map: new Map() };
     return true;
   },
@@ -588,7 +646,7 @@ const _locPickDlCity = _locPickCityOwners.daylight = {
     let v = row ? _locPickDlTagC.map.get(p) : null;
     if (!v) {
       const lat = row ? p[2] : p.lat, lon = row ? p[3] : p.lon;
-      v = _locPickDlTagValue(lat, lon, T.D, T.mode, T.base === 'local' ? _dlOffsetInfoAt(lat, lon).h : T.off, T.base);
+      v = T.yr ? _locPickDlYearTag(lat, lon, T) : _locPickDlTagValue(lat, lon, T.D, T.mode, T.base === 'local' ? _dlOffsetInfoAt(lat, lon).h : T.off, T.base);
       if (row) _locPickDlTagC.map.set(p, v);
     }
     return v;
@@ -695,6 +753,7 @@ function _locPickDlLabels(V, w, h) {
       }
     });
   });
+  if (S.year) _locPickDlYearCand(V, S, cand);
   cand.sort((a, b) => a.gi - b.gi || (b.whole ? 1 : 0) - (a.whole ? 1 : 0));
   const M = _locPickDlMeasure || (_locPickDlMeasure = document.createElement('canvas').getContext('2d'));
   M.font = "10px 'Share Tech Mono', monospace";
@@ -717,6 +776,23 @@ function _locPickDlLabels(V, w, h) {
   }
   _locPickDlLabelC = { key, zl, out };
   return out;
+}
+
+// The year view's Edges: along the meridian through the view's centre, where the band changes from
+// one latitude row to the next (in the Local base with the zone at each point), the new band's
+// text (the band to the north) at the rows' boundary; in front of the limb only
+function _locPickDlYearCand(V, S, cand) {
+  const lon = _locPick.lon0, rows = DL_GRID.ny;
+  let prev = null;
+  for (let row = 0; row < rows; row++) {
+    const lat = DL_GRID.lat0 + row * DL_GRID.dLat, r = _dlYearAt(S.mode, S.kind, S.year, lat, _locPickDlYearZone(lat, lon));
+    const b = r.none ? null : r.band;
+    if (row > 0 && b !== null && b !== prev) {
+      const p = _locPickProject(V, _locPickVec(lon, lat - DL_GRID.dLat / 2));
+      if (p.z >= LOC_PICK_DL_LABEL_Z) cand.push({ x: p.x, y: p.y, text: _dlYearBandText(b), level: b, gi: 0, whole: true });
+    }
+    prev = b;
+  }
 }
 
 // ─── The controls: the button, the legend, the head's line, the redraws ─────────────────────────
@@ -791,7 +867,7 @@ function _locPickDlSetBase(base) {
   // picked end cell's range is let go on the whole dial, a picked half hour beyond Local's range is
   // taken by its end cell
   const mode = _locPick.dlMode, H = _locPick.dlHi;
-  if (mode !== 'length' && (was === 'local') !== (base === 'local') && H.pin !== null && H.pin !== 'day' && H.pin !== 'night') {
+  if (mode !== 'length' && !_locPickDlYearKind() && (was === 'local') !== (base === 'local') && H.pin !== null && H.pin !== 'day' && H.pin !== 'night') {
     if (typeof H.pin === 'object') H.pin = null;
     else if (base === 'local') {
       const { lo, hi } = _dlRangeBands(mode, base);
@@ -799,6 +875,16 @@ function _locPickDlSetBase(base) {
       else if (H.pin > hi) H.pin = { from: hi + 1, to: 47 };
     }
   }
+  _locPickDlLegendSync();
+  _locPickZoneHint(_locPick.hover);
+  _locPickRequest();
+}
+// Sunrise and Sunset's view: 'day' (the time on the drawn date), 'earliest' or 'latest' (the date of
+// the year's extreme); the picked band let go, the bands are another kind
+function _locPickDlSetYear(v) {
+  if (!['day', 'earliest', 'latest'].includes(v) || v === _locPick.dlYear) return;
+  _locPick.dlYear = v;
+  _locPick.dlHi.hover = _locPick.dlHi.pin = null;
   _locPickDlLegendSync();
   _locPickZoneHint(_locPick.hover);
   _locPickRequest();
@@ -928,8 +1014,29 @@ function _locPickDlClockText(h) {
 // bands before and after it (data-band 'from-to', picked as a range { from, to }), in UTC and the
 // Location's time all 48 half hours; each in its (first) band's colour, its time in its title;
 // pointed at or picked as the Bortle scale's
-function _locPickDlLegendBuild(mode, base) {
+function _locPickDlLegendBuild(mode, base, yr) {
   const sc = document.getElementById('locPickDlScale'), ends = document.getElementById('locPickDlEnds');
+  if (yr) {   // the year view: the date bands (DL_YEAR_STARTS), Jan at the left, the solstices over their cells
+    sc.textContent = ''; ends.textContent = '';
+    for (let b = 0; b < DL_YEAR_BANDS; b++) {
+      const c = document.createElement('button');
+      c.dataset.band = String(b);
+      c.setAttribute('aria-pressed', 'false');
+      c.style.background = _locPickDlRgb(_dlYearColor(b));
+      c.title = _dlYearBandText(b);
+      _locPickDlCellEvents(c);
+      sc.appendChild(c);
+    }
+    ends.classList.remove('dl-ends-c');
+    for (const [t, b] of [['Jan', -0.5], ['21 Jun', _dlYearBandOf(6, 21)], ['21 Dec', _dlYearBandOf(12, 21)]]) {
+      const sp = document.createElement('span');
+      sp.className = 'dl-month';
+      sp.style.left = ((b + 0.5) / DL_YEAR_BANDS * 100) + '%';
+      sp.textContent = t;
+      ends.appendChild(sp);
+    }
+    return;
+  }
   const step = DL_MODES[mode].step, cells = [], narrow = mode !== 'length' && base === 'local';
   sc.textContent = ''; ends.textContent = '';
   const t = (b) => _locPickDlClockText(b * step);
@@ -987,10 +1094,22 @@ function _locPickDlCellEvents(c) {
 }
 // The Location's band on date D: a number, 'day' or 'night'
 function _locPickDlHereBand(D) {
-  const [lat, lon] = _dlLocation(), mode = _locPick.dlMode, r = _dlValueUT(mode, lat, lon, D);
+  const [lat, lon] = _dlLocation(), mode = _locPick.dlMode, yr = _locPickDlYearKind();
+  if (yr) {
+    const r = _dlYearAt(mode, yr, D.year, lat, _locPickDlYearZone(lat, lon));
+    return r.none || r.band;
+  }
+  const r = _dlValueUT(mode, lat, lon, D);
   if (mode === 'length') return _dlBand(mode, r.v);
   if (r.none) return r.none;
   return _dlBand(mode, _dlClock(r.v, _locPick.dlBase === 'utc' ? 0 : _locPickDlBaseOffset()));
+}
+// The zone a point's year view reckons its daylight-saving period with: its own in the Local base
+// (null at sea or without the zones' data), none in UTC and the Location's time
+function _locPickDlYearZone(lat, lon) {
+  if (_locPick.dlBase !== 'local' || !_tzGrid.data) return null;
+  const ix = _tzIndexAt(_tzGrid.data, lat, lon);
+  return ix ? _tzGrid.data.zones[ix - 1] : null;
 }
 // The Location base's offset: the drawn shapes' while they are the Location base's
 function _locPickDlBaseOffset() {
@@ -1004,15 +1123,17 @@ function _locPickDlLegendSync() {
   if (!L) return;
   const mode = _locPick.dlMode;
   const lb = mode === 'length' ? '' : _locPick.dlBase;   // the cells follow the range (_dlRange)
-  if (L.dataset.mode !== mode || L.dataset.base !== lb) { _locPickDlLegendBuild(mode, lb); L.dataset.mode = mode; L.dataset.base = lb; }
+  const yr = _locPickDlYearKind() || '';
+  if (L.dataset.mode !== mode || L.dataset.base !== lb || L.dataset.year !== yr) { _locPickDlLegendBuild(mode, lb, yr); L.dataset.mode = mode; L.dataset.base = lb; L.dataset.year = yr; }
   for (const b of document.querySelectorAll('#locPickDlMode [data-mode]')) b.setAttribute('aria-pressed', String(b.dataset.mode === mode));
+  for (const b of document.querySelectorAll('#locPickDlYear [data-year]')) b.setAttribute('aria-pressed', String(b.dataset.year === _locPick.dlYear));
   for (const b of document.querySelectorAll('#locPickDlBase [data-base]')) b.setAttribute('aria-pressed', String(b.dataset.base === _locPick.dlBase));
   for (const b of document.querySelectorAll('#locPickDlLabels [data-labels]')) b.setAttribute('aria-pressed', String(b.dataset.labels === _locPick.dlLabels));
   _locPickDlLabelsTitle();
   _locPickDlNightSync();
   if (!_locPick.dl) return;
   const D = _tzGrid.data ? _locPickDlDrawnDate || _dlDate() : null, t = document.getElementById('locPickDlTitle');
-  const label = D ? D.label : '';   // no date while the zones load: it would be a guess
+  const label = D ? (yr ? String(D.year) : D.label) : '';   // no date while the zones load: it would be a guess
   if (t.textContent !== label) t.textContent = label;
   const here = D ? _locPickDlHereBand(D) : null, pin = _locPickDlHiKey(_locPick.dlHi.pin);
   for (const c of L.querySelectorAll('[data-band]')) {
@@ -1034,6 +1155,7 @@ function _locPickDlHint(p) {
 function _locPickDlHintOn(p) {
   const [la, lo] = _dlLocation(), q = p || { lat: la, lon: lo };
   const D = _locPickDlDrawnDate || _dlDate(), mode = _locPick.dlMode;
+  if (_locPickDlYearKind()) return _locPickDlYearHint(q, D);
   const e = _solarEventsAt(q.lat, q.lon, D.year, D.month, D.day), cut = (v) => Math.floor(v * 60 + 1e-9) / 60;
   const polar = e.polarDay ? 'day' : e.polarNight ? 'night' : null;
   if (mode === 'length') {
@@ -1046,6 +1168,27 @@ function _locPickDlHintOn(p) {
   const c = _dlClock(mode === 'rise' ? e.riseUT : e.setUT, off);
   return { text: (mode === 'rise' ? 'Sunrise ' : 'Sunset ') + _dlFmt(mode, cut(c)) + ' · UTC' + (off === 0 ? '+0' : _locPickOffsetText(off)),
     rgb: _dlColor(mode, _dlBand(mode, c), base) };
+}
+// The year view's line: 'Earliest sunrise 17 Jun, 4:52 · UTC+2', the time that day on the base's
+// clock that day (Local: the point's zone's offset then, the nautical one at sea), cut to the minute
+function _locPickDlYearHint(q, D) {
+  const mode = _locPick.dlMode, yr = _locPickDlYearKind(), ev = mode === 'rise' ? 'sunrise' : 'sunset';
+  const r = _dlYearAt(mode, yr, D.year, q.lat, _locPickDlYearZone(q.lat, q.lon));
+  if (r.none) return { text: 'No ' + ev + ' all year · polar ' + r.none, rgb: LOC_PICK_DL_POLAR[r.none] };
+  const M = Math.floor(r.md / 100), d = r.md % 100, off = _locPickDlYearOffset(q.lat, q.lon, D.year, M, d);
+  const e = _solarEventsAt(q.lat, q.lon, D.year, M, d), cut = (v) => Math.floor(v * 60 + 1e-9) / 60;
+  const t = e.polarDay || e.polarNight ? '' : ', ' + _dlFmt(mode, cut(_dlClock(mode === 'rise' ? e.riseUT : e.setUT, off)));
+  return { text: (yr === 'earliest' ? 'Earliest ' : 'Latest ') + ev + ' ' + d + ' ' + DL_MONTHS[M - 1] + t + ' · UTC' + (off === 0 ? '+0' : _locPickOffsetText(off)),
+    rgb: _dlYearColor(r.band) };
+}
+// The base's clock offset [h] at a point on a day: UTC 0, the Location's, or the point's zone's that
+// day at 12:00 UT (the nautical one at sea or for a zone the browser does not know)
+function _locPickDlYearOffset(lat, lon, year, M, d) {
+  const base = _locPick.dlBase;
+  if (base === 'utc') return 0;
+  if (base === 'location') return _locPickDlBaseOffset();
+  const z = _locPickDlYearZone(lat, lon), h = z ? _tzOffsetAt(z, Date.UTC(year, M - 1, d, 12)) : null;
+  return h === null ? _tzNautical(lon) : h;
 }
 // #locPickInfoDl, the head's third line (called by _locPickZoneHint and after a draw shows another date)
 function _locPickDlInfoSync(p) {
@@ -1060,6 +1203,7 @@ function _locPickDlInfoSync(p) {
 document.getElementById('btnLocPickDaylight').addEventListener('click', () => _locPickDlSet(!_locPick.dl));
 for (const b of document.querySelectorAll('#locPickDlMode [data-mode]')) b.addEventListener('click', () => _locPickDlSetMode(b.dataset.mode));
 for (const b of document.querySelectorAll('#locPickDlBase [data-base]')) b.addEventListener('click', () => _locPickDlSetBase(b.dataset.base));
+for (const b of document.querySelectorAll('#locPickDlYear [data-year]')) b.addEventListener('click', () => _locPickDlSetYear(b.dataset.year));
 for (const b of document.querySelectorAll('#locPickDlLabels [data-labels]')) b.addEventListener('click', () => _locPickDlSetLabels(b.dataset.labels));
 for (const c of document.querySelectorAll('#locPickDlPolar [data-band]')) _locPickDlCellEvents(c);
 document.getElementById('locPickDlNight').addEventListener('click', () => _locPickDlNightSet(!_locPick.dlNight[_locPick.dlMode]));
