@@ -443,6 +443,11 @@ function exitNightSkyVisualization() {
   document.getElementById('btnNightSkyMapRotate').style.display = 'none';
   document.getElementById('btnNightSkyExport').style.display = 'none';
   document.getElementById('btnNightSkyEquipment').style.display = 'none';
+  if (typeof _nsFolStop === 'function') {   // follow the phone (render-nightsky-follow.js): off, hidden
+    _nsFolStop();
+    document.getElementById('btnNightSkyFollow').style.display = 'none';
+    document.body.classList.remove('ns-follow-shown');
+  }
   if (typeof _nsAllskySyncUI === 'function') _nsAllskySyncUI();   // the frame is gone: overlay button and slider hide
   document.getElementById('nightSkyEquipmentChips').style.display = 'none';
   document.getElementById('nightSkyEquipmentMount').style.display = 'none';
@@ -3191,6 +3196,7 @@ function _nightSkyUpdatePlanetControlsVisibility() {
   }
   if (!pickerShown || _nightSkyPickerSubmode !== nightSkySubmode) _nightSkyPickerSetActive(false);
   _nightSkyPickerSubmode = pickerShown ? nightSkySubmode : null;
+  if (typeof _nsFolSync === 'function') _nsFolSync();   // follow the phone (render-nightsky-follow.js)
   if (typeof _nsGlobeSyncUI === 'function') _nsGlobeSyncUI();   // Globe's controls (render-nightsky-globe.js)
   if (typeof _nsAllskySyncUI === 'function') _nsAllskySyncUI();   // all-sky photo overlay (render-nightsky-allsky.js)
   if (typeof _appFsSync === 'function') _appFsSync();   // fullscreen button (render-fullscreen.js)
@@ -3234,6 +3240,7 @@ function _nightSkyUpdatePresentationLock() {
     : blocked ? 'Search unavailable while a Catalog photo is shown' : 'Find an object and lock the view on it';
   if (blocked && typeof _nsSearchSetOpen === 'function') _nsSearchSetOpen(false);
   if (typeof _nsEqSyncButton === 'function') _nsEqSyncButton();   // Equipment: disabled the same way
+  if (typeof _nsFolSync === 'function') _nsFolSync();   // follow the phone: the same
   _nightSkyMagHoldSync();   // the photo's field takes or gives back the Mag ≤ slider
 }
 
@@ -4460,6 +4467,7 @@ function _nightSkyDrawPlanetarium(ctx, w, h, fieldPass) {
   // off the projection the rate-based turn instead. (grab: kept for the press itself.)
   let grab = null;
   function dragStart(x, y) {
+    if (typeof _nsFolStop === 'function') _nsFolStop();   // a hand on the sky ends following the phone
     dragging = true;
     lastX = x; lastY = y;
     grab = anchorAt({ x, y });

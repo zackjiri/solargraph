@@ -677,7 +677,7 @@ function _nsEqPlaceChips() {
     const q = el.getBoundingClientRect();
     return !(r.right <= q.left || r.left >= q.right || r.bottom <= q.top || r.top >= q.bottom);
   };
-  if (['nightSkyTimeWrap', 'btnNightSkySearch', 'btnNightSkyPicker', 'btnNightSkyEquipment'].some(id => meets(document.getElementById(id))))
+  if (['nightSkyTimeWrap', 'btnNightSkySearch', 'btnNightSkyPicker', 'btnNightSkyEquipment', 'btnNightSkyFollow'].some(id => meets(document.getElementById(id))))
     box.style.bottom = (document.getElementById('nightSkyTimeWrap').offsetHeight + 12 + 6) + 'px';
 }
 if (typeof ResizeObserver === 'function') {
