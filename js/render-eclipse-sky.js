@@ -62,12 +62,11 @@ function _eclSkySkyBarHeight() {
   info.classList.toggle('visible', infoOn);
   return h;
 }
-// Places the mode wheel 10 px under that bar, and in ECLIPSE the exit button above the wheel (not
-// higher than 30 px: the Az labels run along the top)
+// Places the mode wheel 10 px under that bar (the exit button stays at the top corner, over the Az
+// labels, the same place as 3D Model's)
 function _eclSkyPlaceModeWheel() {
   const top = _eclSkySkyBarHeight() + 10;
   document.getElementById('eclipseSkyProjSwitch').style.top = top + 'px';
-  document.getElementById('btnEclipseVisExit').style.top = Math.max(30, top - 26) + 'px';
 }
 function _eclSkySetKind(k) {
   if (k === _eclSkyKind) return;

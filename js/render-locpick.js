@@ -1270,6 +1270,9 @@ function _locPickAltSync() {
   if (Number(r.value) !== v) r.value = v;
   const t = _locPickAltText(LOC_PICK_ALT_KM / _locPick.zoom), l = document.getElementById('locPickAltLabel');
   if (l.textContent !== t) l.textContent = t;
+  const km = LOC_PICK_ALT_KM / _locPick.zoom;   // the compact layout's short form: 15.5k km
+  const k = km >= 1000 ? (Math.round(km / 100) / 10) + 'k km' : _locPickAltText(km);
+  if (l.dataset.k !== k) l.dataset.k = k;
 }
 // The scale beside it: round heights (km), a tick either side level with the thumb's centre there,
 // the number on the right; the thumb (14 px) travels the slider's height less its own size
@@ -1288,6 +1291,7 @@ function _locPickAltScale() {
     }
     const n = document.createElement('span'); n.className = 'lp-alt-num'; n.style.top = y + 'px';
     n.textContent = String(km).replace(/\B(?=(\d{3})+(?!\d))/g, ' '); box.appendChild(n);
+    n.dataset.k = km >= 1000 ? km / 1000 + 'k' : String(km);   // the compact layout's short form
   }
 }
 _locPickAltScale();

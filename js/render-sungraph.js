@@ -538,10 +538,15 @@ function _sgDraw(cv, src) {
   // room src.captionExtraW on the same line
   const capExtra = !lengthMode && src.placeCaption ? (src.captionExtraW || 0) : 0;
   const captionW = ctx.measureText(caption).width;
-  const captionWrap = mL + 96 + captionW + capExtra + 8 > swLeft;
+  // the compact layout (js/layout-compact.js) draws no title: the wheel beside it names the view
+  // on a phone no title (the wheel beside it names the view); the caption keeps its place, clear
+  // of the wheels laid over the canvas's top in landscape
+  const noTitle = typeof _cmpIsOn === 'function' && _cmpIsOn();
+  const titleW = 96;
+  const captionWrap = mL + titleW + captionW + capExtra + 8 > swLeft;
   // Wrapped with an element after it, the caption's line sits 4 px lower, clear of the switch and
   // the sub-mode wheel above it (the element is 18 px tall), and the plot moves down with it.
-  const capX = captionWrap ? mL : mL + 96, capY = captionWrap ? (capExtra ? 54 : 48) : 26;
+  const capX = captionWrap ? mL : mL + titleW, capY = captionWrap ? (capExtra ? 54 : 48) : 26;
   const mT = captionWrap ? (capExtra ? 66 : 56) : 44;
   const monthLblH = 20;   // month labels under the plot
   const recapGap  = 8;
@@ -1015,7 +1020,7 @@ function _sgDraw(cv, src) {
     ctx.fillStyle = pal.accent;
     ctx.font = "bold 14px 'Share Tech Mono', monospace";
     ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
-    ctx.fillText('Sun Graph', mL, 26);
+    if (!noTitle) ctx.fillText('Sun Graph', mL, 26);
     ctx.fillStyle = pal.text; ctx.font = "11px 'Share Tech Mono', monospace";
     ctx.fillText(caption, capX, capY);
     if (_sgCaptionPlace && _sgCaptionPlace.key !== src.captionKey) _sgCaptionPlace.place(null);   // another source's element away

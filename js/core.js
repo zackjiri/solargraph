@@ -1231,6 +1231,7 @@ function updateHandlePosition(splitPx, canvasW) {
   const bounds = getImageBounds();
   const handleX = bounds.ox + (splitPx / canvasW) * bounds.iw;
   splitHandle.style.left = handleX + 'px';
+  btnSplitInvert.style.left = handleX + 'px';   // the swap button rides the divider's middle
 }
 
 // Load L2 bitmap for split

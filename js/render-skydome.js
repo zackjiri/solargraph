@@ -1384,9 +1384,11 @@ function drawSkyDome() {
   ctx.fillStyle = pal.accent;
   ctx.font = "bold 14px 'Share Tech Mono', monospace";
   ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
-  ctx.fillText('Sky Dome', 34, 26);
+  // the compact layout (js/layout-compact.js) draws no title: the wheel beside it names the view
+  const noTitle = typeof _cmpIsOn === 'function' && _cmpIsOn();
+  if (!noTitle) ctx.fillText('Sky Dome', 34, 26);
   ctx.fillStyle = pal.text; ctx.font = "11px 'Share Tech Mono', monospace";
-  ctx.fillText('Lat ' + latStr, 34 + 90, 26);
+  ctx.fillText('Lat ' + latStr, noTitle ? 34 : 34 + 90, 26);
   if (layout.mode === 'planet3d' && _skyDomePlanet3DInteracting) _skyDomeDragMeasure(performance.now() - t0);
 }
 

@@ -1118,7 +1118,10 @@ function makeWheelPicker(el, { labelAt, step, itemW, onCommit }) {
     for (let off = -3; off <= 3; off++) {
       const x = cx + (off - frac) * itemW - itemW / 2;
       const isCenter = off === 0 && Math.abs(frac) < 0.25;
-      html += `<span class="wheel-item${isCenter ? ' center' : ''}" style="left:${x.toFixed(1)}px;width:${itemW}px">${labelAt(off)}</span>`;
+      const lab = labelAt(off);
+      // a view's icon (layout-compact.js, shown only in the phone layout) before its name
+      const ico = typeof _cmpWheelIcon === 'function' ? _cmpWheelIcon(lab) : '';
+      html += `<span class="wheel-item${isCenter ? ' center' : ''}" style="left:${x.toFixed(1)}px;width:${itemW}px"${ico ? ` title="${lab}"` : ''}>${ico ? ico + '<span class="wheel-lbl">' + lab + '</span>' : lab}</span>`;
     }
     el.innerHTML = html;
   }
