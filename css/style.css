@@ -4174,7 +4174,7 @@
   #locPickWin.zones #locPickZoneLegend { display: block; }
   #locPickZoneText, #locPickZonePlace { display: flex; margin-bottom: 5px; }
   #locPickZoneText .ns-btn, #locPickZonePlace .ns-btn { flex: 1 1 0; min-width: 0; padding: 3px 2px 2px; font-family: var(--mono); font-size: 9px; letter-spacing: 0.02em; white-space: nowrap; line-height: 1.2; display: flex; flex-direction: column; align-items: center; gap: 1px; }
-  #locPickZoneText .ns-btn svg, #locPickZonePlace .ns-btn svg, #locPickDlMode .ns-btn svg, #locPickDlBase .ns-btn svg, #locPickDlLabels .ns-btn svg { width: 16px; height: 16px; flex: none; }
+  #locPickZoneText .ns-btn svg, #locPickZonePlace .ns-btn svg, #locPickDlMode .ns-btn svg, #locPickDlYear .ns-btn svg, #locPickDlBase .ns-btn svg, #locPickDlLabels .ns-btn svg { width: 16px; height: 16px; flex: none; }
   #locPickZoneText .ns-btn[aria-pressed="true"], #locPickZonePlace .ns-btn[aria-pressed="true"] { background: var(--accent2); color: #000; border-color: var(--accent2); }
   body.light #locPickZoneText .ns-btn[aria-pressed="true"], body.light #locPickZonePlace .ns-btn[aria-pressed="true"] { color: #fff; }
   body.light #locPickZoneLegend { background: rgba(220,228,236,0.9); border-color: rgba(0,0,0,0.2); color: #1a2430; }
@@ -4286,11 +4286,12 @@
   }
   #locPickWin.dl:not(.ecl) #locPickDlLegend { display: block; }
   body.light #locPickDlLegend { background: rgba(220,228,236,0.9); border-color: rgba(0,0,0,0.2); color: #1a2430; }
-  #locPickDlMode, #locPickDlBase, #locPickDlLabels { display: flex; margin-bottom: 5px; }
-  #locPickDlMode .ns-btn, #locPickDlBase .ns-btn, #locPickDlLabels .ns-btn { flex: 1 1 0; min-width: 0; padding: 3px 2px 2px; font-family: var(--mono); font-size: 9px; letter-spacing: 0.02em; white-space: nowrap; line-height: 1.2; display: flex; flex-direction: column; align-items: center; gap: 1px; }
-  #locPickDlMode .ns-btn[aria-pressed="true"], #locPickDlBase .ns-btn[aria-pressed="true"], #locPickDlLabels .ns-btn[aria-pressed="true"] { background: var(--accent2); color: #000; border-color: var(--accent2); }
-  body.light #locPickDlMode .ns-btn[aria-pressed="true"], body.light #locPickDlBase .ns-btn[aria-pressed="true"], body.light #locPickDlLabels .ns-btn[aria-pressed="true"] { color: #fff; }
-  #locPickDlLegend[data-mode="length"] #locPickDlBase, #locPickDlLegend[data-mode="length"] #locPickDlPolar { display: none; }
+  #locPickDlMode, #locPickDlYear, #locPickDlBase, #locPickDlLabels { display: flex; margin-bottom: 5px; }
+  #locPickDlMode .ns-btn, #locPickDlYear .ns-btn, #locPickDlBase .ns-btn, #locPickDlLabels .ns-btn { flex: 1 1 0; min-width: 0; padding: 3px 2px 2px; font-family: var(--mono); font-size: 9px; letter-spacing: 0.02em; white-space: nowrap; line-height: 1.2; display: flex; flex-direction: column; align-items: center; gap: 1px; }
+  #locPickDlMode .ns-btn[aria-pressed="true"], #locPickDlYear .ns-btn[aria-pressed="true"], #locPickDlBase .ns-btn[aria-pressed="true"], #locPickDlLabels .ns-btn[aria-pressed="true"] { background: var(--accent2); color: #000; border-color: var(--accent2); }
+  body.light #locPickDlMode .ns-btn[aria-pressed="true"], body.light #locPickDlYear .ns-btn[aria-pressed="true"], body.light #locPickDlBase .ns-btn[aria-pressed="true"], body.light #locPickDlLabels .ns-btn[aria-pressed="true"] { color: #fff; }
+  #locPickDlLegend[data-mode="length"] #locPickDlBase, #locPickDlLegend[data-mode="length"] #locPickDlPolar,
+  #locPickDlLegend[data-mode="length"] #locPickDlYear { display: none; }
   .dl-scale { gap: 0; }
   .dl-scale button { height: 13px; }
   .dl-scale button.here { outline: 2px solid #fff; outline-offset: 0; box-shadow: 0 0 0 3.5px rgba(0,0,0,0.75); z-index: 2; }
@@ -4300,6 +4301,8 @@
   .dl-ends span:first-child { transform: none; }
   .dl-ends span:last-child { transform: translateX(-100%); }
   .dl-ends.dl-ends-c span { transform: translateX(-50%); }   /* Sunrise, Sunset: marks on the cells' edges, the range's ends inside */
+  .dl-ends span.dl-month { transform: translateX(-50%); }   /* the year view: the solstices' marks over their cells' middles */
+  .dl-ends span.dl-month:first-child { transform: none; }
   .dl-polar { display: flex; gap: 10px; margin-top: 4px; }
   /* the night's shade row (js/render-locpick-daylight.js): the four steps darkening left to right */
   .dl-night-row { margin-top: 5px; }
