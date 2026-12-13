@@ -2416,6 +2416,28 @@
     cursor: pointer;
     transition: background 0.15s, color 0.15s, box-shadow 0.15s;
   }
+  /* Follow the phone (js/render-nightsky-follow.js): the same round button, left of the search;
+     the all-sky photo's button and opacity move one place left while it is shown. On: filled blue. */
+  #btnNightSkyFollow {
+    position: absolute; right: 150.5px; bottom: 12.5px;
+    z-index: 12; display: none;
+    width: 38px; height: 38px; padding: 0;
+    align-items: center; justify-content: center;
+    border-radius: 50%;
+    background: rgba(7,9,13,0.55);
+    border: 1px solid var(--border);
+    backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+    color: var(--accent2);
+    cursor: pointer;
+  }
+  #btnNightSkyFollow.active {
+    background: var(--accent2); color: #fff; border-color: var(--accent2);
+    box-shadow: 0 0 0 3px rgba(32,160,232,0.28), 0 0 12px rgba(32,160,232,0.5);
+  }
+  #btnNightSkyFollow:disabled { opacity: 0.35; cursor: not-allowed; }
+  body.light #btnNightSkyFollow:not(.active) { background: rgba(220,228,236,0.82); }
+  body.ns-follow-shown #btnNightSkyAllskyOverlay { right: 196.5px; }
+  body.ns-follow-shown #nightSkyAllskyOpacityCtl { right: 242.5px; }
   /* Sky Map rotation: the same round button, right of the search, left of the export */
   #btnNightSkyMapRotate, #btnEclipseSkyMapRotate {
     position: absolute; right: 58.5px; bottom: 12.5px;
@@ -4798,7 +4820,7 @@
   body.compact #eclipseSliderRow { left: 12px; right: 64px; width: auto; transform: none; gap: 12px; }   /* the map button keeps its corner */
   body.compact #btnGalleryFs { display: none !important; }   /* the bar's ⛶ does it */
   /* the round buttons in the canvas's corners: a finger's 40 px */
-  body.compact :is(#btnNightSkyPicker, #btnNightSkySearch, #btnNightSkyMapRotate, #btnEclipseSkyMapRotate,
+  body.compact :is(#btnNightSkyPicker, #btnNightSkySearch, #btnNightSkyFollow, #btnNightSkyMapRotate, #btnEclipseSkyMapRotate,
     #btnNightSkyEquipment, #btnNightSkyAllskyOverlay, #btnNightSkyExport, #btnEclipseMap, #btnLocPickZones,
     #btnLocPickPlaces, #btnLocPickZoneSearch, #btnLocPickLightPollution, #btnLocPickDaylight, .photo-modal-close) {
     width: 40px; height: 40px;
@@ -4880,6 +4902,8 @@
   body.compact.cmp-landscape #eclipseCatalogPanel.sky .catalog-filters { margin-right: 220px; }
   body.compact :is(#btnEclipseVisExit, #btnTheaterExit)::before { content: '✕'; font-size: 15px; }
   body.compact #nightSkyAtmHintOn { font-size: 0; }
+  /* with the follow-the-phone button the round buttons reach past the bar's words: the bar one row up */
+  body.compact.ns-follow-shown:not(.cmp-landscape) #nightSkyAtmHint { translate: 0 -50px; }
   body.compact #nightSkyAtmHintOn::before { content: 'Sky brightness off · '; font-size: 11px; }
   body.compact #nightSkyAtmHintOn .ns-atm-link { font-size: 0; }
   body.compact #nightSkyAtmHintOn .ns-atm-link::after { content: 'turn on'; font-size: 11px; }
@@ -4917,7 +4941,7 @@
   /* Night Sky: the time box and the round buttons share the bottom. Landscape: the box leaves the
      right corner to the buttons; portrait: the box takes the width, the buttons stand above it */
   body.compact.cmp-landscape #nightSkyTimeWrap { right: auto; width: min(400px, calc(100% - 200px)); }
-  body.compact:not(.cmp-landscape) :is(#btnNightSkyPicker, #btnNightSkySearch, #btnNightSkyEquipment, #btnNightSkyMapRotate,
+  body.compact:not(.cmp-landscape) :is(#btnNightSkyPicker, #btnNightSkySearch, #btnNightSkyFollow, #btnNightSkyEquipment, #btnNightSkyMapRotate,
     #btnNightSkyExport, #btnNightSkyAllskyOverlay) {
     translate: 0 calc(-1 * var(--cmp-tbox-h, var(--cmp-tb-h, 0px)) - 8px);
   }
