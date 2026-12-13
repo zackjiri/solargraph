@@ -528,10 +528,15 @@
   }
 
   /* Thin, themed scrollbar for the always-on side panels - also the Eclipse Catalog grid
-     (#eclipseCatalogPanel), the only other place in the app that scrolls vertically. */
-  .sidebar, .gallery-panel, #can3dPanel, #eclipseCatalogPanel {
-    scrollbar-width: thin;                       /* Firefox */
-    scrollbar-color: var(--border) transparent;  /* Firefox: thumb / track */
+     (#eclipseCatalogPanel), the only other place in the app that scrolls vertically. The standard
+     properties only where ::-webkit-scrollbar is unknown (Firefox): Safari and Chrome understand
+     scrollbar-width too, and with it set they drop the ::-webkit-scrollbar styling below and draw
+     their own scrollbar (Safari a light one, as a web app in the Dock). */
+  @supports not selector(::-webkit-scrollbar) {
+    .sidebar, .gallery-panel, #can3dPanel, #eclipseCatalogPanel {
+      scrollbar-width: thin;
+      scrollbar-color: var(--border) transparent;   /* thumb / track */
+    }
   }
   .sidebar::-webkit-scrollbar,
   .gallery-panel::-webkit-scrollbar,
