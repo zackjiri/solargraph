@@ -6,10 +6,10 @@
 // The sensors: deviceorientation's alpha, beta, gamma (W3C, Z-X'-Y'' intrinsic; the earth frame x
 // east, y north, z up, alpha counter-clockwise). North comes from Android's
 // deviceorientationabsolute (alpha already from north) or from iOS's webkitCompassHeading
-// (clockwise from north; 360 - heading is the north-based alpha for the same frame, flat or
-// upright). iOS's plain alpha is smooth but has an arbitrary zero: the offset to the compass is
-// smoothed slowly, so the gyro gives the motion and the compass the direction, the compass only
-// while the phone points within 45° of the horizon (near the zenith its heading flips). Both compasses read
+// (clockwise from north: of the phone's top edge while it lies within ~45° of horizontal, else
+// of its back). iOS's plain alpha is smooth but has an arbitrary zero: the turn to the compass is
+// smoothed slowly, so the gyro gives the motion and the compass the direction, except near the
+// 45° switch, where the heading may be either. Both compasses read
 // magnetic north (in Czechia about 5° east of true north); no correction is made, it is within a
 // phone compass's own error (about 5-15°).
 //
@@ -19,7 +19,8 @@
 // stays. While a Catalog photo blocks the picker, the button is disabled the same way.
 const NS_FOL_SMOOTH = 0.25;        // share of a new reading in the smoothed directions (per event)
 const NS_FOL_OFFSET_SMOOTH = 0.03; // the same for iOS's gyro-to-compass offset
-const NS_FOL_COMPASS_EL = Math.sin(Math.PI / 4);   // iOS: the compass corrects the gyro below 45° up or down
+const NS_FOL_HEADING_SWITCH = 45;   // iOS: the heading is the top edge's below this tilt of it [deg], else the back's
+const NS_FOL_HEADING_MARGIN = 12;   // no correction this near the switch [deg]
 const NS_FOL_EL_MAX = Math.PI / 2 - 0.02;   // the drag handler's limits, up and down
 let _nsFol = {
   on: false, src: null, fwd: null, up: null, offset: null, lastKey: '', waitTimer: 0,
@@ -82,19 +83,40 @@ function _nsFolStop() {
   if (_nightSkyPlanet3D.roll) { _nightSkyPlanet3D.roll = 0; _nightSkyUpdatePlanetCamera(); _nightSkyDrawSoon(); }   // a level view again
 }
 
-// alpha from north (degrees, counter-clockwise), or null while there is no north yet
+// The device's axes in the earth frame (x east, y north, z up): the columns of
+// Rz(alpha) Rx(beta) Ry(gamma), W3C's Z-X'-Y'' (degrees).
+function _nsFolAxes(a, b, g) {
+  const D = Math.PI / 180;
+  const cA = Math.cos(a * D), sA = Math.sin(a * D), cB = Math.cos(b * D), sB = Math.sin(b * D);
+  const cG = Math.cos(g * D), sG = Math.sin(g * D);
+  return {
+    X: [cA * cG - sA * sB * sG, cG * sA + cA * sB * sG, -cB * sG],
+    Y: [-cB * sA, cA * cB, sB],
+    Z: [cA * sG + cG * sA * sB, sA * sG - cA * cG * sB, cB * cG],
+  };
+}
+// alpha from north (degrees, counter-clockwise), or null while there is no north yet.
+// iOS: the offset is a turn about the vertical between the gyro's frame and the compass's,
+// measured on a direction, not on the angles. iOS's heading is the azimuth of the phone's top
+// edge while that edge lies within about 45° of horizontal (flat, or on its side in landscape),
+// else of its back (upright in portrait). So the same direction is taken from the whole rotation
+// and compared. The angles themselves are not comparable: gamma only spans -90..90, so a phone on
+// its side has its alpha jump by 180° as its back crosses the horizon, the rotation unchanged.
+// Within 12° of the 45° switch the heading may be either: the offset is not corrected there
+// (this is where it flips by 180° on leaning back over the zenith in portrait).
 function _nsFolAlphaNorth(e) {
   if (e.alpha === null || e.beta === null || e.gamma === null) return null;
   if (e.type === 'deviceorientationabsolute' || (e.absolute && typeof e.webkitCompassHeading !== 'number')) return e.alpha;
   const h = e.webkitCompassHeading;
   if (typeof h !== 'number' || !(e.webkitCompassAccuracy >= 0)) return _nsFol.offset === null ? null : e.alpha + _nsFol.offset;
-  const off = (((360 - h - e.alpha) % 360) + 540) % 360 - 180;   // the compass minus the gyro, -180..180
-  // iOS's heading flips by about 180° as the back of the phone nears the zenith or the nadir (it
-  // turns from the back to the top edge): the offset is corrected only while the back points
-  // within 45° of the horizon; higher up the gyro alone turns the view, so it does not spin
-  const D = Math.PI / 180, backUp = -Math.cos(e.beta * D) * Math.cos(e.gamma * D);   // the back's z
+  const { Y, Z } = _nsFolAxes(e.alpha, e.beta, e.gamma);
+  const topTilt = Math.asin(Math.min(1, Math.abs(Y[2]))) * 180 / Math.PI;   // the top edge from horizontal
+  const byTop = topTilt < NS_FOL_HEADING_SWITCH;
+  const ref = byTop ? [Y[0], Y[1]] : [-Z[0], -Z[1]];
+  const azGyro = Math.atan2(ref[0], ref[1]) * 180 / Math.PI;   // clockwise from the gyro's north
+  const off = ((azGyro - h) % 360 + 540) % 360 - 180;           // the turn, -180..180
   if (_nsFol.offset === null) _nsFol.offset = off;
-  else if (Math.abs(backUp) < NS_FOL_COMPASS_EL) {
+  else if (Math.abs(topTilt - NS_FOL_HEADING_SWITCH) > NS_FOL_HEADING_MARGIN) {
     const d = ((off - _nsFol.offset + 540) % 360) - 180;          // the short way round
     _nsFol.offset += d * NS_FOL_OFFSET_SMOOTH;
   }
@@ -106,12 +128,7 @@ function _nsFolOnEvent(e) {
   const a = _nsFolAlphaNorth(e);
   if (a === null) return;
   const D = Math.PI / 180;
-  const cA = Math.cos(a * D), sA = Math.sin(a * D), cB = Math.cos(e.beta * D), sB = Math.sin(e.beta * D);
-  const cG = Math.cos(e.gamma * D), sG = Math.sin(e.gamma * D);
-  // the device's axes in the earth frame (x east, y north, z up): columns of Rz(alpha) Rx(beta) Ry(gamma)
-  const X = [cA * cG - sA * sB * sG, cG * sA + cA * sB * sG, -cB * sG];
-  const Y = [-cB * sA, cA * cB, sB];
-  const Z = [cA * sG + cG * sA * sB, sA * sG - cA * cG * sB, cB * cG];
+  const { X, Y, Z } = _nsFolAxes(a, e.beta, e.gamma);
   const fwd = [-Z[0], -Z[1], -Z[2]];   // out of the back of the phone
   // the screen's up in the device frame: its top in portrait, a side in landscape
   const ang = ((screen.orientation && screen.orientation.angle) ?? window.orientation ?? 0) * D;
