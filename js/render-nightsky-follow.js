@@ -8,17 +8,19 @@
 // deviceorientationabsolute (alpha already from north) or from iOS's webkitCompassHeading
 // (clockwise from north; 360 - heading is the north-based alpha for the same frame, flat or
 // upright). iOS's plain alpha is smooth but has an arbitrary zero: the offset to the compass is
-// smoothed slowly, so the gyro gives the motion and the compass the direction. Both compasses read
+// smoothed slowly, so the gyro gives the motion and the compass the direction, the compass only
+// while the phone points within 45° of the horizon (near the zenith its heading flips). Both compasses read
 // magnetic north (in Czechia about 5° east of true north); no correction is made, it is within a
 // phone compass's own error (about 5-15°).
 //
 // iOS asks for permission (DeviceOrientationEvent.requestPermission, only from a tap, only over
-// HTTPS). The camera's elevation keeps the drag's limits (horizon to just under the zenith). A drag
+// HTTPS). The camera's elevation keeps the drag's limits (just short of the nadir and the zenith). A drag
 // on the sky, the picker, the search or leaving the Planetarium ends the following; pinch zoom
 // stays. While a Catalog photo blocks the picker, the button is disabled the same way.
 const NS_FOL_SMOOTH = 0.25;        // share of a new reading in the smoothed directions (per event)
 const NS_FOL_OFFSET_SMOOTH = 0.03; // the same for iOS's gyro-to-compass offset
-const NS_FOL_EL_MAX = Math.PI / 2 - 0.02;   // the drag handler's limit
+const NS_FOL_COMPASS_EL = Math.sin(Math.PI / 4);   // iOS: the compass corrects the gyro below 45° up or down
+const NS_FOL_EL_MAX = Math.PI / 2 - 0.02;   // the drag handler's limits, up and down
 let _nsFol = {
   on: false, src: null, fwd: null, up: null, offset: null, lastKey: '', waitTimer: 0,
 };
@@ -87,8 +89,12 @@ function _nsFolAlphaNorth(e) {
   const h = e.webkitCompassHeading;
   if (typeof h !== 'number' || !(e.webkitCompassAccuracy >= 0)) return _nsFol.offset === null ? null : e.alpha + _nsFol.offset;
   const off = (((360 - h - e.alpha) % 360) + 540) % 360 - 180;   // the compass minus the gyro, -180..180
+  // iOS's heading flips by about 180° as the back of the phone nears the zenith or the nadir (it
+  // turns from the back to the top edge): the offset is corrected only while the back points
+  // within 45° of the horizon; higher up the gyro alone turns the view, so it does not spin
+  const D = Math.PI / 180, backUp = -Math.cos(e.beta * D) * Math.cos(e.gamma * D);   // the back's z
   if (_nsFol.offset === null) _nsFol.offset = off;
-  else {
+  else if (Math.abs(backUp) < NS_FOL_COMPASS_EL) {
     const d = ((off - _nsFol.offset + 540) % 360) - 180;          // the short way round
     _nsFol.offset += d * NS_FOL_OFFSET_SMOOTH;
   }
@@ -122,7 +128,7 @@ function _nsFolOnEvent(e) {
 }
 function _nsFolApply() {
   const P = _nightSkyPlanet3D, f = _nsFol.fwd, u = _nsFol.up;
-  const el = Math.max(0, Math.min(NS_FOL_EL_MAX, Math.asin(Math.max(-1, Math.min(1, f[2])))));
+  const el = Math.max(-NS_FOL_EL_MAX, Math.min(NS_FOL_EL_MAX, Math.asin(Math.max(-1, Math.min(1, f[2])))));
   const az = Math.atan2(f[0], f[1]);
   // a hundredth of a degree: no redraw for the sensor's own noise
   const key = [az, el, u[0], u[1], u[2]].map((v) => Math.round(v * 5730)).join(',');

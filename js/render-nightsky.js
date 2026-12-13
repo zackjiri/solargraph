@@ -3035,10 +3035,9 @@ function _nightSkyDrawSkyMap(ctx, w, h) {
 // camera state or draws is its own copy here, for the same self-containment reason the rest of
 // this file doesn't reach into render-skydome.js's internals (see this file's own header).
 const _NIGHTSKY_PLANET_BASE_FOCAL = 1.15;   // focal length at zoom=1x - tunes the default field of view
-// camAz/camEl are the VIEWING DIRECTION (drag pans/tilts it); camEl clamped to [0, ~90°) - looking
-// below the horizon shows nothing (Night Sky has no below-horizon content to show anyway, same
-// choice as the Sky Map sub-mode), so the opposite horizon is reached by panning camAz 180°, not by
-// tilting past the zenith. zoom narrows/widens the field of view via FOCAL, same as Sky Dome's own.
+// camAz/camEl are the VIEWING DIRECTION (drag pans/tilts it); camEl within +-NIGHTSKY_PLANET_EL_MAX,
+// down to the ground as a camera would (below the horizon only the ground's colour); the opposite
+// horizon is reached by panning camAz 180°, or by following the phone past the zenith (roll 180°). zoom narrows/widens the field of view via FOCAL, same as Sky Dome's own.
 const _nightSkyPlanet3D = { camAz: Math.PI, camEl: 0.5, zoom: 1.0, roll: 0 };   // roll: equatorial video tracking only
 function _nightSkyUpdatePlanetCamera() {
   const az = _nightSkyPlanet3D.camAz, el = _nightSkyPlanet3D.camEl;
@@ -3129,9 +3128,12 @@ function _nightSkyPlanetAnchorHit(a) {
 // limits (or none exists), the camera stays at the limit (or the closest altitude): the point stops
 // short of the pointer, and moving back the pointer catches it again. Never a jump to the other
 // solution or to wherever a search wandered. Returns whether the point is exactly under a.
+// The camera's altitude limits, up and down (a drag, a zoom about a point, following the phone):
+// just short of the zenith and the nadir, where the level basis has no azimuth
+const NIGHTSKY_PLANET_EL_MAX = Math.PI / 2 - 0.02;
 const NIGHTSKY_PLANET_DRAG_CAP = 0.3;   // a drag's largest turn per move [rad], azimuth and altitude each
 function _nightSkyPlanetKeepUnder(a, hit) {
-  const P = _nightSkyPlanet3D, layout = _nightSkyPlanetLayout(a.w, a.h), EL_MAX = Math.PI / 2 - 0.02;
+  const P = _nightSkyPlanet3D, layout = _nightSkyPlanetLayout(a.w, a.h), EL_MAX = NIGHTSKY_PLANET_EL_MAX;
   let sx = (a.x - layout.cx) / layout.scale / P.FOCAL, sy = -(a.y - layout.cy) / layout.scale / P.FOCAL;
   let th = Math.hypot(sx, sy);
   if (th > NIGHTSKY_PLANET_FADE_OUTER) { sx *= NIGHTSKY_PLANET_FADE_OUTER / th; sy *= NIGHTSKY_PLANET_FADE_OUTER / th; th = NIGHTSKY_PLANET_FADE_OUTER; }
@@ -3147,7 +3149,7 @@ function _nightSkyPlanetKeepUnder(a, hit) {
     const d = Math.acos(sh / Rm), e1 = near(phi + d), e2 = near(phi - d);
     e = Math.abs(e1 - cur) <= Math.abs(e2 - cur) ? e1 : e2;
   } else e = near(sh > 0 ? phi : phi + Math.PI);   // no altitude reaches it: the closest one
-  const el = Math.max(0, Math.min(EL_MAX, e)), ok = Math.abs(sh) <= Rm && el === e;
+  const el = Math.max(-EL_MAX, Math.min(EL_MAX, e)), ok = Math.abs(sh) <= Rm && el === e;
   const h = z * Math.cos(el) - y * Math.sin(el);   // the direction's part along the camera's level forward
   const az = hit.az * Math.PI / 180 - Math.atan2(x, h);
   P.camEl = el;
@@ -3281,14 +3283,15 @@ function _nightSkyPlanetLayout(w, h) {
 // than NIGHTSKY_PLANET_FADE_OUTER (170 deg) from the view direction lie behind the observer, where
 // nothing else is drawn; they are pulled in to that radius with their bearing kept, and consecutive
 // such points are joined by an ARC of that circle, not a chord. That arc is what keeps the path
-// valid at every camera elevation down to exactly 0: as camEl -> 0 the visible part of the ring
+// valid at every camera elevation through 0: as camEl -> 0 the visible part of the ring
 // flattens into a straight line through the centre and the rest of it collapses into the far back,
 // where the bearing sweeps across the whole top half of the screen within a few degrees of azimuth.
-// Chords there cut across the sky; the arc follows it. Clamped points always sit on the upper half
-// of the screen (theta > 170 deg needs cos(az offset) < 0, so the camera-space "up" component
-// -sin(camEl)*cos(offset) is >= 0), so each arc is drawn inside canvas angles [-pi, 0] and can only
-// pass over the top, never the bottom - which also settles the one ambiguous case, camEl exactly 0,
-// where two neighbouring clamped points sit on opposite sides of the centre line.
+// Chords there cut across the sky; the arc follows it. Clamped points always sit within 90 deg of
+// the screen bearing of the pole nearer the view (the zenith from the horizon up, the nadir below;
+// with roll 0 the top or the bottom of the screen), so each arc passes on that side, never the
+// other - which also settles the one ambiguous case, camEl exactly 0, where two neighbouring clamped
+// points sit on opposite sides of the centre line. Looking down the ring encloses the ground, and
+// the sky is the disc without it (even-odd rule; the trace returns the rule for fill and clip).
 // The sky therefore never extends past the fisheye disc's own 170 deg radius; outside it the frame
 // stays ground-coloured at every elevation (at zoom 0.5x that disc is smaller than the canvas).
 function _nightSkyPlanetGroundColor() {
@@ -3298,19 +3301,23 @@ function _nightSkyDrawPlanetSkyGround(ctx, layout, w, h) {
   ctx.fillStyle = _nightSkyPlanetGroundColor();
   ctx.fillRect(0, 0, w, h);
   ctx.fillStyle = _nightSkySkyColor();
-  _nightSkyTracePlanetSkyPath(ctx, layout);
-  ctx.fill();
+  ctx.fill(_nightSkyTracePlanetSkyPath(ctx, layout));
 }
 // The sky region's closed outline (current path, not filled) - shared by the fill above and by
 // _nightSkyClipToSky, which uses it to hide the part of a setting Sun/Moon disc below the horizon.
 function _nightSkyTracePlanetSkyPath(ctx, layout) {
   const C = _nightSkyPlanet3D;
   const rClamp = C.FOCAL * NIGHTSKY_PLANET_FADE_OUTER * layout.scale;
+  // The pole nearer the view direction (the zenith from the horizon up, the nadir below it): the
+  // ring's clamped points lie on its side of the screen (within 90 deg of its screen bearing), and
+  // the arcs joining them pass on that side. Its bearing follows the roll, so a tilted view holds.
+  const down = C.camEl < 0, ps = down ? -1 : 1;
+  const pAngle = Math.atan2(-ps * C.UP[2], ps * C.RIGHT[2]);   // canvas y points down
   ctx.beginPath();
-  let prevAngle = null;   // canvas angle of the previous point, only while it was clamped
+  let prevRel = null;   // the previous point's bearing from pAngle, only while it was clamped
   // Starts at the view direction, so the clamped stretch behind the observer is always one run in
   // the middle of the loop rather than split between its start and end (closePath would then join
-  // those two halves with a straight chord instead of the arc over the top).
+  // those two halves with a straight chord instead of the arc).
   const az0 = C.camAz * 180 / Math.PI;
   for (let i = 0; i <= 360; i++) {
     const az = az0 + i;
@@ -3318,34 +3325,41 @@ function _nightSkyTracePlanetSkyPath(ctx, layout) {
     const theta = Math.acos(Math.max(-1, Math.min(1, _sd3Dot(v, C.FWD))));
     const lx = _sd3Dot(v, C.RIGHT), ly = _sd3Dot(v, C.UP);
     if (theta > NIGHTSKY_PLANET_FADE_OUTER) {
-      let angle = Math.atan2(-ly, lx);   // canvas y points down
-      // True angles lie in [-pi, 0] (upper half of the screen); a positive value is only roundoff
-      // in ly around 0 (camEl ~ 0), so snap it to whichever end of the range it sits next to.
-      if (angle > 0) angle = angle < Math.PI / 2 ? 0 : -Math.PI;
-      if (prevAngle === null) {
+      let rel = Math.atan2(-ly, lx) - pAngle;
+      rel = rel - 2 * Math.PI * Math.round(rel / (2 * Math.PI));
+      // true bearings lie within 90 deg of the pole's; more is roundoff (camEl ~ 0): to the nearer end
+      rel = Math.max(-Math.PI / 2, Math.min(Math.PI / 2, rel));
+      const angle = pAngle + rel;
+      if (prevRel === null) {
         const x = layout.cx + rClamp * Math.cos(angle), y = layout.cy + rClamp * Math.sin(angle);
         if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
       } else {
-        ctx.arc(layout.cx, layout.cy, rClamp, prevAngle, angle, angle < prevAngle);
+        ctx.arc(layout.cx, layout.cy, rClamp, pAngle + prevRel, angle, rel < prevRel);
       }
-      prevAngle = angle;
+      prevRel = rel;
     } else {
       const rho = Math.hypot(lx, ly);
       const k = rho > 1e-6 ? theta / rho : 1;
       const x = layout.cx + C.FOCAL * lx * k * layout.scale, y = layout.cy - C.FOCAL * ly * k * layout.scale;
       if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
-      prevAngle = null;
+      prevRel = null;
     }
   }
   ctx.closePath();
+  if (!down) return 'nonzero';
+  // Looking down the ring closes round the ground: the sky is the fisheye disc without it
+  ctx.moveTo(layout.cx + rClamp, layout.cy);
+  ctx.arc(layout.cx, layout.cy, rClamp, 0, 2 * Math.PI);
+  return 'evenodd';
 }
 // Clips the context to the sky above the horizon for the active sub-mode: the traced sky region in
 // Planetarium, the sky circle in Sky Map. Callers wrap it in save()/restore().
 function _nightSkyClipToSky(ctx, layout) {
   ctx.beginPath();
-  if (nightSkySubmode === 'planetarium') _nightSkyTracePlanetSkyPath(ctx, layout);
+  let rule = 'nonzero';
+  if (nightSkySubmode === 'planetarium') rule = _nightSkyTracePlanetSkyPath(ctx, layout);
   else ctx.arc(layout.cx, layout.cy, layout.R, 0, 2 * Math.PI);
-  ctx.clip();
+  ctx.clip(rule);
 }
 
 // Generic bisection: given a way to evaluate a point (returning at least {az,el}) at any fraction t
@@ -4492,7 +4506,7 @@ function _nightSkyDrawPlanetarium(ctx, w, h, fieldPass) {
       dAz = Math.max(-CAP, Math.min(CAP, dAz * D2R));          // near the zenith azimuths spread: no spin
       const dEl = Math.max(-CAP, Math.min(CAP, (p0.el - p1.el) * D2R));
       _nightSkyPlanet3D.camAz += dAz;
-      _nightSkyPlanet3D.camEl = Math.max(0, Math.min(Math.PI / 2 - 0.02, _nightSkyPlanet3D.camEl + dEl));
+      _nightSkyPlanet3D.camEl = Math.max(-NIGHTSKY_PLANET_EL_MAX, Math.min(NIGHTSKY_PLANET_EL_MAX, _nightSkyPlanet3D.camEl + dEl));
       _nightSkyUpdatePlanetCamera();
       _nightSkyDrawSoon();
       return;
@@ -4500,7 +4514,7 @@ function _nightSkyDrawPlanetarium(ctx, w, h, fieldPass) {
     // Divided by zoom so the sky keeps following the pointer at 8x instead of racing past it.
     const z = _nightSkyPlanet3D.zoom;
     _nightSkyPlanet3D.camAz -= dx * 0.005 / z;
-    _nightSkyPlanet3D.camEl = Math.max(0, Math.min(Math.PI / 2 - 0.02, _nightSkyPlanet3D.camEl + dy * 0.004 / z));
+    _nightSkyPlanet3D.camEl = Math.max(-NIGHTSKY_PLANET_EL_MAX, Math.min(NIGHTSKY_PLANET_EL_MAX, _nightSkyPlanet3D.camEl + dy * 0.004 / z));
     _nightSkyUpdatePlanetCamera();
     _nightSkyDrawSoon();
   }

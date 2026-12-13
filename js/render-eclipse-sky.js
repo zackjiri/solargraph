@@ -293,8 +293,7 @@ function _eclSkyPaintBackground(ctx, L) {
     const g = ctx.createRadialGradient(z.x, z.y, 0, z.x, z.y, r);
     g.addColorStop(0, C.zen); g.addColorStop(1, C.hor);
     ctx.fillStyle = g;
-    _nightSkyTracePlanetSkyPath(ctx, L);
-    ctx.fill();
+    ctx.fill(_nightSkyTracePlanetSkyPath(ctx, L));
     // the grid and the compass in SKY's own colours (Night Sky's follow the theme, black on a light
     // theme, lost on SKY's night sky)
     ctx.lineWidth = 1;
