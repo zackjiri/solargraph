@@ -177,6 +177,7 @@ The two *in the arcs* entries come from drawing each day as one line at the day'
    - Save your work with `Export` under Preset, and reload it later with `Import`.
 4. **Eclipse** - pick an event in the Catalog (or a band in one of the Visualization's sky modes), then scrub the time slider or press play, which starts from the time on the slider; click the speed label to change the rate. `Load gallery` marks the moments of real photographs, `Find the greatest point` moves you to where the eclipse was deepest. The globe button in the corner opens the eclipse map, where a click picks a new place; the time zones and their search work there too.
 5. **Night Sky** - opens in the Planetarium at the current moment; drag to look around (the sky follows the cursor, and scrolling zooms towards it) and switch to `Sky Map`, `Orbit` or `Sun Graph` with the wheel picker. Play's speed is set on the ring around it: click or drag along its sides, or click the label to step. The crosshair locks the view on an RA/Dec point, the magnifier finds an object, and the eyepiece button shows what a telescope or a camera would frame. Under Display, `Mag ≤` sets the faintest objects, `Atmosphere` turns on the real sky (a yellow bar says when it is off) with `Bortle scale` for the site's light pollution, and `Only naked eye` off adds Uranus and Neptune. The `Catalog` above lists the astrophotographs.
+6. **On a phone** - the app opens in a compact layout, best held sideways: the controls sit in a strip at the edge, the side panels open from its buttons, the info panels from their `i`, and a finger held still on a canvas reads values like a mouse cursor. Added to the Home Screen it runs full screen.
 
 ---
 
@@ -191,7 +192,7 @@ The two *in the arcs* entries come from drawing each day as one line at the day'
 - **No stars in Night Sky** - with `Atmosphere` on, the sky shows only what the eye would see: nothing by day, few stars in twilight, under a bright Moon or in a light-polluted sky. Move the time into the night or switch `Atmosphere` off, and check `Mag ≤`: it starts at 6, and deep sky objects follow the same limit, so most Messier objects need `6+`.
 - **Search picked an object but the view did not turn** - it is below the horizon; its rise time is in the info panel. An object framed in red never rises at the chosen place.
 - **Uranus or Neptune missing** - switch `Only naked eye` off under `Planets`. With `Atmosphere` on, Neptune stays hidden: it is too faint for the eye.
-- **On a phone** - the layout stacks below ~640 px, but fine calibration is much easier on a tablet or desktop.
+- **On a phone** - everything works in the compact layout, but fine calibration is much easier on a tablet or desktop. On a small tablet the phone icon next to `i` switches to the compact layout, `Full layout` in its menu switches back.
 - **Warp tool ignores `Use L1 preset`** - opened straight from the folder, the page cannot read `presets.json`; press `Load presets.json` in the red box once, or open it over http.
 - **Changes don't show up** - this is static HTML and JavaScript with no build step; a hard refresh clears most stale state.
 
