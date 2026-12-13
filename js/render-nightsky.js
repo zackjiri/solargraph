@@ -4090,6 +4090,12 @@ function _nightSkyDrawCatalogFrame(ctx, layout, trailsDone) {
 // element share #canvasContainer's top-left origin - see #nightSkyCanvas/#nightSkyFrameThumb,
 // both position:absolute;inset-anchored there).
 const NIGHTSKY_FRAME_THUMB_SIZE = 250, NIGHTSKY_FRAME_THUMB_GAP = 14;
+// The thumbnail's side: 250px, on a phone (compact layout) a fifth of the canvas's shorter side
+function _nsFrameThumbSize() {
+  if (typeof _cmpIsOn !== 'function' || !_cmpIsOn()) return NIGHTSKY_FRAME_THUMB_SIZE;
+  const c = document.getElementById('canvasContainer');
+  return Math.max(56, Math.min(NIGHTSKY_FRAME_THUMB_SIZE, Math.round(Math.min(c.clientWidth, c.clientHeight) / 5)));
+}
 // Liang-Barsky line-clipping test, reused here just for its "does this segment touch this box"
 // boolean - standard, exact (not an approximation) for whether a finite segment intersects an
 // axis-aligned box, including the segment ending up fully inside it.
@@ -4110,7 +4116,7 @@ function _segIntersectsBox(x0, y0, x1, y1, bx0, by0, bx1, by1) {
 // The four outside positions round a bounding box, in the order tried: right, left, below, above;
 // each centred on the box along its side and kept on-screen there.
 function _nightSkyThumbSides(bx0, by0, bx1, by1, w, h) {
-  const S = NIGHTSKY_FRAME_THUMB_SIZE, G = NIGHTSKY_FRAME_THUMB_GAP;
+  const S = _nsFrameThumbSize(), G = NIGHTSKY_FRAME_THUMB_GAP;
   const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
   const vCenter = clamp((by0 + by1) / 2 - S / 2, 0, h - S);   // kept on-screen; never moved past the frame's own edge
   const hCenter = clamp((bx0 + bx1) / 2 - S / 2, 0, w - S);
@@ -4139,7 +4145,7 @@ function _nightSkyOutlineThumbPlace(layout, w, h) {
     const side = sides.find((s) => s.fits);
     if (side) return side;
   }
-  const S = NIGHTSKY_FRAME_THUMB_SIZE, n = pts.length;
+  const S = _nsFrameThumbSize(), n = pts.length;
   const segs = [];
   for (let i = 0; i < n; i++) if (pts[i] && pts[(i + 1) % n]) segs.push([pts[i], pts[(i + 1) % n]]);
   const z = _nightSkyActiveFrame.kind === 'allsky' ? _nightSkyPlanetProject(layout, 0, 90) : { visible: false };
@@ -4165,6 +4171,7 @@ function _nightSkyUpdateFrameThumb(layout, w, h) {
     const place = _nightSkyOutlineThumbPlace(layout, w, h);
     if (!place) { el.style.display = 'none'; return; }
     if (el.src.indexOf(f.thumbnail) === -1) el.src = f.thumbnail;   // avoid re-decoding on every redraw
+    el.style.width = el.style.height = _nsFrameThumbSize() + 'px';
     el.style.left = place.left + 'px';
     el.style.top = place.top + 'px';
     el.style.display = 'block';
@@ -4215,7 +4222,7 @@ function _nightSkyUpdateFrameThumb(layout, w, h) {
 
   if (el.src.indexOf(f.thumbnail) === -1) el.src = f.thumbnail;   // avoid re-decoding on every redraw
 
-  const S = NIGHTSKY_FRAME_THUMB_SIZE;
+  const S = _nsFrameThumbSize();
   const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
   const outsideSides = _nightSkyThumbSides(bx0, by0, bx1, by1, w, h);
   let chosen = outsideSides.find((s) => s.fits);
@@ -4241,6 +4248,7 @@ function _nightSkyUpdateFrameThumb(layout, w, h) {
     // made: never re-overlap the frame's own boundary to force an on-screen fit.
     chosen = outsideSides.reduce((a, b) => (b.room > a.room ? b : a));
   }
+  el.style.width = el.style.height = _nsFrameThumbSize() + 'px';
   el.style.left = chosen.left + 'px';
   el.style.top = chosen.top + 'px';
   el.style.display = 'block';

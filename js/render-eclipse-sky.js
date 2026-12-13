@@ -198,7 +198,7 @@ function _eclSkyEvents() {
     .sort((a, b) => (a.year - b.year) || (a.dayMonth - b.dayMonth) || (a.dayDay - b.dayDay));
 }
 function _eclSkyBands() {
-  const key = [LAT, hemisphere, LONG, lonHemisphere, _eclSkyKind, _eclipseCatalogTypeFilter, _eclipseCatalogPenumbral, _eclipseYearRange.from, _eclipseYearRange.to].join('|');
+  const key = [LAT, hemisphere, LONG, lonHemisphere, _eclSkyKind, _eclipseCatalogTypeFilter, _eclipseCatalogPenumbral, _eclipseCatalogTypeSet ? [..._eclipseCatalogTypeSet].sort().join('+') : '', _eclipseYearRange.from, _eclipseYearRange.to].join('|');
   if (_eclSkyCache.key === key) return _eclSkyCache.bands;
   const bands = [];
   // the type seen from the Location (the band's typeLocal), as CATALOG's MY LOCATION

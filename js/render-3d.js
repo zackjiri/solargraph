@@ -1324,6 +1324,8 @@ document.getElementById('btn3DTheater').addEventListener('click', () => {
 // enterTheater3D()/enterSunGraph()/enterSkyDome() directly, no per-button listener needed here.)
 // Click on the 3D preview canvas: enter theater
 document.getElementById('can3d').addEventListener('click', () => {
+  // not on a phone (layout-compact.js): there the 3D Model is a view of its own in the menu
+  if (typeof _cmpIsOn === 'function' && _cmpIsOn()) return;
   if (!theaterMode3D) enterTheater3D();
 });
 // Click on the theater placeholder (shown when theater is active): exit theater

@@ -1127,6 +1127,12 @@ function makeWheelPicker(el, { labelAt, step, itemW, onCommit }) {
   }
 
   let pid = null, x0 = 0, applied = 0, movedPx = 0;
+  // drawn again when its width changes (a wheel first drawn while hidden or before the layout
+  // settled would keep its current item off centre)
+  let lastW = el.clientWidth;
+  if (window.ResizeObserver) new ResizeObserver(() => {
+    if (el.clientWidth && el.clientWidth !== lastW && pid === null) { lastW = el.clientWidth; render(); }
+  }).observe(el);
 
   el.addEventListener('pointerdown', (e) => {
     pid = e.pointerId; x0 = e.clientX; applied = 0; movedPx = 0;

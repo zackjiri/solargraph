@@ -463,12 +463,81 @@ for (const n of ['_modeWheel', '_eclipseSubWheel', '_eclSkyModeWheel', '_nightSk
   try { const w = (0, eval)(n); if (w && typeof w.render === 'function') w.render(); } catch (e) { /* that wheel's script is absent */ }
 }
 
+// ── The view (the second level: Image, Sun Graph, Catalog...) as an icon top right ──
+// The icon shows the current view with a chevron (it changes on a tap); a tap lists the mode's
+// views (#cmpViewMenu) and a choice goes by the address. The mode's own wheel (third level)
+// stays on the canvas.
+const CMP_VIEWS = {
+  analyzer: [['3D Model', '3d', 'analyzer/3d-model'], ['Image', 'image', 'analyzer/image'], ['Sun Graph', 'sungraph', 'analyzer/sun-graph'], ['Sky Dome', 'dome', 'analyzer/sky-dome']],
+  eclipse: [['Catalog', 'catalog', 'eclipse/catalog'], ['Visualization', 'vis', 'eclipse/visualization']],
+  'night-sky': [['Catalog', 'catalog', 'night-sky/catalog'], ['Visualization', 'vis', 'night-sky/visualization']],
+};
+const _cmpSvg = (k, cls) => '<svg class="' + cls + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + CMP_ICO[k] + '</svg>';
+(function () {
+  const b = document.createElement('button');
+  b.id = 'cmpViewBtn'; b.setAttribute('aria-haspopup', 'menu'); b.setAttribute('aria-expanded', 'false');
+  document.getElementById('cmpBtnMode').after(b);   // in the bar, always right after the menu
+  const m = document.createElement('div');
+  m.id = 'cmpViewMenu'; m.setAttribute('role', 'menu');
+  document.body.appendChild(m);
+  b.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const open = !m.classList.contains('open');
+    if (open) {
+      _cmpMenuClose(); _cmpPanelClose(); _cmpViewMenuFill();
+      // the list hangs under the button (portrait) or beside it (landscape)
+      const r = b.getBoundingClientRect();
+      if (_cmpLandscape()) { m.style.left = Math.round(r.right + 6) + 'px'; m.style.top = Math.round(r.top) + 'px'; }
+      else { m.style.left = Math.round(Math.max(8, Math.min(r.left, innerWidth - 198))) + 'px'; m.style.top = Math.round(r.bottom + 4) + 'px'; }
+    }
+    m.classList.toggle('open', open); b.setAttribute('aria-expanded', String(open));
+  });
+  m.addEventListener('click', (e) => {
+    const it = e.target.closest('[data-cmp-view]');
+    if (!it) return;
+    e.stopPropagation();
+    _cmpViewMenuClose();
+    let r = it.dataset.cmpView;
+    if (r === 'eclipse/visualization') r += '/' + (typeof _eclipseActiveEvent !== 'undefined' && _eclipseActiveEvent ? _eclipseActiveEvent.id : 'planetarium');
+    if (location.hash !== '#' + r) location.hash = '#' + r;
+  });
+  document.addEventListener('click', (e) => { if (!e.target.closest('#cmpViewMenu, #cmpViewBtn')) _cmpViewMenuClose(); });
+})();
+function _cmpViewMenuClose() {
+  document.getElementById('cmpViewMenu').classList.remove('open');
+  document.getElementById('cmpViewBtn').setAttribute('aria-expanded', 'false');
+}
+function _cmpViewCurrent() {
+  const p = typeof _routeViewParts === 'function' ? _routeViewParts() : [];
+  return p.length > 1 ? p[0] + '/' + p[1] : '';
+}
+function _cmpViewMenuFill() {
+  const views = CMP_VIEWS[_cmpMode()] || [], cur = _cmpViewCurrent();
+  document.getElementById('cmpViewMenu').innerHTML = '<div class="cmp-menu-label">View</div>' + views.map(([name, ico, r]) =>
+    '<button class="cmp-menu-item' + (r === cur ? ' active' : '') + '" role="menuitem" data-cmp-view="' + r + '">' + _cmpSvg(ico, 'cmp-ico') + name + '</button>').join('');
+}
+function _cmpViewSync() {
+  const b = document.getElementById('cmpViewBtn');
+  const views = _cmpIsOn() ? CMP_VIEWS[_cmpMode()] : null, cur = _cmpViewCurrent();
+  const v = views && views.find(([, , r]) => r === cur);
+  document.body.classList.toggle('cmp-has-view', !!v);
+  if (!v) { _cmpViewMenuClose(); return; }
+  if (b.dataset.view !== cur) {
+    b.dataset.view = cur;
+    b.title = v[0] + ' · tap to change the view'; b.setAttribute('aria-label', b.title);
+    b.innerHTML = _cmpSvg(v[1], 'cmp-view-ico') + '<svg class="cmp-view-more" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>';
+  }
+}
+window.addEventListener('hashchange', () => setTimeout(_cmpViewSync, 0));
+setInterval(() => { if (_cmpIsOn()) _cmpViewSync(); }, 1000);
+
 // ── Phone controls ──
 // Portrait: the mode's own wheel (Planetarium/Sky Map, Sky Dome's projections, Eclipse's sky modes)
 // stands in a row under the view's wheel (body.cmp-has-sub, its top in --cmp-sub-top); the
 // controls along the bottom (Night Sky's time box, Eclipse's slider row) give the rotate hint its
 // height (--cmp-bottom-used)
 function _cmpSyncSub() {
+  if (typeof _cmpViewSync === 'function') _cmpViewSync();
   const sub = [...document.querySelectorAll('#canvasContainer > .wheel-row')].some((e) => e.getClientRects().length);
   const on = _cmpIsOn() && !_cmpLandscape() && sub;
   if (document.body.classList.contains('cmp-has-sub') !== on) document.body.classList.toggle('cmp-has-sub', on);
@@ -482,6 +551,14 @@ function _cmpSyncSub() {
     if (e && e.getClientRects().length) used = Math.max(used, innerHeight - e.getBoundingClientRect().top);
   }
   document.body.style.setProperty('--cmp-bottom-used', Math.round(used) + 'px');
+  // EQ lock: above the eclipse row's top or the Play button's speed label, whichever is higher
+  const er = document.getElementById('eclipseSliderRow'), cc = document.getElementById('canvasContainer');
+  if (er && er.getClientRects().length) {
+    let top = er.getBoundingClientRect().top;
+    const sp = document.getElementById('eclipseSpeedBox');
+    if (sp && sp.getClientRects().length) top = Math.min(top, sp.getBoundingClientRect().top);
+    document.body.style.setProperty('--cmp-eq-bottom', Math.round(cc.getBoundingClientRect().bottom - top + 8) + 'px');
+  }
 }
 for (const e of document.querySelectorAll('#canvasContainer > .wheel-row')) new MutationObserver(() => _cmpSyncSub()).observe(e, { attributes: true, attributeFilter: ['class', 'style', 'hidden'] });
 window.addEventListener('resize', () => _cmpSyncSub());
@@ -507,12 +584,57 @@ function _cmpFilterSelect(group) {
   new MutationObserver(sync).observe(group, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['class', 'style', 'hidden'] });
   sync();
 }
-document.querySelectorAll('.catalog-type-filter').forEach(_cmpFilterSelect);
+document.querySelectorAll('.catalog-type-filter:not(#eclipseCatalogTypeFilter)').forEach(_cmpFilterSelect);
+// The eclipse types as a dropdown of checkboxes (_eclipseCatalogTypeSet): any set of types, so the
+// penumbral ones can be left out; ALL ticks every type. The types offered are the buttons shown
+// (annular only with solar, penumbral only with lunar).
+(function () {
+  const group = document.getElementById('eclipseCatalogTypeFilter');
+  if (!group) return;
+  const wrap = document.createElement('div'); wrap.className = 'cmp-type-checks';
+  const btn = document.createElement('button'); btn.type = 'button'; btn.className = 'cmp-filter-select cmp-type-btn';
+  btn.title = 'Eclipse types: tick the ones to show'; btn.setAttribute('aria-haspopup', 'true'); btn.setAttribute('aria-expanded', 'false');
+  const list = document.createElement('div'); list.className = 'cmp-type-list';
+  wrap.append(btn, list); group.after(wrap);
+  const shown = () => [...group.querySelectorAll('.ns-btn')].filter((b) => b.dataset.type !== 'all' && !b.hidden && b.style.display !== 'none').map((b) => [b.dataset.type, b.textContent.trim()]);
+  const ticked = (types) => {   // the set in effect: the phone's ticks, else what the buttons mean
+    if (_eclipseCatalogTypeSet) return types.filter((t) => _eclipseCatalogTypeSet.has(t));
+    return types.filter((t) => (t === 'hybrid') || _eclipseTypePasses(t));
+  };
+  const sync = () => {
+    const types = shown(), on = ticked(types.map(([t]) => t)), all = on.length === types.length;
+    const off = types.filter(([t]) => !on.includes(t));
+    btn.textContent = all ? 'ALL' : off.length === 1 && types.length > 2 ? 'ALL − ' + off[0][1] : types.filter(([t]) => on.includes(t)).map(([, n]) => n).join(', ');
+    list.innerHTML = '<label><input type="checkbox" data-t="all"' + (all ? ' checked' : '') + '> ALL</label>'
+      + types.map(([t, n]) => '<label><input type="checkbox" data-t="' + t + '"' + (on.includes(t) ? ' checked' : '') + '> ' + n + '</label>').join('');
+  };
+  const apply = (set) => { _eclipseCatalogTypeSet = set; sync(); _eclipseOnFiltersChanged(); };
+  list.addEventListener('change', (e) => {
+    const t = e.target.dataset.t, types = shown().map(([x]) => x);
+    if (t === 'all') return apply(new Set(types));   // ALL ticks every type
+    const set = new Set(ticked(types));
+    if (e.target.checked) set.add(t); else set.delete(t);
+    if (!set.size) set.add(t);   // at least one stays ticked
+    apply(set);
+  });
+  btn.addEventListener('click', (e) => { e.stopPropagation(); btn.setAttribute('aria-expanded', String(wrap.classList.toggle('open'))); });
+  document.addEventListener('click', (e) => { if (!wrap.contains(e.target)) { wrap.classList.remove('open'); btn.setAttribute('aria-expanded', 'false'); } });
+  new MutationObserver(sync).observe(group, { subtree: true, attributes: true, attributeFilter: ['class', 'style', 'hidden'] });
+  sync();
+})();
 // Night Sky's time box height, for the round buttons that stand above it in portrait
 (function () {
   const tw = document.getElementById('nightSkyTimeWrap');
   if (!tw) return;
-  new ResizeObserver(() => document.body.style.setProperty('--cmp-tb-h', Math.round(tw.getBoundingClientRect().height) + 'px')).observe(tw);
+  // --cmp-tb-h: the whole block (fold arrow, atmosphere note, box); --cmp-tbox-h: the box alone, for
+  // the buttons on the right, beside the arrow and the note
+  const box = document.getElementById('nightSkyTimeBox');
+  const ro = new ResizeObserver(() => {
+    const r = tw.getBoundingClientRect();
+    document.body.style.setProperty('--cmp-tb-h', Math.round(r.height) + 'px');
+    if (box) document.body.style.setProperty('--cmp-tbox-h', Math.round(r.bottom - box.getBoundingClientRect().top) + 'px');
+  });
+  ro.observe(tw); if (box) ro.observe(box);
 })();
 // The globe's modes and legend: shown, and put away by a button (this visit's choice)
 (function () {
@@ -528,7 +650,10 @@ document.querySelectorAll('.catalog-type-filter').forEach(_cmpFilterSelect);
     const any = LEG.some((id) => { const e = document.getElementById(id); return e && getComputedStyle(e).display !== 'none'; });
     if (b.hidden !== !any) b.hidden = !any;
   };
-  b.addEventListener('click', () => { win.classList.toggle('cmp-lpz-off'); b.setAttribute('aria-pressed', String(!win.classList.contains('cmp-lpz-off'))); });
+  b.addEventListener('click', () => {
+    win.classList.toggle('cmp-lpz-off'); b.setAttribute('aria-pressed', String(!win.classList.contains('cmp-lpz-off')));
+    if (typeof _locPickRequest === 'function') _locPickRequest();   // the scale bar goes with the legend
+  });
   new MutationObserver(sync).observe(win, { attributes: true, attributeFilter: ['class'] });
   for (const id of LEG) { const e = document.getElementById(id); if (e) new MutationObserver(sync).observe(e, { attributes: true, attributeFilter: ['class', 'style', 'hidden'] }); }
   sync();

@@ -1219,6 +1219,8 @@ function _locPickDraw() {
 const LOC_PICK_SCALE_MAX_PX = 120, LOC_PICK_EARTH_KM = 6371;
 function _locPickScaleBar(V, w, h) {
   if (_locPick.ecl) return null;
+  // on a phone the scale goes with the legend it stands on (layout-compact.js: .cmp-lpz-off)
+  if (document.getElementById('locPickWin').classList.contains('cmp-lpz-off')) return null;
   const pxKm = V.R / LOC_PICK_EARTH_KM, maxKm = LOC_PICK_SCALE_MAX_PX / pxKm;
   const p = Math.pow(10, Math.floor(Math.log10(maxKm))), m = [5, 2, 1].find(f => f * p <= maxKm);
   const km = Number((m * p).toPrecision(3));

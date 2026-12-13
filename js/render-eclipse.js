@@ -1280,6 +1280,7 @@ function exitEclipse() {
 let _eclipseCatalogKinds = { solar: true, lunar: true };   // the Sun / blood-Moon tiles of the filter bar
 let _eclipseCatalogGalleryOnly = false;   // the gallery tile: only the events with a photo gallery
 let _eclipseCatalogTypeFilter = 'all';    // 'all' | 'total' | 'partial' | 'annular' | 'penumbral' (_eclipseTypePasses)
+let _eclipseCatalogTypeSet = null;       // the phone's checkbox list (layout-compact.js _cmpTypeChecks): the types ticked; null: the buttons' choice
 let _eclipseCatalogPenumbral = false;     // PENUMBRAL's state: off (struck through) ALL leaves the penumbral eclipses out, on ALL takes them in
 // From/To years, inclusive, shared by CATALOG and SKY (the two-handle range in the filter bar);
 // set to the catalog's whole span once the event scripts have loaded (_eclipseYearRangeInit)
@@ -1292,6 +1293,8 @@ function _eclipseYearBounds() {
 // the type filter. ALL takes the penumbral ones in only while PENUMBRAL's state is on. A hybrid
 // passes TOTAL and ANNULAR.
 function _eclipseTypePasses(type) {
+  const S = _eclipseCatalogTypeSet;
+  if (S) return S.has(type) || (type === 'hybrid' && (S.has('total') || S.has('annular')));
   const f = _eclipseCatalogTypeFilter;
   if (f === 'all') return type !== 'penumbral' || _eclipseCatalogPenumbral;
   return type === f || (type === 'hybrid' && (f === 'total' || f === 'annular'));
@@ -1436,6 +1439,7 @@ document.getElementById('eclipseCatalogTypeFilter').addEventListener('click', (e
   // PENUMBRAL is a type with a state: off, a click turns it on and shows the penumbral eclipses;
   // on, a click turns it off and shows ALL (without them). The other types leave the state as it is.
   const t = btn.dataset.type;
+  _eclipseCatalogTypeSet = null;   // a button's choice replaces the phone's ticks
   if (t === 'penumbral') {
     _eclipseCatalogPenumbral = !_eclipseCatalogPenumbral;
     _eclipseCatalogTypeFilter = _eclipseCatalogPenumbral ? 'penumbral' : 'all';
