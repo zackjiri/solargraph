@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="512" height="512">
+  <!-- The app icon as a vector, without rounded corners (app-icon.svg has them): the same drawing as tools/app-icon.py (keep the two in step).
+       A dusk sky, the top of the Sun's path rising from a dark hill, the Sun with a soft glow. -->
+  <defs>
+    <clipPath id="frame"><rect width="100" height="100"/></clipPath>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#101630"/>
+      <stop offset="0.6" stop-color="#402c5c"/>
+      <stop offset="1" stop-color="#d6683a"/>
+    </linearGradient>
+    <linearGradient id="path" gradientUnits="userSpaceOnUse" x1="-18" y1="0" x2="110" y2="0">
+      <stop offset="0" stop-color="#ff9628"/>
+      <stop offset="0.765" stop-color="#ffd65a"/>
+      <stop offset="1" stop-color="#ffb640"/>
+    </linearGradient>
+    <radialGradient id="glow">
+      <stop offset="0" stop-color="#ffc85a" stop-opacity="0.5"/>
+      <stop offset="0.45" stop-color="#ffc85a" stop-opacity="0.35"/>
+      <stop offset="1" stop-color="#ffc85a" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <g clip-path="url(#frame)">
+    <rect width="100" height="100" fill="url(#sky)"/>
+    <path d="M-18 98A64 64 0 0 1 110 98" fill="none" stroke="url(#path)" stroke-width="10" stroke-linecap="round"/>
+    <circle cx="79.9" cy="43.7" r="30" fill="url(#glow)"/>
+    <circle cx="79.9" cy="43.7" r="12" fill="#ffec96"/>
+    <circle cx="30" cy="165" r="95" fill="#0c0e16"/>
+  </g>
+</svg>
