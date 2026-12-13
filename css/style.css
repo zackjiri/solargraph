@@ -4554,12 +4554,9 @@
   }
   body.compact {
     --cmp-strip: calc(48px + env(safe-area-inset-left));
-    /* the top edge the bar and the sheets keep clear: the status bar, and from the Home Screen in
-       portrait 8 px more, past the system's soft edge effect under the status bar (iOS 26) */
+    /* the top edge the bar, menus and sheets keep clear (the status bar or the notch); one value
+       to adjust, e.g. for the Home Screen app (body.cmp-standalone) */
     --cmp-sat: env(safe-area-inset-top);
-  }
-  body.compact.cmp-standalone:not(.cmp-landscape) {
-    --cmp-sat: calc(env(safe-area-inset-top) + 8px);
   }
   body.compact #cmpBar {
     display: flex; align-items: center; gap: 2px; flex: 0 0 auto;
