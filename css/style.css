@@ -4554,9 +4554,13 @@
   }
   body.compact {
     --cmp-strip: calc(48px + env(safe-area-inset-left));
-    /* the top edge the bar, menus and sheets keep clear (the status bar or the notch); one value
-       to adjust, e.g. for the Home Screen app (body.cmp-standalone) */
+    /* the top edge the bar, menus and sheets keep clear: the status bar or the notch, and in the
+       Home Screen app in portrait 30 px more: iOS 26 blurs and darkens a band there, about 44 pt
+       under the status bar, whatever the page does (measured on an iPhone) */
     --cmp-sat: env(safe-area-inset-top);
+  }
+  body.compact.cmp-standalone:not(.cmp-landscape) {
+    --cmp-sat: calc(env(safe-area-inset-top) + 30px);
   }
   body.compact #cmpBar {
     display: flex; align-items: center; gap: 2px; flex: 0 0 auto;
@@ -4582,6 +4586,8 @@
   /* the notch and the home bar: the canvas and its corner controls stay clear of them */
   body.compact .main-area { padding-right: env(safe-area-inset-right); padding-bottom: env(safe-area-inset-bottom); }
   /* light theme from the Home Screen: the status bar's text is white, so its band stays dark */
+  /* turning the phone: the canvas area is hidden while the size settles (index.html) */
+  body.compact.rsz-hold #canvasContainer { opacity: 0; }
   body.compact.light #cmpBar { background-image: linear-gradient(to bottom, #0a0c0f 0, #0a0c0f env(safe-area-inset-top, 0px), transparent env(safe-area-inset-top, 0px)); }
   body.compact.light.cmp-landscape #cmpBar { background-image: none; }
   body.compact.cmp-landscape #cmpBar {
