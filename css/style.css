@@ -293,24 +293,35 @@
      each field allows (measured, not guessed), so the whole bar still fits on one line at tablet
      width instead of wrapping to a second row. */
   body.view-gallery #readout { display: none; }   /* Gallery: nothing to read out (render-route.js) */
-  /* Gallery: ‹ caption › at the canvas's bottom centre (js/gallery-nav.js); the caption's blocks
-     told apart by their colour, not by separators */
+  /* Gallery (js/gallery-nav.js): the caption at the canvas's bottom edge, its blocks told apart by
+     their colour, not by separators; ‹ › at the canvas's left and right edges, half way up where the
+     photo leaves room at its sides (.side), otherwise in the bottom corners beside the caption.
+     --gn-b: the bottom offset, --gn-h: the arrows' size. */
   #galNav {
-    position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); z-index: 12;
-    display: flex; align-items: center; gap: 6px; max-width: calc(100% - 24px);
+    --gn-b: 4px; --gn-h: 32px;
+    position: absolute; inset: 0; z-index: 12; pointer-events: none;
     font-family: var(--mono); font-size: 11px; letter-spacing: 0.06em; cursor: default;
   }
+  #galNav > * { pointer-events: auto; position: absolute; }
+  #galNavCap { left: 50%; transform: translateX(-50%); max-width: calc(100% - 2 * var(--gn-h) - 28px);
+    bottom: calc(var(--gn-b) + (var(--gn-h) - 23px) / 2); }
+  #galNav.side #galNavCap { bottom: var(--gn-b); max-width: calc(100% - 16px); }
+  #btnGalNavPrev { left: 8px; bottom: var(--gn-b); }
+  #btnGalNavNext { right: 8px; bottom: var(--gn-b); }
+  #galNav.side .gal-nav-btn { bottom: auto; top: 50%; transform: translateY(-50%); }
+  #galNav.side #btnGalNavPrev { left: var(--gn-x, 8px); }
+  #galNav.side #btnGalNavNext { right: var(--gn-x, 8px); }
   #galNav[hidden], body:not(.view-gallery) #galNav { display: none; }
   #galNavCap {
-    display: flex; min-width: 0; border-radius: var(--radius-sm); overflow: hidden;
+    display: flex; min-width: 0; height: 23px; box-sizing: border-box; border-radius: var(--radius-sm); overflow: hidden;
     box-shadow: 0 1px 6px rgba(0,0,0,0.45); white-space: nowrap;
   }
-  #galNavCap > span { padding: 5px 9px; }
+  #galNavCap > span { padding: 0 9px; display: flex; align-items: center; }
   #galNavGen { background: rgba(232,160,32,0.92); color: #15181d; font-weight: bold; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
   #galNavNum { background: rgba(32,160,232,0.92); color: #fff; font-weight: bold; }
   #galNavView { background: rgba(15,19,24,0.88); color: var(--text); }
   .gal-nav-btn {
-    flex: 0 0 auto; width: 32px; height: 32px; padding: 0 0 3px; border-radius: 50%;
+    width: var(--gn-h); height: var(--gn-h); padding: 0 0 3px; border-radius: 50%;
     display: flex; align-items: center; justify-content: center;
     font-size: 24px; line-height: 1; color: #fff; cursor: pointer;
     background: rgba(15,19,24,0.75); border: 1px solid rgba(255,255,255,0.35);
@@ -318,9 +329,13 @@
   }
   .gal-nav-btn:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
   .gal-nav-btn:disabled { opacity: 0.3; cursor: default; }
-  body.compact #galNav { bottom: calc(10px + env(safe-area-inset-bottom)); }
+  body.compact #galNav { --gn-b: calc(4px + env(safe-area-inset-bottom)); --gn-h: 40px; }
   body.compact.cmp-panel-left #galNav { display: none; }   /* the list itself is open */
-  body.compact.view-ecl-catalog #readout { display: none; }   /* Eclipse's Catalog: nothing to read out, the tiles get its line */
+  /* Eclipse's Catalog and its sky (all eclipses): nothing to read out, the view gets its line (over
+     the landscape's body.compact.cmp-landscape:not(.view-gallery) rules for the readout) */
+  body.compact.compact.view-ecl-catalog:not(.view-gallery) #readout,
+  body.compact.cmp-landscape.view-ecl-sky:not(.view-gallery) #readout { display: none; }   /* (portrait sky: its line keeps the gap under the mode wheel) */
+  body.compact.cmp-landscape:is(.view-ecl-catalog, .view-ecl-sky):not(.view-gallery) .main-area { padding-bottom: env(safe-area-inset-bottom); }
   /* the Catalog's small square tiles (kinds, gallery) with a finger-sized touch area */
   body.compact :is(.eclipse-kind-tile, #btnEclipseCatalogGallery, #btnEclipsePlay) { position: relative; }
   body.compact :is(.eclipse-kind-tile, #btnEclipseCatalogGallery, #btnEclipsePlay)::after { content: ''; position: absolute; inset: -5px -3px; }
@@ -333,8 +348,8 @@
   body.compact :is(#btnSkyDomePlanetImgToggle, #btnSkyDomePano)::after { content: ''; position: absolute; inset: -5px; }
   /* the photo list's rows big enough for a finger */
   body.compact #galleryPanel .radio-row { min-height: 38px; }
-  body.compact:has(#cmpRotateHint.on) #galNav { bottom: calc(60px + env(safe-area-inset-bottom)); }   /* above the "turn the phone" hint */
-  body.compact .gal-nav-btn { width: 40px; height: 40px; font-size: 28px; }
+  body.compact:has(#cmpRotateHint.on) #galNav { --gn-b: calc(58px + env(safe-area-inset-bottom)); }   /* above the "turn the phone" hint */
+  body.compact .gal-nav-btn { font-size: 28px; }
   .readout {
     display: flex;
     gap: 3px;
@@ -5172,7 +5187,9 @@
     display: flex; align-items: center; justify-content: center; flex: 0 0 auto;
     width: 26px; height: 24px; padding: 0; color: var(--accent2); cursor: pointer;
     background: rgba(7,9,13,0.62); border: 1px solid rgba(160,200,240,0.25); border-radius: var(--radius-sm);
+    pointer-events: auto; position: relative;   /* #locPickInfo lets taps through to the globe; not here */
   }
+  body.compact #locPickBarMore::after { content: ''; position: absolute; inset: -8px -6px; }   /* a finger-sized touch area */
   body.compact #locPickBarMore[aria-expanded="true"] svg { transform: rotate(180deg); }
   body.light.compact #locPickBarMore { background: rgba(220,228,236,0.82); border-color: rgba(0,0,0,0.2); }
   body.compact #locPickWin:not(.lp) #locPickBar:not(.lpb-open) { grid-template-columns: 9px max-content max-content max-content; }
