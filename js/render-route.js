@@ -62,7 +62,9 @@ function _routeSync() {
   // Gallery computes nothing for the cursor, so the readout row under the title (#readout) is hidden
   // there (css: body.view-gallery #readout); every view change passes through here
   document.body.classList.toggle('view-gallery', _routeParts()[0] === 'gallery');
-  document.body.classList.toggle('view-ecl-catalog', _routeParts()[0] === 'eclipse' && _routeParts()[1] === 'catalog');
+  const rp = _routeParts();
+  document.body.classList.toggle('view-ecl-catalog', rp[0] === 'eclipse' && rp[1] === 'catalog');
+  document.body.classList.toggle('view-ecl-sky', rp[0] === 'eclipse' && rp[1] === 'visualization' && Object.values(ROUTE_ECLSKY).includes(rp[2]));
   // an address changed from outside (typed, a link in the same tab) waits for its hashchange,
   // so it is not written over with the old view before it is applied
   if (_routeBusy || (_routeLast !== null && location.hash !== _routeLast)) return;

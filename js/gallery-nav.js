@@ -32,6 +32,7 @@ function _galNavSync() {
   const gen = FILELIST && FILELIST.generations.find((g) => g.id === galleryState.genId);
   if (!gen || galleryState.imageIndex === null) { box.hidden = true; return; }
   box.hidden = false;
+  _galNavPlace();
   const view = document.querySelector('input[name="view"]:checked');
   document.getElementById('galNavGen').textContent = gen.label;
   document.getElementById('galNavNum').textContent = '#' + galleryState.imageIndex;
@@ -40,10 +41,21 @@ function _galNavSync() {
   document.getElementById('btnGalNavPrev').disabled = i <= 0;
   document.getElementById('btnGalNavNext').disabled = i < 0 || i >= n - 1;
 }
-// every load of a photo or of its view passes through loadGalleryImage (controls.js)
+// ‹ › half way up the canvas's edges when the photo leaves them room at its sides (letterboxed
+// left and right), otherwise in the bottom corners (css #galNav.side)
+function _galNavPlace() {
+  const box = document.getElementById('galNav');
+  if (box.hidden || !imgBitmap) return;
+  const h = document.getElementById('btnGalNavPrev').offsetWidth || 32, ox = getImageBounds().ox;
+  box.classList.toggle('side', ox >= h + 4);
+  box.style.setProperty('--gn-x', Math.max(2, Math.min(8, (ox - h) / 2)) + 'px');   // centred in the free band
+}
+// every load of a photo or of its view passes through loadGalleryImage (controls.js), and every
+// new size of the picture (a photo's own proportions, the window) through resizeCanvas
 {
-  const load = loadGalleryImage;
+  const load = loadGalleryImage, resize = resizeCanvas;
   loadGalleryImage = function () { const r = load.apply(this, arguments); _galNavSync(); return r; };
+  resizeCanvas = function () { const r = resize.apply(this, arguments); _galNavPlace(); return r; };
 }
 document.getElementById('btnGalNavPrev').addEventListener('click', () => _galNavStep(-1));
 document.getElementById('btnGalNavNext').addEventListener('click', () => _galNavStep(1));
