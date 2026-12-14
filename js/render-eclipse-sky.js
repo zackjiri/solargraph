@@ -393,7 +393,11 @@ function _eclSkyLocalProject(L, az, el, semi, r) {
   const up = el + h <= 89.99 ? 1 : -1;
   const PA = _eclSkyProject(L, az + dAz, el), PE = _eclSkyProject(L, az, el + up * h);
   const unit = (P) => { const dx = P.x - P0.x, dy = P.y - P0.y, n = Math.hypot(dx, dy) || 1; return [dx / n, dy / n]; };
-  const sa = unit(PA), se = unit(PE).map((c) => c * up);
+  // the screen's east kept, up set square to it on the side the projection has it: the view's
+  // projection is skewed towards its edges, and that skew, changing as the view moves, moved the
+  // shadow on a lunar icon by a third of the umbra (the Moon flashed dark while dragged)
+  const sa = unit(PA), se0 = unit(PE).map((c) => c * up);
+  const hand = sa[0] * se0[1] - sa[1] * se0[0] >= 0 ? 1 : -1, se = [-sa[1] * hand, sa[0] * hand];
   const v0 = _skyDomeUnitVec(az, el);
   const dir = (v) => { const d = v.map((c, i) => c - v0[i]), n = Math.hypot(...d) || 1; return d.map((c) => c / n); };
   const ta = dir(_skyDomeUnitVec(az + dAz, el)), te = dir(_skyDomeUnitVec(az, el + up * h)).map((c) => c * up);

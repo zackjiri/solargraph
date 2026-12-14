@@ -191,6 +191,7 @@ function _cmpPanelOpen(side) {
   el.classList.add('cmp-sheet');
   document.body.classList.add('cmp-panel-' + side);
   _cmpSheet = el;
+  if (el.id === 'can3dPanel' && typeof theaterMode3D !== 'undefined' && theaterMode3D) draw3D();   // its own visualisation
 }
 function _cmpPanelClose() {
   if (_cmpSheet) _cmpSheet.classList.remove('cmp-sheet');

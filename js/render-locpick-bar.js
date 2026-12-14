@@ -287,3 +287,12 @@ function _locPickBarWatch(open) {
 }
 document.getElementById('locPickAdd').addEventListener('click', () => _locPickBarSetAdding(_locPickBar.adding === null));
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && _locPickBar.adding !== null) { _locPickBarSetAdding(false); e.stopPropagation(); } }, true);
+// The phone's arrow after the bar (css: the place box folded to the dot, sunrise and sunset; open,
+// also the clock, the strip and Bortle as far as they fit), kept while the page is open
+document.getElementById('locPickBarMore').addEventListener('click', () => {
+  const bar = document.getElementById('locPickBar'), open = bar.classList.toggle('lpb-open');
+  const b = document.getElementById('locPickBarMore');
+  b.setAttribute('aria-expanded', String(open));
+  b.title = open ? 'Show only sunrise and sunset' : 'Show the day strip and the light pollution';
+  b.setAttribute('aria-label', open ? 'Show less' : 'Show more');
+});

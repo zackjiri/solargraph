@@ -527,21 +527,24 @@ function _sgDraw(cv, src) {
   // Title row: "Sun Graph", its caption, and the TIMES | LENGTH switch centred over the plot. The
   // caption stays beside the title unless it would run into the switch; then it gets a line of its
   // own under the title and the plot moves down by that line.
-  const mL = 46, mR = 18;
+  // the compact layout (js/layout-compact.js): no title (the wheel beside it names the view), narrow
+  // margins; in landscape no day strip under the chart (the height goes to the chart) and the
+  // TIMES | LENGTH switch in the plot's bottom corner opposite the legend's mark
+  const noTitle = typeof _cmpIsOn === 'function' && _cmpIsOn();
+  const noStrip = noTitle && innerWidth > innerHeight;
+  const mL = noTitle ? 26 : 46, mR = noTitle ? 10 : 18;
   const lengthMode = sgViewMode === 'length';
   const caption = lengthMode && src.lengthCaption ? src.lengthCaption() : src.caption();
   const sw0 = document.getElementById('sgViewSwitch');
   const plotW = Math.max(10, W - mL - mR);
-  const swLeft = sw0 && sw0.offsetWidth ? mL + plotW / 2 - sw0.offsetWidth / 2 : Infinity;
+  const swLeft = sw0 && sw0.offsetWidth && !noStrip ? mL + plotW / 2 - sw0.offsetWidth / 2 : Infinity;
   ctx.font = "11px 'Share Tech Mono', monospace";
   // src.placeCaption: an element after the caption in the times view (Night Sky's DST button), its
   // room src.captionExtraW on the same line
   const capExtra = !lengthMode && src.placeCaption ? (src.captionExtraW || 0) : 0;
   const captionW = ctx.measureText(caption).width;
-  // the compact layout (js/layout-compact.js) draws no title: the wheel beside it names the view
-  // on a phone no title (the wheel beside it names the view); the caption keeps its place, clear
-  // of the wheels laid over the canvas's top in landscape
-  const noTitle = typeof _cmpIsOn === 'function' && _cmpIsOn();
+  // without the title (compact) the caption keeps its place, clear of the wheels laid over the
+  // canvas's top in landscape
   const titleW = 96;
   const captionWrap = mL + titleW + captionW + capExtra + 8 > swLeft;
   // Wrapped with an element after it, the caption's line sits 4 px lower, clear of the switch and
@@ -553,21 +556,25 @@ function _sgDraw(cv, src) {
   const recapH    = 30;   // selected-day strip
   const chmiStripH = recapH * 0.25;   // CHMI measured-sunshine line, directly above the strip
   const hourAxisH = 16;   // hour ruler (00–22) under the strip
-  const mB  = monthLblH + recapGap + chmiStripH + recapH + hourAxisH + (src.bottomPad || 0);   // bottomPad: room for an overlay below the chart
+  const mB  = (noStrip ? monthLblH + 4 : monthLblH + recapGap + chmiStripH + recapH + hourAxisH) + (src.bottomPad || 0);   // bottomPad: room for an overlay below the chart
   const px0 = mL, py0 = mT, pw = Math.max(10, W - mL - mR), ph = Math.max(10, H - mT - mB);
   const chmiLaneY = py0 + ph + monthLblH + recapGap;   // top of the CHMI strip line
   const laneY = chmiLaneY + chmiStripH;                // top of the bottom (band) strip
   src.layout = { px0, py0, pw, ph, laneY, recapH, caption: { x: capX, y: capY, w: captionW } };  // for cursor hit-testing in mousemove
   if (src.solar) _sgLayout = src.layout;
   // The TIMES | LENGTH switch: centred over the plot, on the title row (title text centre ~y 21).
-  if (sw0) { sw0.style.left = (px0 + pw / 2) + 'px'; sw0.style.top = Math.round(21 - (sw0.offsetHeight || 27) / 2) + 'px'; }
+  const legRight = src.solar && (typeof currentHalf !== 'undefined' && currentHalf === 'H1');
+  if (sw0 && noStrip) {   // landscape compact: the plot's bottom corner, the legend's mark in the other
+    const hw = (sw0.offsetWidth || 126) / 2, sh = sw0.offsetHeight || 27;
+    sw0.style.left = (legRight ? px0 + hw + 6 : px0 + pw - hw - 6) + 'px';
+    sw0.style.top = Math.round(py0 + ph - sh - 6) + 'px';
+  } else if (sw0) { sw0.style.left = (px0 + pw / 2) + 'px'; sw0.style.top = Math.round(21 - (sw0.offsetHeight || 27) / 2) + 'px'; }
 
   // Pin the legend to the plot's bottom corner, on whichever side stays clear of the CHMI
   // data (H1 generations cluster their exposure in Jan-Jun → legend goes bottom-right instead
   // of the default bottom-left). Unknown / H2 generations keep the original left placement.
   const _leg = document.getElementById(src.legendId);
   if (_leg) {
-    const legRight = src.solar && (typeof currentHalf !== 'undefined' && currentHalf === 'H1');
     _leg.style.left       = legRight ? 'auto' : (px0 + 'px');
     _leg.style.right      = legRight ? ((W - (px0 + pw)) + 'px') : 'auto';
     _leg.style.bottom     = (H - (py0 + ph)) + 'px';
@@ -935,6 +942,9 @@ function _sgDraw(cv, src) {
     const xh = (h) => px0 + (h / 24) * pw;
     const xhData = (trueH) => xh(Math.max(0, Math.min(24, trueH)));
 
+    if (noStrip) {   // no strip (landscape compact): the sun on the paper still feeds the panel
+      if (src.solar) _sgActiveOnPaper = _sgDayRuns(activeDay, 240).onPaper;
+    } else {
     // ── CHMI strip line (directly above the day strip) ────────────────────────────
     // Always spans the full 0-24h width, even for a day with no measured data at all (e.g. a
     // day outside the station's coverage window) - only the coloured cells are data-dependent.
@@ -1015,6 +1025,8 @@ function _sgDraw(cv, src) {
       const x = xh(H - shift);
       ctx.beginPath(); ctx.moveTo(x, axisY); ctx.lineTo(x, axisY + 3); ctx.stroke();
       ctx.fillText(String(((H % 24) + 24) % 24).padStart(2, '0'), x, axisY + 5);
+    }
+
     }
 
     ctx.fillStyle = pal.accent;
@@ -1165,8 +1177,9 @@ function _sgUpdateReadout() {
   cv.addEventListener('mousemove', (e) => {
     const src = _sgActiveSrc;
     if (!src || !src.layout || !src.isActive()) return;
-    const r = cv.getBoundingClientRect();      // CSS box = logical size (see resizeSunGraph)
-    const x = e.clientX - r.left, y = e.clientY - r.top;
+    const r = cv.getBoundingClientRect();      // CSS box = logical size (see resizeSunGraph); a
+    const k = cv.offsetWidth / (r.width || 1);  // two-finger zoom (touch-zoom.js) scales it: back to logical
+    const x = (e.clientX - r.left) * k, y = (e.clientY - r.top) * k;
     const L = src.layout;
     let day = null;
     if (x >= L.px0 && x <= L.px0 + L.pw && y >= L.py0 && y <= L.py0 + L.ph) {
@@ -1196,8 +1209,8 @@ function _sgUpdateReadout() {
   cv.addEventListener('click', (e) => {
     const src = _sgActiveSrc;
     if (!src || !src.solar || !src.layout || !sunGraphActive) return;
-    const r = cv.getBoundingClientRect(), L = src.layout;
-    const x = e.clientX - r.left, y = e.clientY - r.top;
+    const r = cv.getBoundingClientRect(), L = src.layout, k = cv.offsetWidth / (r.width || 1);   // (zoomed: back to logical)
+    const x = (e.clientX - r.left) * k, y = (e.clientY - r.top) * k;
     if (x < L.px0 || x > L.px0 + L.pw || y < L.py0 || y > L.py0 + L.ph) return;
     const doy = _sgDayAtX(L, src.nDays, x);
     const shown = (L.py0 + L.ph - y) / L.ph * 24;

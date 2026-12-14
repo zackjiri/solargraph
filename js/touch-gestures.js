@@ -112,3 +112,30 @@ window.addEventListener('click', (e) => {
     e.preventDefault(); e.stopImmediatePropagation();
   }
 }, true);
+
+// ── Night Sky's panels (Find, Equipment, Export): a touch on the sky closes them ──
+// Only that: the touch neither picks nor turns the sky, and its click goes nowhere.
+(function () {
+  const sky = document.getElementById('nightSkyCanvas');
+  if (!sky) return;
+  const panels = () => [
+    typeof _nsSearch !== 'undefined' && _nsSearch.open && (() => _nsSearchSetOpen(false)),
+    typeof _nsEq !== 'undefined' && _nsEq.open && (() => _nsEqSetOpen(false)),
+    typeof _nsExport !== 'undefined' && _nsExport.open && (() => _nsExportSetOpen(false)),
+  ].filter(Boolean);
+  let eat = false;
+  window.addEventListener('pointerdown', (e) => {
+    if (e.pointerType !== 'touch' || e.target !== sky) return;
+    const close = panels();
+    if (!close.length) return;
+    e.stopPropagation(); e.preventDefault();
+    close.forEach((f) => f());
+    eat = true;
+    setTimeout(() => { eat = false; }, 700);
+  }, true);
+  for (const type of ['pointermove', 'pointerup', 'click']) window.addEventListener(type, (e) => {
+    if (!eat || e.target !== sky) return;
+    e.stopPropagation(); e.preventDefault();
+    if (type === 'click') eat = false;
+  }, true);
+})();

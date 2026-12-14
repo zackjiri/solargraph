@@ -82,7 +82,19 @@ function _drawAxisTerminalArrow(c, tipX, tipY, dirX, dirY, color, scale, dimMult
   }
 }
 
+// In the compact layout the 3D Model's panel (#can3dPanel as a sheet) shows its own small
+// visualisation too, not the "[theater mode]" placeholder: drawn after the theater's, with the
+// panel's settings (theaterMode3D off for that one call)
+function _can3dPanelShown() {
+  return theaterMode3D && document.body.classList.contains('compact') && document.getElementById('can3dPanel').classList.contains('cmp-sheet');
+}
 function draw3D() {
+  _draw3DOne();
+  if (!_can3dPanelShown()) return;
+  theaterMode3D = false;
+  try { _draw3DOne(); } finally { theaterMode3D = true; }
+}
+function _draw3DOne() {
   const cv = theaterMode3D
     ? document.getElementById('can3dTheater')
     : document.getElementById('can3d');

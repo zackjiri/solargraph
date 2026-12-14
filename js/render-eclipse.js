@@ -1571,6 +1571,9 @@ for (const id of ['rngEclipseYearFrom', 'rngEclipseYearTo']) document.getElement
   track.addEventListener('pointerup', end);
   track.addEventListener('pointercancel', (e) => { if (drag && e.pointerId === drag.id) { drag = null; _eclipseOnFiltersChanged(); } });
 })();
+// the words either side choose their side, as the Sun Graph's TIMES | LENGTH
+for (const [id, greatest] of [['eclipseCatalogLocModeLabelA', false], ['eclipseCatalogLocModeLabelB', true]])
+  document.getElementById(id).addEventListener('click', () => { if (_eclipseCatalogUseGreatest !== greatest) document.getElementById('btnEclipseCatalogLocMode').click(); });
 document.getElementById('btnEclipseCatalogLocMode').addEventListener('click', () => {
   _eclipseCatalogUseGreatest = !_eclipseCatalogUseGreatest;
   const btn = document.getElementById('btnEclipseCatalogLocMode');
@@ -2197,6 +2200,32 @@ document.getElementById('rngEclipseTime').addEventListener('input', (e) => {
   if (eclipseAnimActive) _eclipseStopAnim();   // manual scrub stops the loop, same as the Analyzer's Time slider
   drawEclipse(parseFloat(e.target.value));
 });
+// A finger on the time slider moves the time by how far it goes, wherever on the track it lands:
+// no need to hit the thumb, and a press does not jump (the native range does both). Its value
+// follows the finger at the track's scale; input as it moves, change when it lifts.
+(function () {
+  const sl = document.getElementById('rngEclipseTime');
+  let t = null;
+  sl.addEventListener('touchstart', (e) => {
+    if (e.touches.length !== 1) { t = null; return; }
+    e.preventDefault();   // the native thumb grab and the jump to the press
+    t = { id: e.touches[0].identifier, x0: e.touches[0].clientX, v0: parseFloat(sl.value), moved: false };
+  }, { passive: false });
+  sl.addEventListener('touchmove', (e) => {
+    if (!t) return;
+    const f = [...e.touches].find((q) => q.identifier === t.id);
+    if (!f) return;
+    e.preventDefault();
+    const min = parseFloat(sl.min), max = parseFloat(sl.max), w = Math.max(1, sl.getBoundingClientRect().width);
+    const v = Math.max(min, Math.min(max, t.v0 + (f.clientX - t.x0) / w * (max - min)));
+    if (v === parseFloat(sl.value)) return;
+    sl.value = String(v); t.moved = true;
+    sl.dispatchEvent(new Event('input', { bubbles: true }));
+  }, { passive: false });
+  const end = () => { if (t && t.moved) sl.dispatchEvent(new Event('change', { bubbles: true })); t = null; };
+  sl.addEventListener('touchend', end);
+  sl.addEventListener('touchcancel', end);
+})();
 document.getElementById('btnEclipseMaxPhase').addEventListener('click', () => {
   if (!_eclipseCircumstances) return;
   if (eclipseAnimActive) _eclipseStopAnim();   // a manual jump, same as scrubbing

@@ -1181,6 +1181,11 @@ function getImageBounds() {
     ox = (rect.width - iw) / 2;
     oy = 0;
   }
+  // a two-finger zoom of the picture (js/touch-zoom.js): the bounds as they are on the screen
+  if (typeof _czOf === 'function') {
+    const z = _czOf(canvas);
+    if (z.s !== 1) return { iw: iw * z.s, ih: ih * z.s, ox: z.tx + ox * z.s, oy: z.ty + oy * z.s };
+  }
   return { iw, ih, ox, oy };
 }
 

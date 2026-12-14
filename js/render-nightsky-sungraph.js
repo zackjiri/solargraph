@@ -1228,8 +1228,8 @@ function exitNightSkySunGraph() {
 // null outside the plot.
 function _nsSgPointAt(src, clientX, clientY) {
   const cv = document.getElementById('sunGraphCanvas');
-  const r = cv.getBoundingClientRect(), L = src.layout;
-  const x = clientX - r.left, y = clientY - r.top;
+  const r = cv.getBoundingClientRect(), L = src.layout, k = cv.offsetWidth / (r.width || 1);   // (two-finger zoom: back to logical)
+  const x = (clientX - r.left) * k, y = (clientY - r.top) * k;
   if (x < L.px0 || x > L.px0 + L.pw || y < L.py0 || y > L.py0 + L.ph) return null;
   return {
     d: _sgDayAtX(L, src.nDays, x),   // the column under the cursor
