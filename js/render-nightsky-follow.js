@@ -22,7 +22,7 @@ const NS_FOL_OFFSET_SMOOTH = 0.03; // the same for iOS's gyro-to-compass offset
 const NS_FOL_HEADING_SWITCH = 45;   // iOS: the heading is the top edge's below this tilt of it [deg], else the back's
 const NS_FOL_HEADING_MARGIN = 12;   // no correction this near the switch [deg]
 const NS_FOL_EL_MAX = Math.PI / 2 - 0.02;   // the drag handler's limits, up and down
-let _nsFol = {
+let _nsFol = { angFix: null,
   on: false, src: null, fwd: null, up: null, offset: null, lastKey: '', waitTimer: 0,
 };
 
@@ -122,6 +122,25 @@ function _nsFolAlphaNorth(e) {
   }
   return e.alpha + _nsFol.offset;
 }
+// The screen's rotation from the device's portrait frame (the sensors' frame), degrees.
+// screen.orientation.angle is from the device's natural orientation, which on the iPad can be
+// landscape (portrait then reads 90 or 270), so the angle (or window.orientation without it) is
+// checked against the window's shape; where they disagree it is a quarter turn off, its sign the
+// one that puts the screen's up skyward (X, Y the device's axes in the earth frame), kept while the
+// reported angle stays the same.
+function _nsFolScreenAngle(X, Y) {
+  const wo = window.orientation, so = screen.orientation && screen.orientation.angle;
+  const rep = typeof so === 'number' ? so : typeof wo === 'number' ? wo : 0;
+  const tall = window.innerHeight >= window.innerWidth, side = Math.abs(rep) % 180 === 90;
+  if (side !== tall) { _nsFol.angFix = null; return rep; }   // the shape agrees
+  if (!_nsFol.angFix || _nsFol.angFix.rep !== rep) {
+    const z = (a) => { const r = a * Math.PI / 180; return X[2] * Math.sin(r) + Y[2] * Math.cos(r); };
+    const zp = z(rep + 90), zm = z(rep - 90);
+    if (Math.abs(zp - zm) < 0.3) return zp >= zm ? rep + 90 : rep - 90;   // too close to tell: not kept
+    _nsFol.angFix = { rep, ang: zp > zm ? rep + 90 : rep - 90 };
+  }
+  return _nsFol.angFix.ang;
+}
 function _nsFolOnEvent(e) {
   if (!_nsFol.on) return;
   if (_nightSkyPicker.active || _nightSkyPicker.lock) { _nsFolStop(); return; }   // a pick or a search took the view
@@ -131,7 +150,7 @@ function _nsFolOnEvent(e) {
   const { X, Y, Z } = _nsFolAxes(a, e.beta, e.gamma);
   const fwd = [-Z[0], -Z[1], -Z[2]];   // out of the back of the phone
   // the screen's up in the device frame: its top in portrait, a side in landscape
-  const ang = ((screen.orientation && screen.orientation.angle) ?? window.orientation ?? 0) * D;
+  const ang = _nsFolScreenAngle(X, Y) * D;
   const su = Math.sin(ang), cu = Math.cos(ang);
   const up = [X[0] * su + Y[0] * cu, X[1] * su + Y[1] * cu, X[2] * su + Y[2] * cu];
   const mix = (s, v) => {
