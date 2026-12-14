@@ -293,6 +293,48 @@
      each field allows (measured, not guessed), so the whole bar still fits on one line at tablet
      width instead of wrapping to a second row. */
   body.view-gallery #readout { display: none; }   /* Gallery: nothing to read out (render-route.js) */
+  /* Gallery: ‹ caption › at the canvas's bottom centre (js/gallery-nav.js); the caption's blocks
+     told apart by their colour, not by separators */
+  #galNav {
+    position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); z-index: 12;
+    display: flex; align-items: center; gap: 6px; max-width: calc(100% - 24px);
+    font-family: var(--mono); font-size: 11px; letter-spacing: 0.06em; cursor: default;
+  }
+  #galNav[hidden], body:not(.view-gallery) #galNav { display: none; }
+  #galNavCap {
+    display: flex; min-width: 0; border-radius: var(--radius-sm); overflow: hidden;
+    box-shadow: 0 1px 6px rgba(0,0,0,0.45); white-space: nowrap;
+  }
+  #galNavCap > span { padding: 5px 9px; }
+  #galNavGen { background: rgba(232,160,32,0.92); color: #15181d; font-weight: bold; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  #galNavNum { background: rgba(32,160,232,0.92); color: #fff; font-weight: bold; }
+  #galNavView { background: rgba(15,19,24,0.88); color: var(--text); }
+  .gal-nav-btn {
+    flex: 0 0 auto; width: 32px; height: 32px; padding: 0 0 3px; border-radius: 50%;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 24px; line-height: 1; color: #fff; cursor: pointer;
+    background: rgba(15,19,24,0.75); border: 1px solid rgba(255,255,255,0.35);
+    box-shadow: 0 1px 6px rgba(0,0,0,0.45);
+  }
+  .gal-nav-btn:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
+  .gal-nav-btn:disabled { opacity: 0.3; cursor: default; }
+  body.compact #galNav { bottom: calc(10px + env(safe-area-inset-bottom)); }
+  body.compact.cmp-panel-left #galNav { display: none; }   /* the list itself is open */
+  body.compact.view-ecl-catalog #readout { display: none; }   /* Eclipse's Catalog: nothing to read out, the tiles get its line */
+  /* the Catalog's small square tiles (kinds, gallery) with a finger-sized touch area */
+  body.compact :is(.eclipse-kind-tile, #btnEclipseCatalogGallery, #btnEclipsePlay) { position: relative; }
+  body.compact :is(.eclipse-kind-tile, #btnEclipseCatalogGallery, #btnEclipsePlay)::after { content: ''; position: absolute; inset: -5px -3px; }
+  body.compact :is(#nightSkyTimeToggle, #nightSkyAtmHintClose) { position: relative; }   /* (#btnNightSkyPlay, #nsSgDstBtn: absolute already) */
+  body.compact :is(#nightSkyTimeToggle, #nightSkyAtmHintClose, #btnNightSkyPlay, #nsSgDstBtn)::after { content: ''; position: absolute; inset: -6px -4px; }
+  /* small buttons over the canvas: a finger-sized touch area round the drawn one (the layout keeps
+     its size): the wheels' ◀ ▶ and the Sky Dome's photo switches */
+  body.compact :is(.wheel-btn, #btnSkyDomePlanetImgToggle, #btnSkyDomePano) { position: relative; }
+  body.compact .wheel-btn::after { content: ''; position: absolute; inset: -8px -6px; }
+  body.compact :is(#btnSkyDomePlanetImgToggle, #btnSkyDomePano)::after { content: ''; position: absolute; inset: -5px; }
+  /* the photo list's rows big enough for a finger */
+  body.compact #galleryPanel .radio-row { min-height: 38px; }
+  body.compact:has(#cmpRotateHint.on) #galNav { bottom: calc(60px + env(safe-area-inset-bottom)); }   /* above the "turn the phone" hint */
+  body.compact .gal-nav-btn { width: 40px; height: 40px; font-size: 28px; }
   .readout {
     display: flex;
     gap: 3px;
@@ -3352,6 +3394,7 @@
     gap: 8px;
   }
   .eclipse-catalog-locmode-label {
+    cursor: pointer;   /* a click chooses that side (render-eclipse.js) */
     font-family: var(--mono);
     font-size: 10px;
     letter-spacing: 0.06em;
@@ -4058,6 +4101,7 @@
   .loc-pick-credit a { color: var(--accent2); text-decoration: none; }
   .loc-pick-credit a:hover { text-decoration: underline; }
   body.light .loc-pick-credit { background: rgba(220,228,236,0.85); }
+  body.compact .loc-pick-credit { font-size: 7.5px; letter-spacing: 0; padding: 1px 4px; }   /* the smallest still readable */
   #locPickCredit { position: absolute; right: 152px; bottom: 23px; z-index: 2; white-space: nowrap; }   /* left of the buttons (Eclipse map: three) */
   #locPickWin.zones #locPickCredit { display: block; }
   /* the time zones search (js/render-tzsearch.js): the magnifier left of the time zones' button
@@ -4630,7 +4674,7 @@
   body.compact #cmpModeMenu.open {
     display: flex; flex-direction: column;
     position: fixed; z-index: 70;
-    top: calc(48px + var(--cmp-sat)); left: 50%; transform: translateX(-50%);
+    top: calc(48px + var(--cmp-sat)); left: calc(6px + env(safe-area-inset-left)); transform: none;
     width: min(280px, calc(100vw - 16px)); max-height: calc(100dvh - 64px); overflow-y: auto;
     padding: 6px 0; background: var(--panel);
     border: 1px solid var(--border); border-radius: var(--radius-md);
@@ -4696,6 +4740,11 @@
   body.compact.cmp-landscape :is(#sidebar, #galleryPanel, #can3dPanel, #eclipsePanel).cmp-sheet:not(.sidebar) { left: var(--cmp-strip); right: auto; }
   body.compact:not(.cmp-landscape) :is(#sidebar, #galleryPanel, #can3dPanel, #eclipsePanel).cmp-sheet { inset: 0; width: auto; }
   body.compact:not(.cmp-landscape) #sidebar.cmp-sheet { padding-right: 10px; }
+  /* the Gallery's list of exposures: short names, a narrow sheet from the left in both orientations */
+  /* the 3D Model's panel over the theater: its own small visualisation, no placeholder (render-3d.js) */
+  body.compact #can3dPanel.cmp-sheet #can3d { visibility: visible !important; }
+  body.compact #can3dPanel.cmp-sheet #theaterPlaceholder { display: none !important; }
+  body.compact #galleryPanel.cmp-sheet { width: min(230px, 75vw) !important; right: auto !important; }
   body.compact .cmp-sheet > .cmp-sheet-head {
     display: flex; align-items: center; justify-content: space-between; flex: 0 0 auto;
     position: sticky; top: 0; z-index: 2; align-self: stretch;
@@ -4704,8 +4753,8 @@
     font-family: var(--mono); font-size: 12px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--accent);
   }
   body.compact .cmp-sheet-close {
-    width: 42px; height: 42px; background: none; border: none; color: var(--text);
-    font-size: 18px; cursor: pointer; border-radius: var(--radius-sm);
+    width: 44px; height: 44px; background: none; border: none; color: var(--text);
+    font-size: 24px; cursor: pointer; border-radius: var(--radius-sm);
   }
   body.compact .cmp-sheet-close:active { background: var(--control-fill); }
 
@@ -4728,7 +4777,7 @@
   body.compact :is(#statusWrap, #imgLegendWrap, #sgStatusWrap, #sgLegendWrap, #nightSkyStatusWrap, #locGlowWrap).collapsed
     > :not(button) { display: none !important; }
   body.compact :is(#statusWrap, #imgLegendWrap, #sgStatusWrap, #sgLegendWrap, #nightSkyStatusWrap, #locGlowWrap) > button {
-    width: 40px; height: 40px; padding: 0; margin: 0; border-radius: 50%;
+    width: 30px; height: 30px; padding: 0; margin: 0; border-radius: 50%;
     font-size: 0; display: flex; align-items: center; justify-content: center;
     background: rgba(15,19,24,0.72); border: 1px solid var(--accent2); color: var(--accent2);
     box-shadow: 0 1px 6px rgba(0,0,0,0.4);
@@ -4737,7 +4786,7 @@
     background: rgba(245,247,249,0.85);
   }
   body.compact :is(#statusWrap, #imgLegendWrap, #sgStatusWrap, #sgLegendWrap, #nightSkyStatusWrap, #locGlowWrap) > button::before {
-    content: 'i'; font: italic bold 19px Georgia, serif;
+    content: 'i'; font: italic bold 15px Georgia, serif;
   }
   body.compact :is(#statusWrap, #imgLegendWrap, #sgStatusWrap, #sgLegendWrap, #nightSkyStatusWrap, #locGlowWrap):not(.collapsed) {
     position: fixed !important; z-index: 75; left: 0 !important; right: 0 !important; top: auto !important;
@@ -4765,7 +4814,19 @@
     background: transparent; border: none; box-shadow: none; color: var(--text);
   }
   body.compact :is(#statusWrap, #imgLegendWrap, #sgStatusWrap, #sgLegendWrap, #nightSkyStatusWrap, #locGlowWrap):not(.collapsed) > button::before {
-    content: '✕'; font: 18px var(--mono);
+    content: '✕'; font: 24px var(--mono);
+  }
+  /* the legends: a frame as large as their content, in the corner, not stretched across the screen */
+  body.compact :is(#imgLegendWrap, #sgLegendWrap, #locGlowWrap):not(.collapsed),
+  body.compact.cmp-landscape :is(#imgLegendWrap, #sgLegendWrap, #locGlowWrap):not(.collapsed) {
+    left: calc(8px + env(safe-area-inset-left)) !important; right: auto !important; top: auto !important;
+    bottom: calc(8px + env(safe-area-inset-bottom)) !important;
+    width: max-content; max-width: calc(100vw - 16px); max-height: calc(100dvh - 120px);
+    padding: 0; border: 1px solid var(--border); border-radius: var(--radius-md);
+    box-shadow: 0 4px 20px rgba(0,0,0,0.55);
+  }
+  body.compact.cmp-landscape :is(#imgLegendWrap, #sgLegendWrap, #locGlowWrap):not(.collapsed) {
+    left: calc(var(--cmp-strip) + 8px) !important; max-width: calc(100vw - var(--cmp-strip) - 16px); max-height: calc(100dvh - 16px);
   }
   body.compact :is(#theaterStatus, #sgStatus, #nightSkyStatus, #imgLegend, #sgLegend, #locGlowBox) {
     width: auto !important; max-height: none !important; margin: 0;
@@ -4773,7 +4834,7 @@
     backdrop-filter: none; -webkit-backdrop-filter: none;
   }
   body.compact :is(#theaterStatus, #sgStatus, #nightSkyStatus) { padding: 12px 56px 12px 16px; font-size: 13px; }
-  body.compact :is(#imgLegend, #sgLegend, #locGlowBox) { padding: 12px 56px 12px 16px; font-size: 12px; }
+  body.compact :is(#imgLegend, #sgLegend, #locGlowBox) { padding: 10px 48px 10px 12px; font-size: 12px; }
 
   /* Touch (js/touch-gestures.js): a button's title on a long press; a stacked group of Eclipse
      gallery markers fanned out by a first tap, as the mouse's hover does */
@@ -4903,6 +4964,7 @@
   body.compact :is(#btnEclipseVisExit, #btnTheaterExit) { font-size: 0; width: 32px; height: 32px; padding: 0; top: 12px; }
   /* the Sky modes' filter row shares its line with the mode wheel on the right */
   body.compact.cmp-landscape #eclipseCatalogPanel.sky .catalog-filters { margin-right: 220px; }
+  body.compact.cmp-landscape #eclipseCatalogPanel.sky { padding-top: 0; }   /* the row at the top, the sky right under it */
   body.compact :is(#btnEclipseVisExit, #btnTheaterExit)::before { content: '✕'; font-size: 15px; }
   body.compact #nightSkyAtmHintOn { font-size: 0; }
   /* with the follow-the-phone button the round buttons reach past the bar's words: the bar one row up */
@@ -4949,6 +5011,12 @@
     translate: 0 calc(-1 * var(--cmp-tbox-h, var(--cmp-tb-h, 0px)) - 8px);
   }
   body.compact:not(.cmp-landscape) #nightSkyAllskyOpacityCtl { translate: 0 calc(-1 * var(--cmp-tb-h, 0px) - 8px); }
+  /* their panels (Find, Equipment, Export) go up with them, so they never cover the buttons: a
+     second tap on the button closes the panel (and a tap on the sky, touch-gestures.js) */
+  body.compact:not(.cmp-landscape) :is(#nightSkySearchPanel, #nightSkyEquipmentPanel, #nightSkyExportPanel) {
+    translate: 0 calc(-1 * var(--cmp-tbox-h, var(--cmp-tb-h, 0px)) - 8px);
+  }
+  body.compact:not(.cmp-landscape) #nightSkyEquipmentPanel { max-height: calc(100% - 72px - var(--cmp-tbox-h, var(--cmp-tb-h, 0px)) - 8px); }
 
   /* the bar's globe mirrors the header's: locked (the calibration is) and open */
   body.compact #cmpBtnGlobe:is(.locked, :disabled) { opacity: 0.35; }
@@ -4995,7 +5063,7 @@
 
   /* The view (second level) as an icon in the bar instead of its wheel; a tap lists the mode's views */
   body.compact :is(.mode-subrow, #eclipseSubRow, #nightSkyTopRow) { display: none !important; }
-  #cmpViewBtn, #cmpViewMenu { display: none; }
+  #cmpViewBtn, #cmpViewMenu, body.compact #cmpBar #cmpViewBtn { display: none; }   /* (over #cmpBar button's flex) */
   body.compact.cmp-has-view #cmpBar #cmpViewBtn { display: flex; gap: 1px; padding: 0 4px 0 6px; color: var(--accent2); }
   #cmpViewBtn .cmp-view-ico { width: 21px; height: 21px; }
   #cmpViewBtn .cmp-view-more { width: 11px; height: 11px; opacity: 0.8; }
@@ -5095,6 +5163,31 @@
   body.compact #locPickWin.lp #locPickBar > :nth-child(9n+6) { grid-column: 4; }
   body.compact #locPickWin.lp #locPickBar > :nth-child(9n+8) { grid-column: 5; }
   body.compact #locPickWin.lp #locPickBar > :nth-child(9n+9) { grid-column: 6; }
+  /* The place box folded (default on a phone, not with light pollution, where Bortle leads): only
+     the dot, sunrise and sunset; the arrow (#locPickBarMore) opens the clock, the strip and Bortle,
+     Bortle left out first, then the strip, where they do not fit */
+  #locPickBarMore { display: none; }
+  body.compact #locPickWin:not(.lp):not(.ecl) #locPickInfo { flex-direction: row; align-items: flex-start; gap: 4px; }
+  body.compact #locPickWin:not(.lp):not(.ecl) #locPickBarMore {
+    display: flex; align-items: center; justify-content: center; flex: 0 0 auto;
+    width: 26px; height: 24px; padding: 0; color: var(--accent2); cursor: pointer;
+    background: rgba(7,9,13,0.62); border: 1px solid rgba(160,200,240,0.25); border-radius: var(--radius-sm);
+  }
+  body.compact #locPickBarMore[aria-expanded="true"] svg { transform: rotate(180deg); }
+  body.light.compact #locPickBarMore { background: rgba(220,228,236,0.82); border-color: rgba(0,0,0,0.2); }
+  body.compact #locPickWin:not(.lp) #locPickBar:not(.lpb-open) { grid-template-columns: 9px max-content max-content max-content; }
+  body.compact #locPickWin:not(.lp) #locPickBar:not(.lpb-open) > :is(:nth-child(9n+3), :nth-child(9n+5), :nth-child(9n+8)) { display: none; }
+  body.compact #locPickWin:not(.lp) #locPickBar:not(.lpb-open) > :nth-child(9n+4) { grid-column: 2; }
+  body.compact #locPickWin:not(.lp) #locPickBar:not(.lpb-open) > :nth-child(9n+6) { grid-column: 3; }
+  body.compact #locPickWin:not(.lp) #locPickBar:not(.lpb-open) > :nth-child(9n+9) { grid-column: 4; }
+  @container (max-width: 330px) {   /* open, narrow: Bortle out, the strip takes the rest */
+    body.compact #locPickWin:not(.lp) #locPickBar.lpb-open { grid-template-columns: 9px 14px max-content minmax(36px, 1fr) max-content max-content; }
+    body.compact #locPickWin:not(.lp) #locPickBar.lpb-open > :nth-child(9n+8) { display: none; }
+    body.compact #locPickWin:not(.lp) #locPickBar.lpb-open > :nth-child(9n+9) { grid-column: 6; }
+  }
+  @container (max-width: 270px) {   /* open, narrowest (320 px phone): the strip's hours only 0, 12, 24 */
+    body.compact #locPickWin:not(.lp) #locPickBar.lpb-open .lpb-axis > :is(:nth-child(2), :nth-child(4)) { visibility: hidden; }
+  }
   @container (max-width: 380px) {
     body.compact #locPickWin.lp #locPickBar { grid-template-columns: 9px 14px max-content max-content; }
     body.compact #locPickWin.lp #locPickBar > :is(:nth-child(9n+4), :nth-child(9n+6)) { display: none; }
