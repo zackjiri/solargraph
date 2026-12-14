@@ -294,9 +294,8 @@
      width instead of wrapping to a second row. */
   body.view-gallery #readout { display: none; }   /* Gallery: nothing to read out (render-route.js) */
   /* Gallery (js/gallery-nav.js): the caption at the canvas's bottom edge, its blocks told apart by
-     their colour, not by separators; ‹ › at the canvas's left and right edges, half way up where the
-     photo leaves room at its sides (.side), otherwise in the bottom corners beside the caption.
-     --gn-b: the bottom offset, --gn-h: the arrows' size. */
+     their colour, not by separators; ‹ › always in the bottom corners beside it, whatever the
+     photo's proportions. --gn-b: the bottom offset, --gn-h: the arrows' size. */
   #galNav {
     --gn-b: 4px; --gn-h: 32px;
     position: absolute; inset: 0; z-index: 12; pointer-events: none;
@@ -305,12 +304,8 @@
   #galNav > * { pointer-events: auto; position: absolute; }
   #galNavCap { left: 50%; transform: translateX(-50%); max-width: calc(100% - 2 * var(--gn-h) - 28px);
     bottom: calc(var(--gn-b) + (var(--gn-h) - 23px) / 2); }
-  #galNav.side #galNavCap { bottom: var(--gn-b); max-width: calc(100% - 16px); }
   #btnGalNavPrev { left: 8px; bottom: var(--gn-b); }
   #btnGalNavNext { right: 8px; bottom: var(--gn-b); }
-  #galNav.side .gal-nav-btn { bottom: auto; top: 50%; transform: translateY(-50%); }
-  #galNav.side #btnGalNavPrev { left: var(--gn-x, 8px); }
-  #galNav.side #btnGalNavNext { right: var(--gn-x, 8px); }
   #galNav[hidden], body:not(.view-gallery) #galNav { display: none; }
   #galNavCap {
     display: flex; min-width: 0; height: 23px; box-sizing: border-box; border-radius: var(--radius-sm); overflow: hidden;
