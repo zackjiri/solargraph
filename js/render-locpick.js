@@ -42,12 +42,13 @@ const _locPick = {
   // Sunrise and Sunset: the time on the day, or the date of the year's earliest or latest event
   // ('day', 'earliest', 'latest'; #locPickDlYear), kept while the page is open
   dlYear: 'day',
-  // the night's shade over the bands per mode (#locPickDlNight, _locPickDlNightDraw), kept while
+  // the night's shade (#locPickDlNight, the zones' Night row; _locPickDlNightDraw): one switch for
+  // every view, the three Daylight modes and the time zones (zoneParts.night follows it), kept while
   // the page is open; where it was last drawn: {s: the subsolar unit vector, R: the disc's radius}
-  dlNight: { length: false, rise: true, set: true }, dlNightDrawn: null,
+  night: true, dlNightDrawn: null,
   // their parts, each switched in the legend (#locPickZoneLegend); the same date off at first, as
   // it watches the time (_locPickDays)
-  zoneParts: { dateLine: true, sameDate: false, hatch: true, labels: true, dst: false, night: true },   // night: _locPickDlNightDraw
+  zoneParts: { dateLine: true, sameDate: false, hatch: true, labels: true, dst: false, night: true },   // night: a copy of _locPick.night
   // the labels' content and place, kept while the page is open (#locPickZoneText, #locPickZonePlace):
   // 'zone' the offset or 'time' the local time (_locPickZoneTimeAt); 'zones' in the areas or 'cities'
   zoneText: 'time', zonePlace: 'cities',   // Time and Cities at first
@@ -1664,6 +1665,7 @@ for (const b of document.querySelectorAll('#locPickZoneText [data-text]')) b.add
 for (const b of document.querySelectorAll('#locPickZonePlace [data-place]')) b.addEventListener('click', () => _locPickZoneSetPlace(b.dataset.place));
 for (const b of document.querySelectorAll('#locPickZoneLegend button[data-part]')) {
   b.addEventListener('click', () => {
+    if (b.dataset.part === 'night') { _locPickDlNightSet(!_locPick.night); return; }   // one switch for all views
     _locPick.zoneParts[b.dataset.part] = !_locPick.zoneParts[b.dataset.part];
     if (b.dataset.part === 'dst' && !_locPick.zoneParts.dst) _locPickZoneDstRelease();
     _locPickZoneCitiesSync();   // the labels part: Cities with it

@@ -904,7 +904,8 @@ function _locPickDlSetLabels(which) {
 // ~0.81, darker than the zones' same date veil (0.55). Each step is the spherical cap {p : p·s < sin h} around the
 // antisolar point, its edge a circle on the Earth, an ellipse in the orthographic view: one vector
 // path per step every frame over the cached disc (no raster, the disc never rebuilt), well under a
-// millisecond at any zoom. On by default in Sunrise and Sunset, off in Day length (_locPick.dlNight).
+// millisecond at any zoom. One switch for every view (_locPick.night, on at first): switched off in
+// one Daylight mode or in the time zones' legend, it is off in all of them.
 const LOC_PICK_DL_NIGHT_H = [-0.833, -6, -12, -18];
 const LOC_PICK_DL_NIGHT_A = 0.34;
 const LOC_PICK_DL_NIGHT_RGB = '6,8,12';
@@ -918,11 +919,12 @@ function _locPickDlNightSubsolar(ms) {
 // On over Daylight (per mode) or over the time zones (their legend's Night row), not on the Eclipse map
 function _locPickDlNightOn() {
   if (_locPick.ecl || _tzDateInstant() === null) return false;
-  return (_locPick.dl && !!_locPick.dlNight[_locPick.dlMode]) || (_locPick.zones && !!_locPick.zoneParts.night);
+  return (_locPick.dl || _locPick.zones) && _locPick.night;
 }
 function _locPickDlNightSet(on) {
-  _locPick.dlNight[_locPick.dlMode] = !!on;
+  _locPick.night = _locPick.zoneParts.night = !!on;
   _locPickDlLegendSync();
+  if (typeof _locPickZoneLegendSync === 'function') _locPickZoneLegendSync();
   _locPickRequest();
 }
 // One step's path (the cap's part on the near side) added to path P, or 'all' / null when the near
@@ -1001,7 +1003,7 @@ function _locPickDlNightSync() {
   const none = _tzDateInstant() === null;
   row.disabled = none;
   row.title = none ? 'Not in Solargraph: no time of day' : 'Darken where the Sun is down: after sunset, the three twilights, night';
-  row.setAttribute('aria-pressed', String(!!_locPick.dlNight[_locPick.dlMode]));
+  row.setAttribute('aria-pressed', String(_locPick.night));
   row.dataset.none = String(none);
 }
 // A time of day h [hours] as 'H:MM', 24:00 kept
@@ -1206,5 +1208,5 @@ for (const b of document.querySelectorAll('#locPickDlBase [data-base]')) b.addEv
 for (const b of document.querySelectorAll('#locPickDlYear [data-year]')) b.addEventListener('click', () => _locPickDlSetYear(b.dataset.year));
 for (const b of document.querySelectorAll('#locPickDlLabels [data-labels]')) b.addEventListener('click', () => _locPickDlSetLabels(b.dataset.labels));
 for (const c of document.querySelectorAll('#locPickDlPolar [data-band]')) _locPickDlCellEvents(c);
-document.getElementById('locPickDlNight').addEventListener('click', () => _locPickDlNightSet(!_locPick.dlNight[_locPick.dlMode]));
+document.getElementById('locPickDlNight').addEventListener('click', () => _locPickDlNightSet(!_locPick.night));
 _locPickDlLegendSync();
