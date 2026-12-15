@@ -324,8 +324,11 @@
   #galNavCap > span { padding: 0 9px; display: flex; align-items: center; }
   #galNavGen { background: rgba(232,160,32,0.92); color: #15181d; font-weight: bold; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
   #galNavNum { background: rgba(32,160,232,0.92); color: #fff; font-weight: bold; }
-  #galNavView { background: rgba(15,19,24,0.88); color: var(--text); cursor: pointer; }
+  #galNavView { background: rgba(15,19,24,0.88); color: var(--text); }
+  #galNavCap > span { cursor: pointer; }
   #galNavView:hover { background: rgba(40,48,58,0.92); }
+  #galNavGen:hover { background: rgba(248,184,64,0.98); }
+  #galNavNum:hover { background: rgba(70,184,248,0.98); }
   .gal-nav-btn {
     width: var(--gn-h); height: var(--gn-h); padding: 0 0 3px; border-radius: 50%;
     display: flex; align-items: center; justify-content: center;
