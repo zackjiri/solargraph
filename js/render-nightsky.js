@@ -1082,6 +1082,7 @@ function _nightSkySetNow() {
 }
 document.getElementById('btnNightSkySetToday').addEventListener('click', _nightSkySetNow);
 
+
 // Local civil hour (0..24) for a UT hour, using the app's own shared Time zone offset
 // (timeZoneHours, core.js/controls.js) - the ONE place Night Sky's own state connects to it. Only
 // ever used for DISPLAY (this label + the hour scale below) - the actual astronomy (Phase 1-2) stays
@@ -5033,3 +5034,51 @@ document.querySelectorAll('#nightSkyStarScale .ns-btn').forEach(btn => btn.addEv
 // drawNightSky() each time), same "read the checkbox live" approach as Eclipse's Display section.
 ['chkNightSkyStars', 'chkNightSkyMilkyWay', 'chkNightSkyDeepSky', 'chkNightSkyLines', 'chkNightSkyNames', 'chkNightSkyGrid', 'chkNightSkyEquatorial', 'chkNightSkyEcliptic']
   .forEach(id => document.getElementById(id).addEventListener('change', () => { if (nightSkyActive) drawNightSky(); }));
+
+// ── NOW and HERE on the canvas (#nsNowHere, the time box's top row) ──
+// The panel's SET NOW and SET HERE as chips. NOW, while the sky's moment is within NS_NOW_TOL_S of
+// the real one: green when the animation runs at 1x (the sky keeps the real time), yellow otherwise
+// (a still sky falls behind the clock); further off, grey. A tap while the animation runs also sets
+// 1x, whatever the speed was, so the sky stays on the real time (a video's fixed speed stays).
+// HERE is lit while Location is the place SET HERE last found (none yet: grey), blinks while it is
+// looking, and shows a failure in red with the reason in its title.
+const NS_NOW_TOL_S = 120;
+const _nsHere = { lat: null, lon: null, busy: false, err: '' };
+function _nsNowHereSync() {
+  const now = document.getElementById('btnNsNow'), here = document.getElementById('btnNsHere');
+  if (!now) return;
+  const t = Date.UTC(nightSkyYear, nightSkyMonth - 1, nightSkyDay) + nightSkyHourUT * 3600e3;
+  const near = Math.abs(t - Date.now()) <= NS_NOW_TOL_S * 1000;
+  const live = near && _nightSkyAnimActive && Math.abs(_nightSkyAnimRateHps() * 3600 - 1) < 1e-9;
+  now.classList.toggle('on', live); now.classList.toggle('still', near && !live);
+  now.setAttribute('aria-pressed', String(near));
+  now.title = live ? 'The sky runs on the real time (1x)'
+    : near ? 'The real time, but the sky stands still (not 1x): it falls behind the clock. Play, then NOW, keeps it on time'
+    : 'Set the real current date, time and time zone (SET NOW); while playing also 1x';
+  const at = _nsHere.lat !== null && Math.abs(hemisphere * LAT - _nsHere.lat) < 0.01 && Math.abs(lonHemisphere * LONG - _nsHere.lon) < 0.01;
+  here.classList.toggle('on', at && !_nsHere.busy); here.setAttribute('aria-pressed', String(at));
+  here.classList.toggle('busy', _nsHere.busy);
+  here.classList.toggle('err', !!_nsHere.err && !_nsHere.busy);
+  here.title = _nsHere.err || (_nsHere.busy ? 'Locating…' : 'Set Location to this device\'s place, GPS or IP address (SET HERE)');
+}
+document.getElementById('btnNsNow').addEventListener('click', () => {
+  if (_nightSkyAnimActive) _nightSkySetAnimSpeedIdx(0);   // 1x: the sky keeps the real time
+  _nightSkySetNow();
+});
+document.getElementById('btnNsHere').addEventListener('click', () => {
+  if (!_nsHere.busy) document.getElementById('btnLocSetHere').click();
+});
+{
+  const sync = _nightSkySyncControls, apply = _locHereApply, info = _locHereInfo, icon = _nightSkySetPlayIcon, spd = _nightSkyUpdateSpeedBoxLabel;
+  _nightSkySyncControls = function () { const r = sync.apply(this, arguments); _nsNowHereSync(); return r; };
+  // Play / stop and every speed change: NOW's colour follows at once
+  _nightSkySetPlayIcon = function () { const r = icon.apply(this, arguments); _nsNowHereSync(); return r; };
+  _nightSkyUpdateSpeedBoxLabel = function () { const r = spd.apply(this, arguments); _nsNowHereSync(); return r; };
+  _locHereApply = function (lat, lon) { _nsHere.lat = lat; _nsHere.lon = lon; _nsHere.err = ''; return apply.apply(this, arguments); };
+  _locHereInfo = function (text, isErr) { _nsHere.err = isErr ? text : ''; const r = info.apply(this, arguments); _nsNowHereSync(); return r; };
+  // SET HERE is disabled while it looks (controls.js): the chip blinks for as long
+  const b = document.getElementById('btnLocSetHere');
+  new MutationObserver(() => { _nsHere.busy = b.disabled; if (b.disabled) _nsHere.err = ''; _nsNowHereSync(); }).observe(b, { attributes: true, attributeFilter: ['disabled'] });
+  setInterval(_nsNowHereSync, 5000);   // the real clock runs on: NOW greys once the sky falls behind
+  _nsNowHereSync();
+}
