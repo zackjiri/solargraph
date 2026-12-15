@@ -202,7 +202,7 @@
   /* Home Screen app (body.cmp-standalone, layout-compact.js) with the full layout, on an iPad: under
      the status bar (24 px, its inset taken when iOS gives less) a band of --sa-gap, which iOS 26
      blurs and darkens whatever the page does; the band is dark, for the status bar's white text */
-  :root { --sa-gap: 14px; }
+  :root { --sa-gap: 18px; }
   body.cmp-standalone:not(.compact) {
     --sa-top: calc(max(env(safe-area-inset-top), 24px) + var(--sa-gap));
     padding-top: var(--sa-top);
@@ -1178,20 +1178,27 @@
   }
   .sidebar-btn:hover { background: var(--control-fill-hover); color: var(--accent); }
 
-  /* Load/Hide gallery on the canvas, above EQ lock (same size and font), coloured like
-     #btnSunPlay/ANIMATE SUNLIGHT: warm gold idle, orange while toggled to Hide gallery (.loaded,
-     set in _eclipseUpdateGalleryUI) */
+  /* GALLERY on the canvas, level with EQ lock on the right side, left of the map button (same size
+     and font as EQ lock), coloured like #btnSunPlay/ANIMATE SUNLIGHT: warm gold idle, orange while
+     the photos are marked (.loaded, set in _eclipseUpdateGalleryUI). Opaque, over the axis labels. */
   #btnEclipseLoadGallery {
-    position: absolute; left: 44px; bottom: 66px; z-index: 11; height: 28px; padding: 0 10px;
+    position: absolute; right: 58px; bottom: 32px; z-index: 11; height: 28px; padding: 0 10px;
     border: none; border-radius: var(--radius-sm); cursor: pointer;
     font-family: var(--mono); font-size: 10px; font-weight: bold; letter-spacing: 0.08em; text-transform: uppercase;
     white-space: nowrap; transition: background 0.15s, color 0.15s;
-    background: rgba(240,208,64,0.22);
+    background: linear-gradient(rgba(240,208,64,0.22), rgba(240,208,64,0.22)), var(--panel);
     color: var(--accent);
   }
-  #btnEclipseLoadGallery:hover { background: rgba(240,208,64,0.34); }
-  #btnEclipseLoadGallery.loaded { background: rgba(232,120,40,0.26); color: #f0a050; }
-  #btnEclipseLoadGallery.loaded:hover { background: rgba(232,120,40,0.40); }
+  #btnEclipseLoadGallery:hover { background: linear-gradient(rgba(240,208,64,0.34), rgba(240,208,64,0.34)), var(--panel); }
+  #btnEclipseLoadGallery.loaded { background: linear-gradient(rgba(232,120,40,0.26), rgba(232,120,40,0.26)), var(--panel); color: #f0a050; }
+  #btnEclipseLoadGallery.loaded:hover { background: linear-gradient(rgba(232,120,40,0.40), rgba(232,120,40,0.40)), var(--panel); }
+  /* a narrower full layout (an iPad upright, under 1024 px): the slider's quarter on the right no
+     longer holds it beside the map button, so it stands above the map button */
+  @media (max-width: 1023px) {
+    body:not(.compact) #btnEclipseLoadGallery { right: 12.5px; bottom: 58px; }
+    /* EQ lock likewise no longer fits left of Play: in the left corner, above Play's speed label */
+    body:not(.compact) #btnEclipseEQLock { left: 12.5px; bottom: 80px; }
+  }
 
   #btnHeatmap.active {
     color: rgba(255,255,255,0.9);
@@ -2490,12 +2497,12 @@
     background: rgba(7,9,13,0.55);
     border: 1px solid var(--border);
     backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
-    color: var(--accent2);
+    color: var(--accent-green);
     cursor: pointer;
   }
   #btnNightSkyFollow.active {
-    background: var(--accent2); color: #fff; border-color: var(--accent2);
-    box-shadow: 0 0 0 3px rgba(32,160,232,0.28), 0 0 12px rgba(32,160,232,0.5);
+    background: var(--accent-green); color: #07090d; border-color: var(--accent-green);
+    box-shadow: 0 0 0 3px rgba(80,220,120,0.28), 0 0 12px rgba(80,220,120,0.5);
   }
   #btnNightSkyFollow:disabled { opacity: 0.35; cursor: not-allowed; }
   body.light #btnNightSkyFollow:not(.active) { background: rgba(220,228,236,0.82); }
@@ -3854,7 +3861,8 @@
                    width:28px square - re-added the label on the user's own follow-up request) */
     padding: 0 10px;
     color: var(--dim);
-    background: var(--control-fill);
+    /* opaque (the control fill over the panel colour): over the canvas's axis labels, none shows through */
+    background: linear-gradient(var(--control-fill), var(--control-fill)), var(--panel);
     border: none;
     border-radius: var(--radius-sm);
     cursor: pointer;
@@ -3869,7 +3877,7 @@
     letter-spacing: 0.08em;
     white-space: nowrap;
   }
-  #btnEclipseEQLock:hover { background: var(--control-fill-hover); }
+  #btnEclipseEQLock:hover { background: linear-gradient(var(--control-fill-hover), var(--control-fill-hover)), var(--panel); }
   #btnEclipseEQLock.active { background: var(--accent); color: #000; }
 
   /* Calibration: everything but Location, hidden while Eclipse is active (js/render-eclipse.js) -
@@ -4920,7 +4928,7 @@
   body.compact #btnMeta { width: 40px; height: 40px; font-size: 18px; }
   /* EQ lock above the Play button's speed label (which stands out over the slider row) */
   body.compact #btnEclipseEQLock { left: 12px; bottom: var(--cmp-eq-bottom, 84px); }
-  body.compact #btnEclipseLoadGallery { left: 12px; bottom: calc(var(--cmp-eq-bottom, 84px) + 40px); height: 32px; font-size: 11px; }
+  body.compact #btnEclipseLoadGallery { right: 12px; bottom: var(--cmp-eq-bottom, 84px); height: 32px; font-size: 11px; }
 
   /* "Turn the phone for a larger view": portrait, fixed-ratio views, closed for the session */
   #cmpRotateHint { display: none; }
@@ -5150,6 +5158,7 @@
   body.compact #nsGlobeCamCtl.cmp-folded #cmpCamFold svg { transform: none; }
   body.compact #nsGlobeCamCtl.cmp-folded { padding: 2px 8px; }
   body.compact #nsGlobeCamCtl.cmp-folded > :not(#cmpCamFold, #btnNsGlobeFromEarth) { display: none !important; }
+  body.compact #nsGlobeCamCtl.cmp-folded ~ #nsGlobeRose { display: none !important; }   /* the rose comes with the open panel */
   body.compact #btnNsGlobeFromEarth { min-height: 32px; }
 
   /* the photo's opacity pill: a shorter slider, on the round buttons' row */
