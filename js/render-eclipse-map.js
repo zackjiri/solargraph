@@ -1,5 +1,5 @@
 // ─── Eclipse map (Eclipse Visualization) ────────────────────────────────────────────────────────
-// Round globe button in the bottom right corner of Eclipse Visualization (#btnEclipseMap). It opens
+// Round globe button in the top left corner of Eclipse Visualization (#btnEclipseMap). It opens
 // the globe window of SELECT (render-locpick.js) with the active event's map over the Earth, turned
 // to its Greatest Eclipse point; the globe turns, zooms and sets the Location as in SELECT, and the
 // Eclipse view behind it follows the new Location. Drawn over the Earth, in this order:

@@ -1814,35 +1814,49 @@ function buildImageGroup(genId) {
       group.querySelectorAll('.radio-row').forEach(r => r.classList.remove('active'));
       label.classList.add('active');
       galleryState.imageIndex = img.index;
-      setSplitMode(false);
-      splitBitmap = null;
-      splitInverted = false;
-      btnSplitInvert.classList.remove('active');
-      // Reset view radio to Enhanced
-      document.querySelector('.radio-row.view-enh input').checked = true;
-      document.querySelectorAll('#viewGroup .radio-row').forEach(r => r.classList.remove('active'));
-      document.querySelector('.radio-row.view-enh').classList.add('active');
-      galleryState.layer = 1;
-      updateViewGroup(img.layers);
-      loadGalleryImage();
+      _galShowKeptView(img.layers);
     });
     group.appendChild(label);
   });
 
   // Init first image
   galleryState.imageIndex = gen.images[0].index;
-  galleryState.layer = 1;  // default Enhanced
-  if (splitActive) setSplitMode(false);
-  // Reset view radio to Enhanced
-  document.querySelector('.radio-row.view-enh input').checked = true;
+  _galShowKeptView(gen.images[0].layers);
+}
+
+// The view kept from photo to photo: the one last picked (View in the panel, or the caption's view
+// block, gallery-nav.js), enhanced until then. A photo without that view (split screen: no L2; raw
+// scan: no L0) shows enhanced instead, and the next one that has it shows it again, as the wish stays.
+let _galViewWanted = 1;   // 0 raw scan, 1 enhanced, 2 split screen
+function _galShowKeptView(layers) {
+  splitX = 0.5;   // every new photo's split screen starts half and half
+  setSplitMode(false);
+  splitBitmap = null;
+  splitInverted = false;
+  btnSplitInvert.classList.remove('active');
+  galleryState.layer = 1;   // so updateViewGroup has no split to fall back from
+  updateViewGroup(layers);
+  const view = layers.includes(_galViewWanted) ? _galViewWanted : 1;   // (split screen: L2)
+  const row = document.querySelector('#viewGroup input[value="' + view + '"]').closest('.radio-row');
+  row.querySelector('input').checked = true;
   document.querySelectorAll('#viewGroup .radio-row').forEach(r => r.classList.remove('active'));
-  document.querySelector('.radio-row.view-enh').classList.add('active');
-  updateViewGroup(gen.images[0].layers);
-  loadGalleryImage();
+  row.classList.add('active');
+  if (view === 2) {
+    setSplitMode(true);
+    loadGalleryImage();
+    loadSplitImage(galleryState.genId, galleryState.imageIndex);
+  } else {
+    galleryState.layer = view;
+    loadGalleryImage();
+  }
 }
 
 // Update view radio buttons based on available layers
 function updateViewGroup(layers) {
+  // raw scan only where the photo has its L0 file (GEN-0 has only the enhanced one)
+  const rawRow = document.querySelector('.radio-row.view-raw'), hasL0 = layers.includes(0);
+  rawRow.classList.toggle('disabled', !hasL0);
+  rawRow.querySelector('input').disabled = !hasL0;
   const hasL2 = layers.includes(2);
   const splitRow = document.querySelector('.radio-row.view-split');
   const splitInput = splitRow.querySelector('input');
@@ -1864,6 +1878,7 @@ function updateViewGroup(layers) {
 }
 
 // Load image file for current gallery selection
+let _galLoadSeq = 0;   // the latest loadGalleryImage request
 function loadGalleryImage() {
   if (galleryState.genId === null || galleryState.imageIndex === null) return;
 
@@ -1876,8 +1891,12 @@ function loadGalleryImage() {
 
   imgGalleryKey = `GEN-${galleryState.genId}_${galleryState.imageIndex}`;
   const path = `img/GEN-${galleryState.genId}_${galleryState.imageIndex}_L${galleryState.layer}.jpg`;
+  // only the latest request is shown: two in a row (a photo, then its view, gallery-nav.js) may
+  // finish in the other order, and the older picture must not replace the newer one
+  const seq = ++_galLoadSeq;
   const imgEl = new Image();
   imgEl.onload = () => {
+    if (seq !== _galLoadSeq) return;
     let w, h;
     if (imgEl.width >= imgEl.height) {
       w = IMG_W; h = Math.round(imgEl.height * IMG_W / imgEl.width);
@@ -1885,6 +1904,7 @@ function loadGalleryImage() {
       h = IMG_W; w = Math.round(imgEl.width * IMG_W / imgEl.height);
     }
     createImageBitmap(imgEl, { resizeWidth: w, resizeHeight: h }).then(bm => {
+      if (seq !== _galLoadSeq) return;
       imgBitmap = bm;
       document.getElementById('canvasContainer').classList.remove('hidden');
       requestAnimationFrame(() => resizeCanvas());
@@ -1900,6 +1920,7 @@ document.getElementById('viewGroup').querySelectorAll('input[type=radio]').forEa
     document.querySelectorAll('#viewGroup .radio-row').forEach(r => r.classList.remove('active'));
     input.closest('.radio-row').classList.add('active');
     const newLayer = parseInt(input.value);
+    _galViewWanted = newLayer;   // kept for the next photos (_galShowKeptView)
 
     if (newLayer === 2) {
       // Split mode: L1 as base, L2 as overlay
@@ -2027,6 +2048,7 @@ function setMode(mode) {
       splitInverted = false;
       btnSplitInvert.classList.remove('active');
       galleryState.layer = 1;
+      _galViewWanted = 1;
       document.querySelector('.radio-row.view-enh input').checked = true;
       document.querySelectorAll('#viewGroup .radio-row').forEach(r => r.classList.remove('active'));
       document.querySelector('.radio-row.view-enh').classList.add('active');

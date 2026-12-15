@@ -1253,10 +1253,13 @@ function loadSplitImage(genId, imageIndex) {
   imgEl.src = path;
 }
 
-// Drag – move split position
+// Drag – move split position. Not from a control laid over the canvas (the swap button, the
+// gallery's arrows and caption, gallery-nav.js): a tap there would move the line to that point,
+// outside the picture, so to its edge.
+const SPLIT_DRAG_NOT = 'button, a, input, select, [role=button], #galNavCap';
 container.addEventListener('mousedown', (e) => {
   if (!splitActive) return;
-  if (e.target === btnSplitInvert) return; // click on the button is not part of the split drag
+  if (e.target.closest(SPLIT_DRAG_NOT)) return;
   isDraggingSplit = true;
   moveSplit(e.clientX);
 });
@@ -1270,7 +1273,7 @@ window.addEventListener('mouseup', () => { isDraggingSplit = false; });
 
 container.addEventListener('touchstart', (e) => {
   if (!splitActive) return;
-  if (e.target.closest('#btnSplitInvert')) return; // tap on rotate button – don't move split
+  if (e.target.closest(SPLIT_DRAG_NOT)) return;
   isDraggingSplit = true;
   moveSplit(e.touches[0].clientX);
 }, { passive: true });

@@ -4,7 +4,9 @@
 // photo to the previous one's last. The caption names the photo in three blocks, each its own
 // colour: the generation, the photo's number and the view (raw scan, enhanced, split screen).
 // A step goes through the list's own radio buttons, so the calibration, the address, the exposure
-// and the CHMI data follow as after a click in the list.
+// and the CHMI data follow as after a click in the list, the view kept included (_galShowKeptView,
+// controls.js). A click on a caption block steps it, after the last back to the first: the
+// generation (to its first photo), the photo within the generation, the view (raw, enhanced, split).
 const GAL_NAV_VIEW = { 0: 'raw scan', 1: 'enhanced', 2: 'split screen' };
 // every photo in order: [{ genId, index }]
 function _galNavAll() {
@@ -13,6 +15,16 @@ function _galNavAll() {
 }
 function _galNavPos() {
   return _galNavAll().findIndex((p) => p.genId === galleryState.genId && p.index === galleryState.imageIndex);
+}
+function _galNavView() {
+  const v = document.querySelector('input[name="view"]:checked');
+  return v ? parseInt(v.value, 10) : galleryState.layer;
+}
+// the view radio button for v, as a click on it would (does nothing when it is checked already)
+function _galNavSetView(v) {
+  const r = document.querySelector('input[name="view"][value="' + v + '"]');
+  if (!r || r.disabled || r.checked) return;
+  r.checked = true; r.dispatchEvent(new Event('change'));
 }
 function _galNavStep(d) {
   const all = _galNavAll(), to = all[_galNavPos() + d];
@@ -27,6 +39,30 @@ function _galNavStep(d) {
     if (im) { im.checked = true; im.dispatchEvent(new Event('change')); }
   }
 }
+// the generation and number blocks: the next radio button of the list's group, after the last the first
+function _galNavCycle(name) {
+  const all = [...document.querySelectorAll('input[name="' + name + '"]')].filter((r) => !r.disabled);
+  if (all.length < 2) return;
+  const i = all.findIndex((r) => r.checked), to = all[(i + 1) % all.length];
+  to.checked = true; to.dispatchEvent(new Event('change'));
+}
+[['galNavGen', 'generation', 'Next generation (after the last, the first)'], ['galNavNum', 'image', 'Next photo of this generation (after the last, the first)']].forEach(([id, name, tip]) => {
+  const el = document.getElementById(id);
+  el.setAttribute('role', 'button'); el.tabIndex = 0; el.title = tip;
+  el.addEventListener('click', () => _galNavCycle(name));
+  el.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); _galNavCycle(name); } });
+});
+// the view block: the next view the photo has (raw, enhanced, split screen, raw again)
+document.getElementById('galNavView').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.currentTarget.click(); }
+});
+document.getElementById('galNavView').addEventListener('click', () => {
+  const now = _galNavView();
+  for (let k = 1; k <= 3; k++) {
+    const v = (now + k) % 3, r = document.querySelector('input[name="view"][value="' + v + '"]');
+    if (r && !r.disabled) { _galNavSetView(v); return; }
+  }
+});
 function _galNavSync() {
   const box = document.getElementById('galNav');
   const gen = FILELIST && FILELIST.generations.find((g) => g.id === galleryState.genId);
