@@ -4691,6 +4691,13 @@
   body.compact.cmp-standalone:not(.cmp-landscape) {
     --cmp-sat: calc(env(safe-area-inset-top) + var(--sa-gap));
   }
+  /* an iPad in landscape keeps its status bar (an iPhone's goes): the page starts under it and the
+     band, as in the full layout (24 px when iOS gives less), the band dark for the white text */
+  body.compact.cmp-landscape.cmp-standalone.cmp-tablet {
+    --cmp-sat: calc(max(env(safe-area-inset-top), 24px) + var(--sa-gap));
+    padding-top: var(--cmp-sat);
+    background-image: linear-gradient(to bottom, #0a0c0f 0, #0a0c0f var(--cmp-sat), transparent var(--cmp-sat));
+  }
   body.compact #cmpBar {
     display: flex; align-items: center; gap: 2px; flex: 0 0 auto;
     height: calc(46px + var(--cmp-sat));
