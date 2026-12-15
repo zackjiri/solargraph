@@ -199,7 +199,8 @@
   body:not(.compact) {
     padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
   }
-  /* Home Screen app (body.cmp-standalone, layout-compact.js) with the full layout, on an iPad: under
+  /* Home Screen app on an iPhone or iPad (body.cmp-standalone, layout-compact.js, never on a computer)
+     with the full layout, on an iPad: under
      the status bar (24 px, its inset taken when iOS gives less) a band of --sa-gap, which iOS 26
      blurs and darkens whatever the page does; the band is dark, for the status bar's white text */
   :root { --sa-gap: 18px; }
@@ -323,7 +324,8 @@
   #galNavCap > span { padding: 0 9px; display: flex; align-items: center; }
   #galNavGen { background: rgba(232,160,32,0.92); color: #15181d; font-weight: bold; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
   #galNavNum { background: rgba(32,160,232,0.92); color: #fff; font-weight: bold; }
-  #galNavView { background: rgba(15,19,24,0.88); color: var(--text); }
+  #galNavView { background: rgba(15,19,24,0.88); color: var(--text); cursor: pointer; }
+  #galNavView:hover { background: rgba(40,48,58,0.92); }
   .gal-nav-btn {
     width: var(--gn-h); height: var(--gn-h); padding: 0 0 3px; border-radius: 50%;
     display: flex; align-items: center; justify-content: center;
@@ -335,6 +337,10 @@
   .gal-nav-btn:disabled { opacity: 0.3; cursor: default; }
   body.compact #galNav { --gn-b: calc(4px + env(safe-area-inset-bottom)); --gn-h: 40px; }
   body.compact.cmp-panel-left #galNav { display: none; }   /* the list itself is open */
+  /* landscape: down to the bottom edge, the home indicator's inset trimmed as under the readout
+     (--cmp-ro-b), the caption level with the arrows' bottom instead of their middle */
+  body.compact.cmp-landscape #galNav { --gn-b: calc(3px + var(--cmp-ro-b, 0px)); }
+  body.compact.cmp-landscape #galNavCap { bottom: var(--gn-b); }
   /* Eclipse's Catalog and its sky (all eclipses): nothing to read out, the view gets its line (over
      the landscape's body.compact.cmp-landscape:not(.view-gallery) rules for the readout) */
   body.compact.compact.view-ecl-catalog:not(.view-gallery) #readout,
@@ -4750,6 +4756,12 @@
   }
   .cmp-menu-note { text-transform: none; letter-spacing: 0.04em; font-size: 11px; padding: 8px 16px; color: var(--accent2); }
   .cmp-menu-sep { height: 1px; margin: 6px 0; background: var(--border); }
+  /* the name on top: the desktop header's two lines (h1 and .app-tagline), the tagline centred
+     under the name; the copyright line at the bottom as the desktop's .info-bar */
+  .cmp-menu-title { display: inline-flex; flex-direction: column; gap: 1px; align-self: flex-start; padding: 8px 16px 4px; }
+  .cmp-menu-app { font-family: var(--mono); font-size: 13px; letter-spacing: 0.2em; color: #e8a020; text-transform: uppercase; white-space: nowrap; }
+  .cmp-menu-foot { padding: 4px 16px 6px; font-family: var(--mono); font-size: 9px; letter-spacing: 0.08em; color: var(--dim); white-space: nowrap; }
+  .cmp-menu-foot a { color: inherit; text-decoration: none; }
 
   /* The header: only the sub-view wheel stays; the rest is in the bar or its menu */
   body.compact .app-title, body.compact #btnInfo, body.compact #headerFormula,
@@ -5061,6 +5073,8 @@
   /* Night Sky: the time box and the round buttons share the bottom. Landscape: the box leaves the
      right corner to the buttons; portrait: the box takes the width, the buttons stand above it */
   body.compact.cmp-landscape #nightSkyTimeWrap { right: auto; width: min(400px, calc(100% - 200px)); }
+  /* landscape Sun Graph: no time box, the chart gets the height (the date: Calibration, or a tap on the chart) */
+  body.compact.cmp-landscape #nightSkyTimeWrap.ns-sungraph { display: none !important; }   /* over the inline display: flex */
   body.compact:not(.cmp-landscape) :is(#btnNightSkyPicker, #btnNightSkySearch, #btnNightSkyFollow, #btnNightSkyEquipment, #btnNightSkyMapRotate,
     #btnNightSkyExport, #btnNightSkyAllskyOverlay) {
     translate: 0 calc(-1 * var(--cmp-tbox-h, var(--cmp-tb-h, 0px)) - 8px);
