@@ -1954,15 +1954,17 @@ function _eclipseUpdateGalleryUI() {
   // here, rather than needing an explicit reset call on every path that changes _eclipseActiveEvent.
   if (_eclipseLoadedGallery && _eclipseLoadedGallery === gallery) {
     _eclipseRenderGalleryMarkers(_eclipseLoadedGallery);
-    btn.textContent = 'Hide gallery';
-    btn.classList.add('loaded');
+    btn.classList.add('loaded');   // the label stays GALLERY, the colour and the title tell the state
+    btn.setAttribute('aria-pressed', 'true');
+    btn.title = 'Hide the photo markers on the slider (Location stays)';
   } else {
     _eclipseLoadedGallery = null;
     const markersWrap = document.getElementById('eclipseGalleryMarkers');
     markersWrap.innerHTML = '';
     markersWrap.style.display = 'none';
-    btn.textContent = 'Load gallery';
     btn.classList.remove('loaded');
+    btn.setAttribute('aria-pressed', 'false');
+    btn.title = 'Load this event\'s photo gallery: calibrate Location to it and mark each photo\'s capture time on the slider';
   }
 }
 document.getElementById('btnEclipseLoadGallery').addEventListener('click', () => {
