@@ -537,7 +537,18 @@ function _sgDraw(cv, src) {
   const caption = lengthMode && src.lengthCaption ? src.lengthCaption() : src.caption();
   const sw0 = document.getElementById('sgViewSwitch');
   const plotW = Math.max(10, W - mL - mR);
-  const swLeft = sw0 && sw0.offsetWidth && !noStrip ? mL + plotW / 2 - sw0.offsetWidth / 2 : Infinity;
+  let swLeft = sw0 && sw0.offsetWidth && !noStrip ? mL + plotW / 2 - sw0.offsetWidth / 2 : Infinity;
+  // compact: controls laid over the canvas's top on the caption's row (the sub-mode wheel at the
+  // right in landscape) are a limit too, so the caption with its DST button wraps instead of
+  // running under them
+  if (noTitle && cv.isConnected && cv.parentElement) {   // (not an exported image's own canvas)
+    const cr = cv.getBoundingClientRect();
+    for (const el of cv.parentElement.children) {
+      if (el === cv || el === sw0 || el.id === 'nsSgDstBtn' || !el.offsetWidth || getComputedStyle(el).position !== 'absolute') continue;
+      const r = el.getBoundingClientRect(), l = r.left - cr.left;
+      if (r.top - cr.top < 34 && r.bottom - cr.top > 10 && l > mL + 96) swLeft = Math.min(swLeft, l);
+    }
+  }
   ctx.font = "11px 'Share Tech Mono', monospace";
   // src.placeCaption: an element after the caption in the times view (Night Sky's DST button), its
   // room src.captionExtraW on the same line

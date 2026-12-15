@@ -19,8 +19,19 @@ function _cmpCoarse() { return matchMedia('(pointer: coarse)').matches; }
 // the page runs full screen only from the Home Screen
 function _cmpFsSupported() { return !!(document.fullscreenEnabled || document.webkitFullscreenEnabled); }
 function _cmpStandalone() { return matchMedia('(display-mode: standalone)').matches || navigator.standalone === true; }
-// run from the Home Screen (or the Dock): body.cmp-standalone, for the extra gap under the status bar (--cmp-sat)
-document.body.classList.toggle('cmp-standalone', _cmpStandalone());
+// run from the Home Screen of an iPhone or iPad: body.cmp-standalone, for the extra gap under the
+// status bar (--cmp-sat, --sa-top in style.css). Only there: iOS lays the status bar and its blurred
+// band over the page; an app installed on a computer (Chrome, Edge, Safari's Dock) or on Android has
+// its own title or status bar outside the page and needs no gap. (iPadOS reports a Mac, but with touch.)
+function _cmpIOS() { return /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1); }
+document.body.classList.toggle('cmp-standalone', _cmpStandalone() && _cmpIOS());
+// the menu's copyright line: the year and the version from the page's own footer (.info-bar), the
+// one place the version is written
+{
+  const t = document.querySelector('.info-bar').textContent, y = t.match(/©\s*(\d{4})/), v = t.match(/ver\.\s*([\w.\-]+)/);
+  if (y) document.getElementById('cmpMenuYear').textContent = y[1];
+  document.getElementById('cmpMenuVer').textContent = v ? v[1] : '';
+}
 function _cmpSaved() {
   try { const v = localStorage.getItem(CMP_KEY); return v === 'compact' || v === 'full' ? v : null; }
   catch (e) { return null; }

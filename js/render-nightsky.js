@@ -4793,7 +4793,9 @@ function _nightSkyClearReadout() {
 }
 (function () {
   const cv = document.getElementById('nightSkyCanvas');
-  cv.addEventListener('pointermove', (e) => {
+  // every move, and a touch-down too: a finger that lands and stays still sends no move, so the
+  // values would wait for the finger cursor (touch-gestures.js, TCH_HOLD_MS)
+  const read = (e) => {
     if (!nightSkyActive) return;
     const dpr = cv._res || 1;
     const rect = cv.getBoundingClientRect();
@@ -4811,7 +4813,9 @@ function _nightSkyClearReadout() {
     document.getElementById('valAz').textContent = hit.az !== null ? hit.az.toFixed(1) + '°' : '—';
     document.getElementById('valAlt').textContent = (hit.el >= 0 ? '+' : '') + hit.el.toFixed(1) + '°';
     document.getElementById('valDir').textContent = hit.az !== null ? azimutToDir(hit.az) : '—';
-  });
+  };
+  cv.addEventListener('pointermove', read);
+  cv.addEventListener('pointerdown', (e) => { if (e.pointerType !== 'mouse') read(e); });
   cv.addEventListener('pointerleave', () => {
     if (!nightSkyActive) return;
     _nightSkyCursorOnSky = false;

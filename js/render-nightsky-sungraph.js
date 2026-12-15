@@ -955,7 +955,14 @@ function _nsSgSource() {
     showLabels: document.getElementById('chkNightSkyNames').checked,
     // The time strip (#nightSkyTimeWrap) sits over the bottom-left corner: keep the chart above it
     // (not in an exported image, render-export.js).
-    bottomPad: _nsExportBusy ? 0 : document.getElementById('nightSkyTimeWrap').offsetHeight + 8,
+    // Hidden (landscape on a phone): the chart ends above the export button in the bottom right
+    bottomPad: _nsExportBusy ? 0 : ((h) => {
+      if (h) return h + 8;
+      const ex = document.getElementById('btnNightSkyExport'), cv = document.getElementById('sunGraphCanvas');
+      if (!ex || !ex.offsetWidth) return 0;
+      const c = cv.getBoundingClientRect();
+      return Math.max(0, Math.round(c.bottom - ex.getBoundingClientRect().top) + 4);
+    })(document.getElementById('nightSkyTimeWrap').offsetHeight),
     lengthCaption: () => 'lengths · ' + year + ' · ' + LAT.toFixed(1) + '° ' + (hemisphere >= 0 ? 'N' : 'S'),
     caption: () => {
       const latStr = LAT.toFixed(1) + '° ' + (hemisphere >= 0 ? 'N' : 'S');
@@ -975,6 +982,10 @@ function _nsSgSource() {
       // only while this Sun Graph is on screen: leaving Night Sky redraws it once more after
       // exitNightSkySunGraph has hidden the button (exitNightSkyVisualization -> drawNightSky)
       b.hidden = !p || !document.getElementById('sgLegendWrap').classList.contains('ns-sungraph');
+      // the info panel's button (top right, 52 px down) below the DST button where they would meet
+      // (compact: the caption's line wraps under the switch and reaches past 52 px)
+      const st = document.getElementById('nightSkyStatusWrap');
+      st.style.top = !b.hidden && document.body.classList.contains('compact') && p.y + 7 + 6 > 52 ? Math.round(p.y + 7 + 6) + 'px' : '';
       if (b.hidden) return;
       _nsSgDstSync(year);
       b.style.left = Math.round(p.x + NS_SG_DST_BTN_GAP) + 'px';
