@@ -1468,6 +1468,7 @@ function _nsGlobeSetBody(body) {
   b.dataset.pos = body; b.setAttribute('aria-label', 'Orbit: ' + body);
   document.querySelectorAll('#nsGlobeBodySwitch .sg-view-lbl').forEach(el => el.classList.toggle('dim', el.dataset.v !== body));
   document.querySelector('#nsGlobeCamCtl .nsg-moonfix').style.display = body === 'earth' ? '' : 'none';
+  _nsGlobeAimSync();
   document.querySelector('#nsGlobeFrameToggle .ns-btn[data-v="equator"]').title = moon
     ? 'Level on the Moon\'s equator - the Moon turns under a fixed sky, once a month'
     : 'Level on the Earth\'s equator - the Earth turns under a fixed sky';
@@ -1495,6 +1496,23 @@ for (const k of ['dist', 'fov']) {
   el.addEventListener('input', () => { _nsGlobeSetActive(k); _nsGlobeSetCam(k, _nsGlobeFromSlider(k, parseFloat(el.value))); });
   el.addEventListener('pointerdown', () => _nsGlobeSetActive(k));
 }
+// the double click's view as a button, EARTH and MOON (a phone has no double click on the view):
+// its icon, label and title for the body orbited, hidden for the Sun
+function _nsGlobeAimSync() {
+  const aim = document.getElementById('btnNsGlobeFromEarth'), moon = _nsGlobe.body === 'moon';
+  aim.style.display = _nsGlobe.body === 'sun' ? 'none' : '';
+  aim.classList.toggle('earth', !moon);
+  aim.querySelector('span').textContent = moon ? 'FROM EARTH' : 'MY PLACE';
+  aim.title = moon ? 'Look at the Moon from the Earth: its phase as seen now (a double click on the view does the same)'
+    : 'Look straight down at the place (Location) from above (a double click on the view does the same)';
+  aim.setAttribute('aria-label', aim.title);
+}
+_nsGlobeAimSync();
+document.getElementById('btnNsGlobeFromEarth').addEventListener('click', () => {
+  if (_nsGlobe.body === 'sun') return;
+  _nsGlobeAimAtPlace();
+  if (_nsGlobeActive()) drawNightSky();
+});
 document.querySelectorAll('#nsGlobeCamCtl .nsg-row').forEach(r => r.addEventListener('click', () => _nsGlobeSetActive(r.dataset.k)));
 _nsGlobeSyncCamCtl();
 _nsGlobeSetActive(_nsGlobe.active);

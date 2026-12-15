@@ -139,3 +139,37 @@ window.addEventListener('click', (e) => {
     if (type === 'click') eat = false;
   }, true);
 })();
+
+// ── Zoom sliders (vertical, top = max): a touch anywhere in the slider's column drags the value from
+// where it is, up or down, without first hitting the thumb and without a jump to the touch ──
+function _tchRelSlider(input, area) {
+  if (!input || !area) return;
+  let t = null;
+  area.addEventListener('touchstart', (e) => {
+    if (e.touches.length !== 1 || input.offsetParent === null) { t = null; return; }
+    e.preventDefault();
+    t = { id: e.touches[0].identifier, y0: e.touches[0].clientY, v0: parseFloat(input.value), moved: false };
+  }, { passive: false });
+  area.addEventListener('touchmove', (e) => {
+    if (!t) return;
+    const f = [...e.touches].find((q) => q.identifier === t.id);
+    if (!f) return;
+    e.preventDefault();
+    const min = parseFloat(input.min), max = parseFloat(input.max), h = Math.max(1, input.getBoundingClientRect().height);
+    let v = t.v0 - (f.clientY - t.y0) / h * (max - min);
+    const st = parseFloat(input.step);
+    if (st > 0) v = min + Math.round((v - min) / st) * st;
+    v = Math.max(min, Math.min(max, v));
+    if (v === parseFloat(input.value)) return;
+    input.value = String(v); t.moved = true;
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  }, { passive: false });
+  const end = () => { if (t && t.moved) input.dispatchEvent(new Event('change', { bubbles: true })); t = null; };
+  area.addEventListener('touchend', end);
+  area.addEventListener('touchcancel', end);
+}
+for (const [id, area] of [['nsGlobeDist', '.nsg-row'], ['nsGlobeFov', '.nsg-row'], ['nightSkyPlanetZoom', '#nightSkyPlanetZoomCtl'],
+  ['skyMap3DZoom', '#skyMap3DZoomCtl'], ['theaterZoom', '#theaterZoomCtl']]) {
+  const el = document.getElementById(id);
+  if (el) _tchRelSlider(el, el.closest(area));
+}

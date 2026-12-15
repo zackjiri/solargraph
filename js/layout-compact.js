@@ -224,6 +224,27 @@ document.getElementById('cmpBtnRight').addEventListener('click', () => {
   }, { passive: true });
 }
 
+// A tap on the view beside an open sheet (the canvas column: the canvas, its buttons, the globe
+// window) closes the sheet, and only that: the tap reaches nothing under it (no pin, no Location
+// from the globe, no turn of the sky, no button)
+{
+  let eat = false;
+  const inView = (e) => e.target instanceof Element && !!e.target.closest('.canvas-col') && !(_cmpSheet && _cmpSheet.contains(e.target));
+  window.addEventListener('pointerdown', (e) => {
+    if (!_cmpSheet || !document.body.classList.contains('compact') || !inView(e)) return;
+    e.stopPropagation(); e.preventDefault();
+    _cmpPanelClose();
+    eat = true;
+    setTimeout(() => { eat = false; }, 700);
+  }, true);
+  for (const type of ['pointermove', 'pointerup', 'touchstart', 'touchmove', 'touchend', 'mousedown', 'mouseup', 'click']) window.addEventListener(type, (e) => {
+    if (!eat || !inView(e)) return;
+    e.stopPropagation();
+    if (e.cancelable) e.preventDefault();
+    if (type === 'click') eat = false;
+  }, { capture: true, passive: false });
+}
+
 // ── Info panels over the canvas ──
 // Folded on entering compact into a round "i" in the corner where the panel sits; tapped open
 // they become a bottom sheet (style.css). The panels' own collapse does both: the fold is the
