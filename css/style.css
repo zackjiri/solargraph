@@ -199,6 +199,15 @@
   body:not(.compact) {
     padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
   }
+  /* Home Screen app (body.cmp-standalone, layout-compact.js) with the full layout, on an iPad: under
+     the status bar (24 px, its inset taken when iOS gives less) a band of --sa-gap, which iOS 26
+     blurs and darkens whatever the page does; the band is dark, for the status bar's white text */
+  :root { --sa-gap: 14px; }
+  body.cmp-standalone:not(.compact) {
+    --sa-top: calc(max(env(safe-area-inset-top), 24px) + var(--sa-gap));
+    padding-top: var(--sa-top);
+    background-image: linear-gradient(to bottom, #0a0c0f 0, #0a0c0f var(--sa-top), transparent var(--sa-top));
+  }
   /* Compact layout (js/layout-compact.js): the chrome at its natural size */
   body.compact .top-strip, body.compact .info-bar, body.compact .sidebar, body.compact .gallery-panel,
   body.compact #can3dPanel, body.compact #eclipsePanel { zoom: 1; }
@@ -1169,12 +1178,14 @@
   }
   .sidebar-btn:hover { background: var(--control-fill-hover); color: var(--accent); }
 
-  /* Load/Hide gallery - set apart from the plain-grey jump buttons above it (its own feature, not
-     just another Location shortcut) with extra top margin (on top of .sidebar-section's own 8px
-     gap), and coloured like #btnSunPlay/ANIMATE SUNLIGHT - same warm-gold idle look, same
-     orange "active" look while toggled to Hide gallery (.loaded, set in _eclipseUpdateGalleryUI). */
+  /* Load/Hide gallery on the canvas, above EQ lock (same size and font), coloured like
+     #btnSunPlay/ANIMATE SUNLIGHT: warm gold idle, orange while toggled to Hide gallery (.loaded,
+     set in _eclipseUpdateGalleryUI) */
   #btnEclipseLoadGallery {
-    margin-top: 20px;
+    position: absolute; left: 44px; bottom: 66px; z-index: 11; height: 28px; padding: 0 10px;
+    border: none; border-radius: var(--radius-sm); cursor: pointer;
+    font-family: var(--mono); font-size: 10px; font-weight: bold; letter-spacing: 0.08em; text-transform: uppercase;
+    white-space: nowrap; transition: background 0.15s, color 0.15s;
     background: rgba(240,208,64,0.22);
     color: var(--accent);
   }
@@ -4488,6 +4499,13 @@
   #nsGlobeCamCtl .nsg-row.active .nsg-lbl { color: var(--accent); }
   #nsGlobeCamCtl .nsg-row.active input[type=range] { accent-color: var(--accent); }
   #nsGlobeCamCtl .nsg-moonfix { display: flex; align-items: center; justify-content: space-between; gap: 6px; color: var(--text); }
+  #btnNsGlobeFromEarth {
+    display: flex; align-items: center; justify-content: center; gap: 6px; min-height: 24px; padding: 0 6px;
+    font: inherit; color: var(--text); background: var(--control-fill); border: none; border-radius: var(--radius-sm); cursor: pointer;
+  }
+  #btnNsGlobeFromEarth:hover { background: var(--control-fill-hover); }
+  #btnNsGlobeFromEarth svg { color: #e8e4d8; flex: 0 0 auto; }
+  #btnNsGlobeFromEarth.earth .nsg-aim-moon, #btnNsGlobeFromEarth:not(.earth) .nsg-aim-earth { display: none; }
   #btnNsGlobeMoonFix {
     position: relative; flex: 0 0 auto; width: 30px; height: 17px; border-radius: 9px; border: none; padding: 0;
     cursor: pointer; background: var(--control-fill-hover); transition: background 0.18s;
@@ -4634,12 +4652,12 @@
   body.compact {
     --cmp-strip: calc(48px + env(safe-area-inset-left));
     /* the top edge the bar, menus and sheets keep clear: the status bar or the notch, and in the
-       Home Screen app in portrait 30 px more: iOS 26 blurs and darkens a band there, about 44 pt
-       under the status bar, whatever the page does (measured on an iPhone) */
+       Home Screen app in portrait --sa-gap more: iOS 26 blurs and darkens a band there, whatever
+       the page does (was 30 px, more than the band needs on an iPhone) */
     --cmp-sat: env(safe-area-inset-top);
   }
   body.compact.cmp-standalone:not(.cmp-landscape) {
-    --cmp-sat: calc(env(safe-area-inset-top) + 30px);
+    --cmp-sat: calc(env(safe-area-inset-top) + var(--sa-gap));
   }
   body.compact #cmpBar {
     display: flex; align-items: center; gap: 2px; flex: 0 0 auto;
@@ -4902,6 +4920,7 @@
   body.compact #btnMeta { width: 40px; height: 40px; font-size: 18px; }
   /* EQ lock above the Play button's speed label (which stands out over the slider row) */
   body.compact #btnEclipseEQLock { left: 12px; bottom: var(--cmp-eq-bottom, 84px); }
+  body.compact #btnEclipseLoadGallery { left: 12px; bottom: calc(var(--cmp-eq-bottom, 84px) + 40px); height: 32px; font-size: 11px; }
 
   /* "Turn the phone for a larger view": portrait, fixed-ratio views, closed for the session */
   #cmpRotateHint { display: none; }
@@ -4928,10 +4947,13 @@
     width: min(340px, calc(100vw - 12px));
   }
   body.compact.cmp-landscape .catalog-panel { padding-top: 44px; }
-  body.compact.cmp-landscape:not(.view-gallery) .main-area { padding-bottom: calc(22px + env(safe-area-inset-bottom)); }
+  /* the readout's one row: of the home indicator's inset (about 21 px on an iPhone held sideways) only
+     what is left past 16 px goes under it, so the bar stays a row high; the text takes no touch */
+  body.compact.cmp-landscape { --cmp-ro-b: max(0px, env(safe-area-inset-bottom) - 16px); }
+  body.compact.cmp-landscape:not(.view-gallery) .main-area { padding-bottom: calc(22px + var(--cmp-ro-b)); }
   body.compact.cmp-landscape:not(.view-gallery) #readout { display: flex; }
-  body.compact.cmp-landscape #readout { left: var(--cmp-strip); right: 0; bottom: 0; max-width: none; height: calc(22px + env(safe-area-inset-bottom));
-    padding: 0 calc(8px + env(safe-area-inset-right)) env(safe-area-inset-bottom) 8px; align-items: center;
+  body.compact.cmp-landscape #readout { left: var(--cmp-strip); right: 0; bottom: 0; max-width: none; height: calc(22px + var(--cmp-ro-b));
+    padding: 0 calc(8px + env(safe-area-inset-right)) var(--cmp-ro-b) 8px; align-items: center;
     border-radius: 0; background: var(--panel); border-top: 1px solid var(--border);
   }
   body.light.compact.cmp-landscape #readout { background: var(--panel); }
@@ -5127,7 +5149,8 @@
   body.compact #cmpCamFold svg { width: 14px; height: 14px; transition: transform 0.15s; transform: rotate(180deg); }
   body.compact #nsGlobeCamCtl.cmp-folded #cmpCamFold svg { transform: none; }
   body.compact #nsGlobeCamCtl.cmp-folded { padding: 2px 8px; }
-  body.compact #nsGlobeCamCtl.cmp-folded > :not(#cmpCamFold) { display: none !important; }
+  body.compact #nsGlobeCamCtl.cmp-folded > :not(#cmpCamFold, #btnNsGlobeFromEarth) { display: none !important; }
+  body.compact #btnNsGlobeFromEarth { min-height: 32px; }
 
   /* the photo's opacity pill: a shorter slider, on the round buttons' row */
   body.compact #nightSkyAllskyOpacity { width: 70px; }
