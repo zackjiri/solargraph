@@ -1178,11 +1178,11 @@
   }
   .sidebar-btn:hover { background: var(--control-fill-hover); color: var(--accent); }
 
-  /* GALLERY on the canvas, level with EQ lock on the right side, left of the map button (same size
+  /* GALLERY on the canvas, level with EQ lock on the right side, in the bottom right corner (same size
      and font as EQ lock), coloured like #btnSunPlay/ANIMATE SUNLIGHT: warm gold idle, orange while
      the photos are marked (.loaded, set in _eclipseUpdateGalleryUI). Opaque, over the axis labels. */
   #btnEclipseLoadGallery {
-    position: absolute; right: 58px; bottom: 32px; z-index: 11; height: 28px; padding: 0 10px;
+    position: absolute; right: 12.5px; bottom: 32px; z-index: 11; height: 28px; padding: 0 10px;
     border: none; border-radius: var(--radius-sm); cursor: pointer;
     font-family: var(--mono); font-size: 10px; font-weight: bold; letter-spacing: 0.08em; text-transform: uppercase;
     white-space: nowrap; transition: background 0.15s, color 0.15s;
@@ -1192,13 +1192,9 @@
   #btnEclipseLoadGallery:hover { background: linear-gradient(rgba(240,208,64,0.34), rgba(240,208,64,0.34)), var(--panel); }
   #btnEclipseLoadGallery.loaded { background: linear-gradient(rgba(232,120,40,0.26), rgba(232,120,40,0.26)), var(--panel); color: #f0a050; }
   #btnEclipseLoadGallery.loaded:hover { background: linear-gradient(rgba(232,120,40,0.40), rgba(232,120,40,0.40)), var(--panel); }
-  /* a narrower full layout (an iPad upright, under 1024 px): the slider's quarter on the right no
-     longer holds it beside the map button, so it stands above the map button */
-  @media (max-width: 1023px) {
-    body:not(.compact) #btnEclipseLoadGallery { right: 12.5px; bottom: 58px; }
-    /* EQ lock likewise no longer fits left of Play: in the left corner, above Play's speed label */
-    body:not(.compact) #btnEclipseEQLock { left: 12.5px; bottom: 80px; }
-  }
+  /* a narrower full layout (an iPad upright, under 1024 px): EQ lock no longer fits left of Play,
+     so it stands in the left corner, above Play's speed label */
+  @media (max-width: 1023px) { body:not(.compact) #btnEclipseEQLock { left: 12.5px; bottom: 80px; } }
 
   #btnHeatmap.active {
     color: rgba(255,255,255,0.9);
@@ -2796,6 +2792,25 @@
     text-align: right; margin-left: auto;
   }
   #nightSkyTrailCounter.exposing { color: #e04848; }
+  /* NOW and HERE (render-nightsky.js _nsNowHereSync): pills at the right end of the time box's top
+     row (after the trail counter when it shows); green while lit, red after a failed HERE */
+  #nsNowHere { display: flex; align-items: center; gap: 5px; margin-left: auto; }
+  #nightSkyTrailCounter:not([style*="none"]) ~ #nsNowHere { margin-left: 10px; }
+  #nsNowHere button {
+    display: inline-flex; align-items: center; gap: 4px; height: 18px; padding: 0 7px; border-radius: 9px;
+    border: 1px solid var(--border); background: rgba(7,9,13,0.55); color: var(--dim);
+    font-family: var(--mono); font-size: 9px; letter-spacing: 0.1em; cursor: pointer;
+  }
+  #nsNowHere button:hover { color: var(--text); border-color: var(--dim); }
+  #nsNowHere button.on { border-color: var(--accent-green); color: var(--accent-green); background: rgba(80,220,120,0.12); }
+  #nsNowHere button.still { border-color: #e8c040; color: #f0d060; background: rgba(240,200,64,0.16); }
+  #nsNowHere button.err { border-color: var(--accent-red); color: var(--accent-red); }
+  #nsNowHere button.busy { animation: nsHereBlink 0.9s ease-in-out infinite; }
+  @keyframes nsHereBlink { 50% { opacity: 0.35; } }
+  #nsNowHere svg { width: 11px; height: 11px; flex: 0 0 auto; }
+  body.light #nsNowHere button { background: rgba(255,255,255,0.7); }
+  body.light #nsNowHere button.on { background: rgba(14,96,48,0.1); }
+  body.light #nsNowHere button.still { border-color: #9a7000; color: #7a5800; background: rgba(240,200,64,0.3); }
   body.ns-trail-exposing #nightSkySubmodeRow,
   body.ns-trail-exposing #btnFullscreen,
   body.ns-trail-exposing #nightSkyTopRow,
@@ -4080,9 +4095,9 @@
   }
   #locPickInfo .lpi[hidden] { display: none; }
   /* Eclipse map (js/render-eclipse-map.js): the round globe button in Eclipse Visualization's
-     corner, the same as the export's */
+     top left corner (free there), the same as the export's */
   #btnEclipseMap {
-    position: absolute; right: 12.5px; bottom: 12.5px;
+    position: absolute; left: 12.5px; top: 12.5px;
     z-index: 12; display: none;
     width: 38px; height: 38px; padding: 0;
     align-items: center; justify-content: center;
@@ -4917,7 +4932,7 @@
   body.compact #nightSkyAtmHint { width: max-content; max-width: 100%; box-sizing: border-box; }   /* as wide as its words */
   body.compact #nightSkyStatus { width: auto; }
   /* Eclipse: the slider row takes the canvas's width, EQ lock moves above it */
-  body.compact #eclipseSliderRow { left: 12px; right: 64px; width: auto; transform: none; gap: 12px; }   /* the map button keeps its corner */
+  body.compact #eclipseSliderRow { left: 12px; right: 12px; width: auto; transform: none; gap: 12px; }
   body.compact #btnGalleryFs { display: none !important; }   /* the bar's ⛶ does it */
   /* the round buttons in the canvas's corners: a finger's 40 px */
   body.compact :is(#btnNightSkyPicker, #btnNightSkySearch, #btnNightSkyFollow, #btnNightSkyMapRotate, #btnEclipseSkyMapRotate,
@@ -5158,7 +5173,11 @@
   body.compact #nsGlobeCamCtl.cmp-folded #cmpCamFold svg { transform: none; }
   body.compact #nsGlobeCamCtl.cmp-folded { padding: 2px 8px; }
   body.compact #nsGlobeCamCtl.cmp-folded > :not(#cmpCamFold, #btnNsGlobeFromEarth) { display: none !important; }
-  body.compact #nsGlobeCamCtl.cmp-folded ~ #nsGlobeRose { display: none !important; }   /* the rose comes with the open panel */
+  body.compact #nsGlobeCamCtl.cmp-folded ~ #nsGlobeRose { display: none !important; }
+  /* NOW and HERE: finger-sized pills, the time box's top row as tall as they are */
+  body.compact #nightSkyTimeBox .slider-header { min-height: 28px; align-items: center; }
+  body.compact #nsNowHere button { height: 26px; padding: 0 10px; font-size: 11px; border-radius: 13px; }
+  body.compact #nsNowHere svg { width: 14px; height: 14px; }   /* the rose comes with the open panel */
   body.compact #btnNsGlobeFromEarth { min-height: 32px; }
 
   /* the photo's opacity pill: a shorter slider, on the round buttons' row */
