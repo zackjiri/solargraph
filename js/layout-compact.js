@@ -25,6 +25,9 @@ function _cmpStandalone() { return matchMedia('(display-mode: standalone)').matc
 // its own title or status bar outside the page and needs no gap. (iPadOS reports a Mac, but with touch.)
 function _cmpIOS() { return /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1); }
 document.body.classList.toggle('cmp-standalone', _cmpStandalone() && _cmpIOS());
+// an iPad (not an iPhone): its status bar stays in landscape too, so the phone layout's landscape
+// needs the gap there as well (body.cmp-tablet, style.css)
+document.body.classList.toggle('cmp-tablet', _cmpStandalone() && _cmpIOS() && !/iPhone|iPod/.test(navigator.userAgent));
 // the menu's copyright line: the year and the version from the page's own footer (.info-bar), the
 // one place the version is written
 {
