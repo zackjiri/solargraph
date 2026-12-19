@@ -2102,6 +2102,11 @@
     width: 11px; height: 11px; flex: 0 0 11px; box-sizing: border-box;
     border: 1px solid rgba(255,255,255,0.3);
   }
+  /* Equinox / solstice: three dashed verticals in the lines' colours */
+  .sg-leg-sw-seasons { border: none; background:
+    repeating-linear-gradient(to bottom, #3cb4ff 0 2px, transparent 2px 4px) 1px 0 / 2px 100% no-repeat,
+    repeating-linear-gradient(to bottom, #ffdc3c 0 2px, transparent 2px 4px) 5px 0 / 2px 100% no-repeat,
+    repeating-linear-gradient(to bottom, #ff643c 0 2px, transparent 2px 4px) 9px 0 / 2px 100% no-repeat; }
   .sg-leg-val { margin-left: auto; padding-left: 12px; color: var(--text); }
   .sg-leg-sep { height: 1px; margin: 3px 0; background: rgba(255,255,255,0.22); }
   body.light .sg-leg-sep { background: rgba(0,0,0,0.25); }
