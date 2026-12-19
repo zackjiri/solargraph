@@ -505,3 +505,67 @@ function _skyBodyAzEl(body, year, month, day, hourUT, latDeg, lonDegEast) {
   }
   return { az: p.az, el: p.el, raDeg: ra, decDeg: dec, semiDeg };
 }
+
+// ─── Equinoxes and solstices ─────────────────────────────────────────────────────────────────────
+// The four moments of a year (Meeus, Astronomical Algorithms, ch. 27): a mean instant per event
+// (table 27.B, years 1000 to 3000), then 24 periodic terms (table 27.C) for the planets' pull on the
+// Earth's orbit, in TT, turned into UT by deltaT (_moonDeltaTSec). Meeus gives under 1 min of
+// error for 1951-2050; against the USNO table 54 of the 68 moments of 2014-2030 round to its
+// minute, the other 14 to the next one. So for 2000-2050 the USNO's own published minutes are used
+// (_SKY_SEASON_USNO, aa.usno.navy.mil/data/Earth_Seasons), the formula only outside that range.
+// Returns 4 UT timestamps (ms): March equinox, June solstice, September equinox, December
+// solstice. Cached per year.
+// USNO, UT to the minute: per year four DDHHMM groups (March, June, September, December), from 2000
+const _SKY_SEASON_USNO_FROM = 2000;
+const _SKY_SEASON_USNO = [
+  '200735210148221728211337 201331210738222304211922 201916211324230455220114 210100211910231047220704 200649210057221630211242 201233210646222223211835',
+  '201826211226230403220022 210007211806230951220608 200548202359221544211204 201144210545222119211747 201732211128230309212338 202321211716230905220530',
+  '200514202309221449211112 201102210504222044211711 201657211051230229212303 202245211638230820220448 200430202234221421211044 201029210424222002211628',
+  '201615211007230154212223 202158211554230750220419 200350202144221331211002 200937210332221921211559 201533210914230104212148 202124211458230650220327',
+  '200306202051221244210920 200901210242221819211503 201446210824230005212050 202025211411230602220242 200217202002221145210819 200802210148221738211414',
+  '201352210731222327212009 201941211317230515220155 200122201909221111210756 200722210101221651211346 201317210644222239211934 201902211233230439220131',
+  '200103201832221023210713 200650210022221613211307 201240210609222202211902 201832211157230349220040 200011201746220945210633 200607202336221526211218',
+  '201153210516222111211804 201727211058230307220001 192320201651220848210543 200507202234221433211135 201058210414222021211728 201652211003230208212307',
+  '192234201554220800210502 200428202147221342211052 201019210333221928211638',
+].join(' ').split(' ');
+const _SKY_SEASON_MEAN = [
+  [2451623.80984, 365242.37404, 0.05169, -0.00411, -0.00057],
+  [2451716.56767, 365241.62603, 0.00325, 0.00888, -0.00030],
+  [2451810.21715, 365242.01767, -0.11575, 0.00337, 0.00078],
+  [2451900.05952, 365242.74049, -0.06223, -0.00823, 0.00032],
+];
+const _SKY_SEASON_TERMS = [   // A, B (deg), C (deg per Julian century)
+  [485, 324.96, 1934.136], [203, 337.23, 32964.467], [199, 342.08, 20.186], [182, 27.85, 445267.112],
+  [156, 73.14, 45036.886], [136, 171.52, 22518.443], [77, 222.54, 65928.934], [74, 296.72, 3034.906],
+  [70, 243.58, 9037.513], [58, 119.81, 33718.147], [52, 297.17, 150.678], [50, 21.02, 2281.226],
+  [45, 247.54, 29929.562], [44, 325.15, 31555.956], [29, 60.93, 4443.417], [18, 155.12, 67555.328],
+  [17, 288.79, 4562.452], [16, 198.04, 62894.029], [14, 199.76, 31436.921], [12, 95.39, 14577.848],
+  [12, 287.11, 31931.756], [12, 320.81, 34777.259], [9, 227.73, 1222.114], [8, 15.45, 16859.074],
+];
+const _skySeasonCache = new Map();
+function _skySeasonJDE(year, k) {
+  const Y = (year - 2000) / 1000, c = _SKY_SEASON_MEAN[k];
+  const jde0 = c[0] + c[1] * Y + c[2] * Y * Y + c[3] * Y ** 3 + c[4] * Y ** 4;
+  const T = (jde0 - 2451545.0) / 36525;
+  const W = (35999.373 * T - 2.47) * _MOON_D2R;
+  const dl = 1 + 0.0334 * Math.cos(W) + 0.0007 * Math.cos(2 * W);
+  let S = 0;
+  for (const [A, B, C] of _SKY_SEASON_TERMS) S += A * Math.cos((B + C * T) * _MOON_D2R);
+  return jde0 + 0.00001 * S / dl;
+}
+function _skySeasonsUT(year) {
+  let v = _skySeasonCache.get(year);
+  if (v) return v;
+  const usno = _SKY_SEASON_USNO[year - _SKY_SEASON_USNO_FROM];
+  v = [0, 1, 2, 3].map((k) => {
+    if (usno) {
+      const g = usno.substr(k * 6, 6);
+      return Date.UTC(year, 3 * k + 2, +g.substr(0, 2), +g.substr(2, 2), +g.substr(4, 2));
+    }
+    const jde = _skySeasonJDE(year, k);
+    const jdUT = jde - _moonDeltaTSec(year + (3 * k + 2.5) / 12) / 86400;
+    return Math.round((jdUT - 2440587.5) * 86400000);
+  });
+  _skySeasonCache.set(year, v);
+  return v;
+}

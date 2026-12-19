@@ -648,10 +648,14 @@ const NIGHTSKY_FRAME_OUTLINE_N = 200;
 function _nightSkyFrameOutlineN() { return NIGHTSKY_FRAME_OUTLINE_N; }
 // The calibrated outline of the presented photo, apparent {az, el} (null where unmapped): the all-sky
 // circle (_nightSkyAllskyEdgeAzEl) or the framed photo's edge (computed once when it is presented);
-// none without a calibration.
+// none without a calibration. While the overlay shows the video instead of the photo, the edge of
+// the video's picture (_nsAllskyVideoOutline, render-nightsky-allsky.js), so the frame always runs
+// along the edge of what is projected.
 function _nightSkyCalibOutlineAzEl(frame) {
   if (!_nightSkyFrameCalibrated(frame)) return [];
-  return frame.kind === 'allsky' ? _nightSkyAllskyEdgeAzEl(frame) : frame.outline;
+  if (frame.kind === 'allsky') return _nightSkyAllskyEdgeAzEl(frame);
+  const video = typeof _nsAllskyVideoOutline === 'function' ? _nsAllskyVideoOutline(frame) : null;
+  return video || frame.outline;
 }
 // Calibrated framed photo: the zoom that lands the outline point farthest from the camera's own
 // direction (after its altitude clamp) at the same reserve and cap as an uncalibrated photo. May be
@@ -693,6 +697,11 @@ function _nightSkyVideoInterval(entry) {
   if (!entry.video || !isFinite(a) || !isFinite(b) || b <= a) return { videoStartJD: null, videoEndJD: null };
   const jd = ms => ms / 86400000 + 2440587.5;
   return { videoStartJD: jd(a), videoEndJD: jd(b) };
+}
+// "video_to_image": [scale, dx, dy], where a video frame lies on the calibration's image (px of
+// calib.image: x = scale * video x + dx, y = scale * video y + dy), or null.
+function _nightSkyVideoToImage(v) {
+  return Array.isArray(v) && v.length === 3 && v.every(Number.isFinite) && v[0] > 0 ? { scale: v[0], dx: v[1], dy: v[2] } : null;
 }
 function _nightSkyLoadVideoDuration(frame) {
   frame.videoDuration = null;
@@ -832,6 +841,8 @@ function _nightSkyApplyCatalogTile(entry) {
     ..._nightSkyVideoInterval(entry),
     // how the video was shot: 'tripod' (fixed to the landscape) or 'equatorial' (tracking the stars)
     videoMount: entry.video_mount === 'equatorial' ? 'equatorial' : 'tripod',
+    // the video frame on the calibrated photo: image px = scale * video px + offset (render-nightsky-allsky.js)
+    videoToImage: _nightSkyVideoToImage(entry.video_to_image),
     refTime: [nightSkyYear, nightSkyMonth, nightSkyDay, nightSkyHourUT],   // the photo's own instant
     id: entry.id,
     // star trails photo: the frame stays in the landscape at the start (refTime), the exposure runs
@@ -1659,6 +1670,11 @@ function _nightSkyStopAnim() {
   if (_nightSkyAnimSkipped && nightSkyActive) { _nightSkyAnimSkipped = false; drawNightSky(); }   // the last instant drawn
   _nightSkySetPlayIcon(false);
   if (_nightSkyAnimRAF !== null) { cancelAnimationFrame(_nightSkyAnimRAF); _nightSkyAnimRAF = null; }
+  // the overlay's video (render-nightsky-allsky.js) stops too and goes to the instant shown
+  if (typeof _nsAllskyVid !== 'undefined' && _nsAllskyVid.el && !_nsAllskyVid.el.paused) {
+    _nsAllskyVid.el.pause();
+    if (nightSkyActive) drawNightSky();
+  }
 }
 document.getElementById('btnNightSkyPlay').addEventListener('click', () => {
   if (_nightSkyAnimActive) _nightSkyStopAnim(); else _nightSkyStartAnim();
@@ -3962,9 +3978,13 @@ let _nsFieldOutline = { key: null, vs: null };
 function _nightSkyFieldOutlineVecs(f) {
   const t = f.kind === 'allsky' || _nightSkyFrameCalibrated(f) ? null : _nightSkyFrameTime();
   const key = [f.id, t ? t.join(',') : 'cal'];
-  if (_nsFieldOutline.f === f && _nsFieldOutline.key === key.join('|')) return _nsFieldOutline.vs;
+  // calibrated: the outline itself too - the photo's crop or, while the overlay shows the video, the
+  // video's edge (_nightSkyCalibOutlineAzEl), so the field always matches the red frame
+  // (the all-sky circle never changes and is built anew on each call: not compared)
+  const cal = t || f.kind === 'allsky' ? null : _nightSkyCalibOutlineAzEl(f);
+  if (_nsFieldOutline.f === f && _nsFieldOutline.key === key.join('|') && _nsFieldOutline.cal === cal) return _nsFieldOutline.vs;
   let azel;
-  if (!t) azel = _nightSkyCalibOutlineAzEl(f).filter(Boolean);
+  if (!t) azel = (cal || _nightSkyCalibOutlineAzEl(f)).filter(Boolean);
   else {
     const D2R = Math.PI / 180, hw = Math.tan(f.fovWDeg / 2 * D2R), hh = Math.tan(f.fovHDeg / 2 * D2R), rot = f.rotationDeg * D2R;
     const upE = Math.sin(rot), upN = Math.cos(rot), rightE = Math.cos(rot), rightN = -Math.sin(rot);
@@ -3980,7 +4000,7 @@ function _nightSkyFieldOutlineVecs(f) {
     }
   }
   const vs = azel.map(p => _skyDomeUnitVec(p.az, p.el));
-  _nsFieldOutline = { f, key: key.join('|'), vs };
+  _nsFieldOutline = { f, key: key.join('|'), vs, cal };
   return vs;
 }
 // Is the horizon direction v inside the presented photo's field (used for the view's back point)

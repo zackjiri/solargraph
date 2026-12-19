@@ -16,6 +16,7 @@ let _sgLayout  = null;      // {px0,py0,pw,ph,laneY,recapH} for cursor hit-testi
 let _sgEmphBand  = null;    // legend item hovered → emphasise that band/area
 let _sgShowGreen = true;    // legend toggle: show on-paper (green) overlay
 let _sgShowRed   = true;    // legend toggle: show enters-but-misses (red) overlay
+let _sgShowSeasons = true;  // legend toggle: the equinox and solstice lines (both Sun Graphs)
 // CHMI on/off is showImgChmi (core.js/controls.js) - the same Display "CHMI data" checkbox that
 // gates the 2D canvas, not a separate Sun Graph-only flag; see setShowImgChmi() in controls.js.
 
@@ -425,6 +426,12 @@ function _sgSolarSource() {
     solar: true, legendId: 'sgLegendWrap',
     nDays: solarDaysInYear(),
     monthStarts: _monthStartDoy,
+    // core.js, in the Location's standard time; trueHour: the moment on the day strip (true solar time)
+    seasons: () => [0, 1, 2, 3].map((k) => {
+      const e = solarSeasonDate(k);
+      e.trueHour = trueFromStandard(e.hour, Math.floor(e.doy));
+      return e;
+    }),
     events: _sgEvents,
     disp: (h, d, e) => displayHour(h, d, e),
     flatNoon: timeDisplayMode === 'true', showNoon: true,
@@ -897,6 +904,35 @@ function _sgDraw(cv, src) {
   if (src.solar) _expGapSgDraw(ctx, { px0, py0, pw, ph, dayToX, showLabels: src.showLabels });   // exposure-gap.js
   if (src.solar) _calSegSgDraw(ctx, { px0, py0, pw, ph, dayToX, showLabels: src.showLabels });
 
+  // ── Equinoxes and solstices: a dashed vertical line at the exact moment of each (src.seasons:
+  // [{k, month, day, hour, doy}], doy fractional on the chart's own day axis), yellow for the
+  // equinoxes, blue for the local winter and red for the local summer solstice (the colours of the
+  // Sun's paths), labelled "equinox" / "solstice"; the time is in the day strip's date label when
+  // that day is shown. Legend item "Equinox / solstice" turns them off (_sgShowSeasons).
+  if (_sgShowSeasons && src.seasons) {
+    const emph = _sgEmphBand === 'seasons';
+    ctx.save();
+    ctx.beginPath(); ctx.rect(px0, py0, pw, ph); ctx.clip();
+    for (const e of src.seasons()) {
+      if (!(e.doy >= 1 && e.doy < NDAYS + 1)) continue;
+      const winter = (e.k === 3) === (hemisphere >= 0);
+      const col = e.k % 2 === 0 ? '#ffdc3c' : winter ? '#3cb4ff' : '#ff643c';
+      const x = Math.round(dayToX(e.doy)) + 0.5, d = Math.floor(e.doy);
+      ctx.strokeStyle = col; ctx.lineWidth = emph ? 2 : 1; ctx.setLineDash([4, 3]);
+      ctx.beginPath(); ctx.moveTo(x, py0); ctx.lineTo(x, py0 + ph); ctx.stroke();
+      ctx.setLineDash([]);
+      if (src.showLabels) {
+        // Same style as the "custom date" and exposure labels (_sgVLabel, dark outline) in a light tint
+        // of the line's colour, on a whole pixel (x is the line's half-pixel centre: text there
+        // blurs); right of the line when the Custom date's label (left of its column) would cover it.
+        const lcol = e.k % 2 === 0 ? '#ffec8a' : winter ? '#a8dcff' : '#ffab96';
+        const right = src.showCustom && Math.abs(d - src.customDay) <= 3;
+        _sgVLabel(ctx, e.k % 2 === 0 ? 'equinox' : 'solstice', (right ? x + 23 : x) - 0.5, labelY(d), lcol, OUT_LBL, false);
+      }
+    }
+    ctx.restore();
+  }
+
   // ── Day markers in the plot ──────────────────────────────────────────────────
   // A day is the column [dayToX(d), dayToX(d+1)], snapped to whole pixels (as the Night Sky Moon
   // columns); the custom-date and hovered-day markers fill exactly that column (at least 1 px), and
@@ -1003,15 +1039,32 @@ function _sgDraw(cv, src) {
     ctx.strokeStyle = pal.border; ctx.lineWidth = 1; ctx.strokeRect(px0, laneY, pw, recapH);
 
     // Centered date label — readable on any band (white fill + dark outline).
-    const label = (hov !== null)
+    let label = (hov !== null)
       ? 'SELECTED DATE: ' + src.dayLabel(hov)
       : 'CUSTOM DATE: ' + src.dayLabel(customDoy);
+    // The day of an equinox or solstice: its time after the date, "DEC 21 (SOLSTICE 21:58)", and a
+    // vertical line across the strip at that moment, in the colour of its line in the chart (on a
+    // dark edge, for the light bands). The strip runs in true solar time: e.trueHour, or the event's
+    // clock hour less the day's clock shift (src.disp at true midnight - Night Sky's clock, DST included).
+    const season = src.seasons && src.seasons().find(e => Math.floor(e.doy) === activeDay);
+    let seasonX = null;   // the date label keeps clear of the line (labelAvoid below)
+    if (season && _sgShowSeasons) {
+      const th = season.trueHour !== undefined ? season.trueHour : season.hour - src.disp(0, activeDay);
+      const winter = (season.k === 3) === (hemisphere >= 0);
+      const x = Math.round(xh(((th % 24) + 24) % 24)) + 0.5;
+      seasonX = x;
+      for (const [col, w] of [['rgba(0,0,0,0.7)', 3.5], [season.k % 2 === 0 ? '#ffdc3c' : winter ? '#3cb4ff' : '#ff643c', 1.5]]) {
+        ctx.strokeStyle = col; ctx.lineWidth = w;
+        ctx.beginPath(); ctx.moveTo(x, laneY + 1); ctx.lineTo(x, laneY + recapH - 1); ctx.stroke();
+      }
+    }
+    if (season) label += ' (' + (season.k % 2 === 0 ? 'EQUINOX ' : 'SOLSTICE ') + _sgHM(season.hour) + ')';
     ctx.font = "bold 11px 'Share Tech Mono', monospace";
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.fillStyle = '#ff3b30';   // red, no outline/shadow (contrast on the strip)
     let labelX = px0 + pw / 2;
-    const spans = stripExtra && stripExtra.labelAvoid;
-    if (spans) {
+    const spans = ((stripExtra && stripExtra.labelAvoid) || []).concat(seasonX !== null ? [[seasonX - 3, seasonX + 3]] : []);
+    if (spans.length) {
       // over a span: to the side of the spans it covers with more room
       const half = ctx.measureText(label).width / 2 + 6;
       const hit = spans.filter(s => labelX + half > s[0] && labelX - half < s[1]);
@@ -1136,6 +1189,10 @@ function setSgStatusCollapsed(c) {
           _sgShowRed = !_sgShowRed;
           el.classList.toggle('off', !_sgShowRed);
           if (sunGraphActive) drawSunGraph();
+        } else if (band === 'seasons') {   // both Sun Graphs (Analyzer and Night Sky)
+          _sgShowSeasons = !_sgShowSeasons;
+          el.classList.toggle('off', !_sgShowSeasons);
+          redraw();
         } else if (band === 'chmi') {
           // Quick on/off shortcut for the same Display "CHMI data" checkbox - setShowImgChmi()
           // (controls.js) keeps this legend item, the checkbox, and the element switch all in

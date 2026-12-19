@@ -926,6 +926,15 @@ function _nsSgSource() {
     solar: false, legendId: 'sgLegendWrap',
     nDays: N,
     monthStarts: () => _nsSgMonthStarts(year),
+    // Equinoxes and solstices of the chart's year (_skySeasonsUT) on its clock: the zone, plus the
+    // day's DST shift while DST is on.
+    seasons: () => _skySeasonsUT(year).map((ut, k) => {
+      let t = new Date(ut + _nightSkyTzHours() * 3600000);
+      const s0 = shift(_nsSgDayIndex(t.getUTCFullYear(), t.getUTCMonth() + 1, t.getUTCDate()));
+      if (s0) t = new Date(t.getTime() + s0 * 3600000);
+      const month = t.getUTCMonth() + 1, day = t.getUTCDate(), hour = t.getUTCHours() + t.getUTCMinutes() / 60;
+      return { k, month, day, hour, doy: _nsSgDayIndex(t.getUTCFullYear(), month, day) + hour / 24 };
+    }),
     events: (d) => {
       const c = _nsSgDate(year, d);
       return {

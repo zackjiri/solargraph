@@ -555,6 +555,34 @@ function dayOfYear(month, day) {
   return d;
 }
 
+// An equinox or solstice of the Solargraph views: k 0 March equinox, 1 June solstice, 2 September
+// equinox, 3 December solstice (_skySeasonsUT, sky-astro.js). The year is the one its month belongs
+// to in the shown exposure (solarYearForDoy); the date and hour are in the Location's standard time
+// (timeZoneHours). Returns {k, year, month, day, hour, ut, doy (fractional day-of-year)}.
+function solarSeasonDate(k) {
+  const month = 3 * k + 3;
+  const year = solarYearForDoy(dayOfYear(month, 21));
+  const ut = _skySeasonsUT(year)[k];
+  const t = new Date(ut + timeZoneHours * 3600000);
+  const day = t.getUTCDate(), hour = t.getUTCHours() + t.getUTCMinutes() / 60;
+  return { k, year, month: t.getUTCMonth() + 1, day, hour, ut, doy: dayOfYear(t.getUTCMonth() + 1, day) + hour / 24 };
+}
+// The equinox and the two solstices the Sun's paths are drawn on (drawAllSunArcs, Sky Dome): each the
+// day of the real event, so a path is the Sun's actual path on that day. The equinox is the March
+// one unless only the September one falls inside the shown exposure. Winter and summer are local
+// (the June solstice is winter in the south).
+function solarPathSeasons() {
+  const inExp = (s) => typeof _calSegInExposure !== 'function' || _calSegInExposure(Math.floor(s.doy));
+  const mar = solarSeasonDate(0), sep = solarSeasonDate(2);
+  const jun = solarSeasonDate(1), dec = solarSeasonDate(3);
+  const equinox = (currentExposure && !inExp(mar) && inExp(sep)) ? sep : mar;
+  return { equinox, winter: hemisphere >= 0 ? dec : jun, summer: hemisphere >= 0 ? jun : dec };
+}
+// "21 Dec" for a path's edge label.
+function solarSeasonLabel(name, s) {
+  return name + ' ' + s.day + ' ' + MONTH_NAMES[s.month - 1];
+}
+
 // ── CHMI measured sunshine (SSV10M, seconds of sunshine per 10-min sample) ────────────────────
 // Shared by the Sun Graph (render-sungraph.js) and the 2D Custom Path overlay (render-2d.js).
 // Black→yellow gradient (see project notes): dark = little/no measured sun, gold = full 10 min.
@@ -832,6 +860,7 @@ function drawSunArc(W, H, month, day, style) {
     }
     if (!pos) { seg = null; continue; }
     if (!seg) { seg = []; segments.push(seg); }
+    pos.h = hDeg;   // hour angle of the sample, for the label (_sunArcLabel)
     seg.push(pos);
   }
 
@@ -848,29 +877,6 @@ function drawSunArc(W, H, month, day, style) {
     ctx.moveTo(s[0].px, s[0].py);
     for (let i = 1; i < s.length; i++) ctx.lineTo(s[i].px, s[i].py);
     ctx.stroke();
-  }
-
-  // Edge label – clamped inside canvas
-  if (showLabels && style.edgeLabel) {
-    ctx.font = `${style.lineWidth >= 1.4 ? 'bold ' : ''}10px 'Share Tech Mono'`;
-    // Labels always at full opacity – extract RGB from style.color and force alpha=1
-    ctx.fillStyle = style.color.replace(/rgba\(([^,]+,[^,]+,[^,]+),[^)]+\)/, 'rgba($1,1)');
-    ctx.strokeStyle = 'rgba(0,0,0,0.8)';
-    ctx.lineWidth = 2.5;
-
-    const left  = curvePoints[0];
-    const right = curvePoints[curvePoints.length - 1];
-    const pad = 2;
-
-    ctx.textAlign = 'left';
-    const lx = Math.max(pad, left.px + 4);
-    ctx.strokeText(style.edgeLabel, lx, left.py - 4);
-    ctx.fillText(style.edgeLabel,   lx, left.py - 4);
-
-    ctx.textAlign = 'right';
-    const rx = Math.min(W - pad, right.px - 4);
-    ctx.strokeText(style.edgeLabel, rx, right.py - 4);
-    ctx.fillText(style.edgeLabel,   rx, right.py - 4);
   }
 
   // Hourly dots and labels (equinox only)
@@ -900,6 +906,7 @@ function drawSunArc(W, H, month, day, style) {
       hh = ((hh % 24) + 24) % 24;
       const label = hh + ':' + String(mm).padStart(2, '0');
 
+      _sunArcLabelBoxes.push({ x0: pos.px - 4, y0: pos.py - 4, x1: pos.px + 4, y1: pos.py + 4 });
       ctx.beginPath();
       ctx.arc(pos.px, pos.py, 3.5, 0, Math.PI * 2);
       ctx.fillStyle = style.color;
@@ -917,9 +924,109 @@ function drawSunArc(W, H, month, day, style) {
         const ox = pos.px < W / 2 ? 7 : -7;
         ctx.strokeText(label, pos.px + ox, pos.py - 4);
         ctx.fillText(label,   pos.px + ox, pos.py - 4);
+        const lw = ctx.measureText(label).width, lx = pos.px + ox - (ox < 0 ? lw : 0);
+        _sunArcLabelBoxes.push({ x0: lx - 1, y0: pos.py - 14, x1: lx + lw + 1, y1: pos.py - 2 });
       }
     }
   }
+
+  // Label: one per path, at its culmination or the nearest free place on it (_sunArcLabel), after the
+  // hour labels so it can keep clear of them. style.labelBelow: under the curve first (the equinox,
+  // whose hour labels sit above it).
+  if (showLabels && style.edgeLabel) _sunArcLabel(segments, W, H, style);
+}
+
+// The label of a Sun's path (drawSunArc): placed where the path culminates, so the labels of the
+// three paths sit apart along the meridian instead of crowding at the horizon. The text is centred
+// on a sample of the path, turned to the curve's direction there (from the samples 2 to either
+// side, kept upright) and set off the curve, on the side style.labelBelow names first, by 4 px or
+// as much more as keeps the straight text clear of the bending curve under its whole length (at most
+// SUN_ARC_LABEL_MAX_OFF). The sample is the culmination (hour angle 0) when the text fits there;
+// otherwise the next samples outwards in hour angle, both sides of the curve, until one fits: inside
+// the canvas and clear of the boxes in _sunArcLabelBoxes (hour labels and dots of the equinox, the
+// labels of the paths drawn before it in this frame). The placed label's rectangle is added there.
+const SUN_ARC_LABEL_MAX_OFF = 18;
+let _sunArcLabelBoxes = [];
+// Does the turned rectangle r ({cx, cy, cs, sn, x0, x1, y0, y1}: local box around (cx, cy), turned
+// by the angle with cos cs / sin sn) overlap the axis-aligned box b? Separating axes: b's two and r's.
+function _sunArcRectHit(r, b) {
+  const toW = (x, y) => [r.cx + x * r.cs - y * r.sn, r.cy + x * r.sn + y * r.cs];
+  const toL = (X, Y) => [(X - r.cx) * r.cs + (Y - r.cy) * r.sn, -(X - r.cx) * r.sn + (Y - r.cy) * r.cs];
+  const rc = [toW(r.x0, r.y0), toW(r.x1, r.y0), toW(r.x0, r.y1), toW(r.x1, r.y1)];
+  if (Math.max(...rc.map(c => c[0])) <= b.x0 || Math.min(...rc.map(c => c[0])) >= b.x1) return false;
+  if (Math.max(...rc.map(c => c[1])) <= b.y0 || Math.min(...rc.map(c => c[1])) >= b.y1) return false;
+  const bc = [toL(b.x0, b.y0), toL(b.x1, b.y0), toL(b.x0, b.y1), toL(b.x1, b.y1)];
+  if (Math.max(...bc.map(c => c[0])) <= r.x0 || Math.min(...bc.map(c => c[0])) >= r.x1) return false;
+  if (Math.max(...bc.map(c => c[1])) <= r.y0 || Math.min(...bc.map(c => c[1])) >= r.y1) return false;
+  return true;
+}
+function _sunArcLabel(segments, W, H, style) {
+  ctx.font = `${style.lineWidth >= 1.4 ? 'bold ' : ''}10px 'Share Tech Mono'`;
+  const tw = ctx.measureText(style.edgeLabel).width, hw = tw / 2 + 2;
+  const cands = [];
+  for (const s of segments) for (let i = 0; i < s.length; i++) cands.push({ s, i, h: Math.abs(s[i].h) });
+  cands.sort((u, v) => u.h - v.h);
+  const sides = style.labelBelow ? [true, false] : [false, true];
+  let pick = null;
+  for (const c of cands) {
+    const { s, i } = c, p = s[i];
+    if (p.px < 0 || p.px > W || p.py < 0 || p.py > H) continue;
+    const p0 = s[Math.max(0, i - 2)], p1 = s[Math.min(s.length - 1, i + 2)];
+    let ang = Math.atan2(p1.py - p0.py, p1.px - p0.px);
+    if (ang > Math.PI / 2) ang -= Math.PI; else if (ang < -Math.PI / 2) ang += Math.PI;
+    const cs = Math.cos(ang), sn = Math.sin(ang);
+    // The curve under the text, in the text's frame: its lowest and highest point there.
+    let lo = 0, hi = 0;
+    for (const q of s) {
+      const x = (q.px - p.px) * cs + (q.py - p.py) * sn;
+      if (x < -hw || x > hw) continue;
+      const y = -(q.px - p.px) * sn + (q.py - p.py) * cs;
+      lo = Math.max(lo, y); hi = Math.min(hi, y);
+    }
+    for (const below of sides) {
+      const off = below ? Math.max(5, lo + 4) : Math.max(4, -hi + 4);
+      if (off > SUN_ARC_LABEL_MAX_OFF) continue;
+      const r = { cx: p.px, cy: p.py, cs, sn, x0: -hw, x1: hw, y0: below ? off : -off - 10, y1: below ? off + 10 : -off };
+      const xs = [], ys = [];
+      for (const [x, y] of [[r.x0, r.y0], [r.x1, r.y0], [r.x0, r.y1], [r.x1, r.y1]]) {
+        xs.push(p.px + x * cs - y * sn); ys.push(p.py + x * sn + y * cs);
+      }
+      if (Math.min(...xs) < 2 || Math.max(...xs) > W - 2 || Math.min(...ys) < 2 || Math.max(...ys) > H - 2) continue;
+      if (_sunArcLabelBoxes.some(b => b.r ? false : _sunArcRectHit(r, b))) continue;
+      if (_sunArcLabelBoxes.some(b => b.r && _sunArcRectsHit(r, b.r))) continue;
+      pick = { p, ang, below, off, r };
+      break;
+    }
+    if (pick) break;
+  }
+  if (!pick) return;
+  _sunArcLabelBoxes.push({ r: pick.r });
+  ctx.save();
+  ctx.translate(pick.p.px, pick.p.py);
+  ctx.rotate(pick.ang);
+  ctx.textAlign = 'center';
+  ctx.textBaseline = pick.below ? 'top' : 'bottom';
+  // Labels always at full opacity – extract RGB from style.color and force alpha=1
+  ctx.fillStyle = style.color.replace(/rgba\(([^,]+,[^,]+,[^,]+),[^)]+\)/, 'rgba($1,1)');
+  ctx.strokeStyle = 'rgba(0,0,0,0.8)';
+  ctx.lineWidth = 2.5;
+  const y = pick.below ? pick.off : -pick.off;
+  ctx.strokeText(style.edgeLabel, 0, y);
+  ctx.fillText(style.edgeLabel, 0, y);
+  ctx.restore();
+}
+// Two turned rectangles (another path's label): each tested against the other's axis-aligned hull in
+// its own frame - exact for the separating axes of both.
+function _sunArcRectsHit(a, b) {
+  const hull = (r, o) => {   // r's corners in o's frame, as a box
+    const pts = [[r.x0, r.y0], [r.x1, r.y0], [r.x0, r.y1], [r.x1, r.y1]].map(([x, y]) => {
+      const X = r.cx + x * r.cs - y * r.sn - o.cx, Y = r.cy + x * r.sn + y * r.cs - o.cy;
+      return [X * o.cs + Y * o.sn, -X * o.sn + Y * o.cs];
+    });
+    return { x0: Math.min(...pts.map(q => q[0])), x1: Math.max(...pts.map(q => q[0])), y0: Math.min(...pts.map(q => q[1])), y1: Math.max(...pts.map(q => q[1])) };
+  };
+  const sep = (h, o) => h.x1 <= o.x0 || h.x0 >= o.x1 || h.y1 <= o.y0 || h.y0 >= o.y1;
+  return !sep(hull(a, b), b) && !sep(hull(b, a), a);
 }
 
 // Draw full set of solar arcs. Each path is drawn with the calibration segment of the exposure day it
@@ -933,29 +1040,31 @@ function drawAllSunArcs(W, H) {
       showHourDots: false, showHourLabels: false, edgeLabel: null });
   });
 
-  // Local winter solstice – blue. The month swap below and drawSunArc()'s own hemisphere negation
-  // (pathDeclination) are two different corrections that both stay necessary together: this picks
-  // the REAL month whose real declination has the right magnitude for "winter" here (Jun for the
-  // south), and pathDeclination() then negates that real declination so it actually renders as a
+  // The real equinox and solstice days (solarPathSeasons). Picking the
+  // REAL event whose declination has the right magnitude for "winter" here (June in the south) and
+  // drawSunArc()'s own hemisphere negation (pathDeclination) are two different corrections that both
+  // stay necessary together: pathDeclination() negates that real declination so it renders as a
   // low-sun shape through the convention's always-positive latitude - drop either one and the
   // southern curves render backwards (see the note on pathDeclination() in core.js).
-  const winterMonth = hemisphere >= 0 ? 12 : 6;
-  _calSegDrawArc(W, H, winterMonth, 21, {
-    color: `rgba(60, 180, 255, ${Math.min(1, op * 0.85)})`, lineWidth: 1.5,
-    showHourDots: false, showHourLabels: false, edgeLabel: 'solstice'
+  const ss = solarPathSeasons();
+  _sunArcLabelBoxes = [];   // labels placed this frame (_sunArcLabel)
+  // Equinox – yellow (with hour dots + labels), first: the solstice labels keep clear of its hour labels
+  _calSegDrawArc(W, H, ss.equinox.month, ss.equinox.day, {
+    color: `rgba(255, 220, 60, ${Math.min(1, op * 0.85)})`, lineWidth: 1.5,
+    showHourDots: true, showHourLabels: true, edgeLabel: solarSeasonLabel('equinox', ss.equinox),
+    labelBelow: true   // the hour labels are above the curve
   });
 
-  // Equinox – yellow (with hour dots + labels)
-  _calSegDrawArc(W, H, 3, 21, {
-    color: `rgba(255, 220, 60, ${Math.min(1, op * 0.85)})`, lineWidth: 1.5,
-    showHourDots: true, showHourLabels: true, edgeLabel: 'equinox'
+  // Local winter solstice – blue
+  _calSegDrawArc(W, H, ss.winter.month, ss.winter.day, {
+    color: `rgba(60, 180, 255, ${Math.min(1, op * 0.85)})`, lineWidth: 1.5,
+    showHourDots: false, showHourLabels: false, edgeLabel: solarSeasonLabel('solstice', ss.winter)
   });
 
   // Local summer solstice – red
-  const summerMonth = hemisphere >= 0 ? 6 : 12;
-  _calSegDrawArc(W, H, summerMonth, 21, {
+  _calSegDrawArc(W, H, ss.summer.month, ss.summer.day, {
     color: `rgba(255, 100, 60, ${Math.min(1, op * 0.85)})`, lineWidth: 1.5,
-    showHourDots: false, showHourLabels: false, edgeLabel: 'solstice'
+    showHourDots: false, showHourLabels: false, edgeLabel: solarSeasonLabel('solstice', ss.summer)
   });
 }
 

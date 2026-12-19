@@ -434,7 +434,7 @@ function handleSkyDomeMouseLeave() {
 // World-space (az,el) samples for one sun-path curve (or null for a hard break - wraparound only,
 // see below) - everything about this is independent of which projection is showing it or where
 // its camera currently points, so it's cached by the only four things that actually change it:
-// the curve's own date, the Matrix seam shift, and latitude/hemisphere. Recomputing this 721-sample
+// the curve's own date (and its year), the Matrix seam shift, and latitude/hemisphere. Recomputing this 721-sample
 // sweep (up to ~5800 sunPosition() calls/frame across all 8 curves - the thin months, both
 // solstices, equinox, custom date) on every single drawSkyDome() call was real, measured cost that
 // survived even after Sky Map 3D's shell got its own interaction-time LOD (§20.24) - date/latitude
@@ -442,10 +442,12 @@ function handleSkyDomeMouseLeave() {
 // of the time anyway.
 const _skyDomeArcWorldCache = new Map();
 function _skyDomeArcWorldPts(month, day, shift, phi) {
-  const key = month + '_' + day + '_' + shift + '_' + phi.toFixed(6);
+  // The year too: the Sun's declination on a date is taken in the shown exposure's year.
+  const doy = dayOfYear(month, day);
+  const key = month + '_' + day + '_' + solarYearForDoy(doy) + (solarLeapLayout ? 'L' : '') + '_' + shift + '_' + phi.toFixed(6);
   let pts = _skyDomeArcWorldCache.get(key);
   if (pts) return pts;
-  const delta = sunDeclination(dayOfYear(month, day));
+  const delta = sunDeclination(doy);
   pts = [];
   let prevAzS = null;
   for (let hDeg = -180; hDeg <= 180; hDeg += 0.5) {
@@ -654,18 +656,17 @@ function drawSkyDomeSunPaths(ctx, layout) {
       _skyDomeStrokeArc(ctx, _skyDomeArcPoints(layout, m, d), thinCol, 0.8);
     });
 
-    const winterMonth = hemisphere >= 0 ? 12 : 6;
-    _skyDomeStrokeArc(ctx, _skyDomeArcPoints(layout, winterMonth, 21),
+    const ss = solarPathSeasons();   // the real equinox and solstice days (core.js)
+    _skyDomeStrokeArc(ctx, _skyDomeArcPoints(layout, ss.winter.month, ss.winter.day),
       `rgba(60, 180, 255, ${Math.min(1, op * 0.85)})`, 1.5);
 
     const equinoxCol = `rgba(255, 220, 60, ${Math.min(1, op * 0.85)})`;
-    _skyDomeStrokeArc(ctx, _skyDomeArcPoints(layout, 3, 21), equinoxCol, 1.5);
+    _skyDomeStrokeArc(ctx, _skyDomeArcPoints(layout, ss.equinox.month, ss.equinox.day), equinoxCol, 1.5);
     if (typeof showLabels === 'undefined' || showLabels) {
-      _skyDomeHourDots(ctx, layout, 3, 21, equinoxCol, true);
+      _skyDomeHourDots(ctx, layout, ss.equinox.month, ss.equinox.day, equinoxCol, true);
     }
 
-    const summerMonth = hemisphere >= 0 ? 6 : 12;
-    _skyDomeStrokeArc(ctx, _skyDomeArcPoints(layout, summerMonth, 21),
+    _skyDomeStrokeArc(ctx, _skyDomeArcPoints(layout, ss.summer.month, ss.summer.day),
       `rgba(255, 100, 60, ${Math.min(1, op * 0.85)})`, 1.5);
 
     if (typeof showAnalemma !== 'undefined' && showAnalemma) {
