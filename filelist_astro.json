@@ -516,6 +516,7 @@
   "video": "mov/A2024-05-11_AUR06.mp4",
   "video_start_utc": "2024-05-10T22:24:19Z",
   "video_end_utc": "2024-05-10T23:07:27Z",
+  "video_to_image": [1.4494, -23.8, 116.1],
   "calib": {
     "kind": "frame",
     "image": "img/astro/A2024-05-11_AUR06.jpg",
@@ -587,6 +588,7 @@
   "video": "mov/A2024-10-22_CMT06.mp4",
   "video_start_utc": "2024-10-22T17:43:20Z",
   "video_end_utc": "2024-10-22T18:31:12Z",
+  "video_to_image": [1.2029, 122.3, 211.5],
   "calib": {
     "kind": "frame",
     "image": "img/astro/A2024-10-22_CMT06.jpg",
