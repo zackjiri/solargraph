@@ -3,152 +3,152 @@
     "lat": 49.240233,
     "lon": 16.566550,
     "photos": [
-      { "file": "img/eclipse/A2026-08-28_PLE01.jpg", "timeUtc": "03:13:54" },
-      { "file": "img/eclipse/A2026-08-28_PLE02.jpg", "timeUtc": "03:16:55" }
+      { "file": "img/eclipse/A2026-08-28_PLE01.jpg", "thumb": "img/eclipse/A2026-08-28_PLE01_T.jpg", "timeUtc": "03:13:54" },
+      { "file": "img/eclipse/A2026-08-28_PLE02.jpg", "thumb": "img/eclipse/A2026-08-28_PLE02_T.jpg", "timeUtc": "03:16:55" }
     ]
   },  
   "2026-08-12": {
     "lat": 49.536858,
     "lon": 16.270358,
     "photos": [
-      { "file": "img/eclipse/A2026-08-12_PSE01.jpg", "timeUtc": "18:08:20" },
-      { "file": "img/eclipse/A2026-08-12_PSE02.jpg", "timeUtc": "18:09:25" },
-      { "file": "img/eclipse/A2026-08-12_PSE03.jpg", "timeUtc": "17:25:23" }
+      { "file": "img/eclipse/A2026-08-12_PSE01.jpg", "thumb": "img/eclipse/A2026-08-12_PSE01_T.jpg", "timeUtc": "18:08:20" },
+      { "file": "img/eclipse/A2026-08-12_PSE02.jpg", "thumb": "img/eclipse/A2026-08-12_PSE02_T.jpg", "timeUtc": "18:09:25" },
+      { "file": "img/eclipse/A2026-08-12_PSE03.jpg", "thumb": "img/eclipse/A2026-08-12_PSE03_T.jpg", "timeUtc": "17:25:23" }
     ]
   },
   "2025-09-07": {
     "lat": 49.193583,
     "lon": 16.587786,
     "photos": [
-      { "file": "img/eclipse/A2025-09-07_TLE01.jpg", "timeUtc": "18:38:07" },
-      { "file": "img/eclipse/A2025-09-07_TLE02.jpg", "timeUtc": "18:49:05" }
+      { "file": "img/eclipse/A2025-09-07_TLE01.jpg", "thumb": "img/eclipse/A2025-09-07_TLE01_T.jpg", "timeUtc": "18:38:07" },
+      { "file": "img/eclipse/A2025-09-07_TLE02.jpg", "thumb": "img/eclipse/A2025-09-07_TLE02_T.jpg", "timeUtc": "18:49:05" }
     ]
   },    
   "2024-09-18": {
     "lat": 49.245839,
     "lon": 16.569336,
     "photos": [
-      { "file": "img/eclipse/A2024-09-18_PLE01.jpg", "timeUtc": "02:54:42" }
+      { "file": "img/eclipse/A2024-09-18_PLE01.jpg", "thumb": "img/eclipse/A2024-09-18_PLE01_T.jpg", "timeUtc": "02:54:42" }
     ]
   },   
   "2023-10-28": {
     "lat": 49.245422,
     "lon": 16.569667,
     "photos": [
-      { "file": "img/eclipse/A2023-10-28_PLE01.jpg", "timeUtc": "19:58:47" }
+      { "file": "img/eclipse/A2023-10-28_PLE01.jpg", "thumb": "img/eclipse/A2023-10-28_PLE01_T.jpg", "timeUtc": "19:58:47" }
     ]
   },    
   "2022-10-25": {
     "lat": 49.187545,
     "lon": 16.608352,
     "photos": [
-      { "file": "img/eclipse/A2022-10-25_PSE01.jpg", "timeUtc": "10:25:43" }
+      { "file": "img/eclipse/A2022-10-25_PSE01.jpg", "thumb": "img/eclipse/A2022-10-25_PSE01_T.jpg", "timeUtc": "10:25:43" }
     ]
   },
   "2021-06-10": {
     "lat": 49.20448,
     "lon": 16.583605,
     "photos": [
-      { "file": "img/eclipse/A2021-06-10_PSE01.jpg", "timeUtc": "10:30:34" },
-      { "file": "img/eclipse/A2021-06-10_PSE02.jpg", "timeUtc": "10:54:47" },
-      { "file": "img/eclipse/A2021-06-10_PSE03.jpg", "timeUtc": "11:09:26" }
+      { "file": "img/eclipse/A2021-06-10_PSE01.jpg", "thumb": "img/eclipse/A2021-06-10_PSE01_T.jpg", "timeUtc": "10:30:34" },
+      { "file": "img/eclipse/A2021-06-10_PSE02.jpg", "thumb": "img/eclipse/A2021-06-10_PSE02_T.jpg", "timeUtc": "10:54:47" },
+      { "file": "img/eclipse/A2021-06-10_PSE03.jpg", "thumb": "img/eclipse/A2021-06-10_PSE03_T.jpg", "timeUtc": "11:09:26" }
     ]
   },
   "2019-07-16": {
     "lat": 49.243981,
     "lon": 16.569872,
     "photos": [
-      { "file": "img/eclipse/A2019-07-16_PLE01.jpg", "timeUtc": "21:38:48" }
+      { "file": "img/eclipse/A2019-07-16_PLE01.jpg", "thumb": "img/eclipse/A2019-07-16_PLE01_T.jpg", "timeUtc": "21:38:48" }
     ]
   },  
   "2019-01-21": {
     "lat": 49.242853,
     "lon": 16.570550,
     "photos": [
-      { "file": "img/eclipse/A2019-01-21_TLE02.jpg", "timeUtc": "04:59:43" },
-      { "file": "img/eclipse/A2019-01-21_TLE03.jpg", "timeUtc": "05:51:20" },
-      { "file": "img/eclipse/A2019-01-21_TLE04.jpg", "timeUtc": "05:55:20" }
+      { "file": "img/eclipse/A2019-01-21_TLE02.jpg", "thumb": "img/eclipse/A2019-01-21_TLE02_T.jpg", "timeUtc": "04:59:43" },
+      { "file": "img/eclipse/A2019-01-21_TLE03.jpg", "thumb": "img/eclipse/A2019-01-21_TLE03_T.jpg", "timeUtc": "05:51:20" },
+      { "file": "img/eclipse/A2019-01-21_TLE04.jpg", "thumb": "img/eclipse/A2019-01-21_TLE04_T.jpg", "timeUtc": "05:55:20" }
     ]
   },   
   "2018-07-27": {
     "lat": 49.526603,
     "lon": 16.251069,
     "photos": [
-      { "file": "img/eclipse/A2018-07-27_TLE01.jpg", "timeUtc": "22:13:03" }
+      { "file": "img/eclipse/A2018-07-27_TLE01.jpg", "thumb": "img/eclipse/A2018-07-27_TLE01_T.jpg", "timeUtc": "22:13:03" }
     ]
   },   
   "2017-08-07": {
     "lat": 49.193728,
     "lon": 16.600542,
     "photos": [
-      { "file": "img/eclipse/A2017-08-07_PLE02.jpg", "timeUtc": "18:51:40" }
+      { "file": "img/eclipse/A2017-08-07_PLE02.jpg", "thumb": "img/eclipse/A2017-08-07_PLE02_T.jpg", "timeUtc": "18:51:40" }
     ]
   },     
   "2015-09-28": {
     "lat": 49.200700,
     "lon": 16.572297,
     "photos": [
-      { "file": "img/eclipse/A2015-09-28_TLE02.jpg", "timeUtc": "02:15:23" },
-      { "file": "img/eclipse/A2015-09-28_TLE03.jpg", "timeUtc": "04:06:36" }
+      { "file": "img/eclipse/A2015-09-28_TLE02.jpg", "thumb": "img/eclipse/A2015-09-28_TLE02_T.jpg", "timeUtc": "02:15:23" },
+      { "file": "img/eclipse/A2015-09-28_TLE03.jpg", "thumb": "img/eclipse/A2015-09-28_TLE03_T.jpg", "timeUtc": "04:06:36" }
     ]
   },  
   "2015-03-20": {
     "lat": 49.243832,
     "lon": 16.56997,
     "photos": [
-      { "file": "img/eclipse/A2015-03-20_PSE01.jpg", "timeUtc": "09:26:34" },
-      { "file": "img/eclipse/A2015-03-20_PSE02.jpg", "timeUtc": "09:48:09" },
-      { "file": "img/eclipse/A2015-03-20_PSE06.jpg", "timeUtc": "09:50:49" },
-      { "file": "img/eclipse/A2015-03-20_PSE04.jpg", "timeUtc": "10:34:41" },
-      { "file": "img/eclipse/A2015-03-20_PSE05.jpg", "timeUtc": "10:38:22" },
-      { "file": "img/eclipse/A2015-03-20_PSE03.jpg", "timeUtc": "10:47:25" },
-      { "file": "img/eclipse/A2015-03-20_PSE07.jpg", "timeUtc": "10:47:25" },
-      { "file": "img/eclipse/A2015-03-20_PSE08.jpg", "timeUtc": "10:57:53" }
+      { "file": "img/eclipse/A2015-03-20_PSE01.jpg", "thumb": "img/eclipse/A2015-03-20_PSE01_T.jpg", "timeUtc": "09:26:34" },
+      { "file": "img/eclipse/A2015-03-20_PSE02.jpg", "thumb": "img/eclipse/A2015-03-20_PSE02_T.jpg", "timeUtc": "09:48:09" },
+      { "file": "img/eclipse/A2015-03-20_PSE06.jpg", "thumb": "img/eclipse/A2015-03-20_PSE06_T.jpg", "timeUtc": "09:50:49" },
+      { "file": "img/eclipse/A2015-03-20_PSE04.jpg", "thumb": "img/eclipse/A2015-03-20_PSE04_T.jpg", "timeUtc": "10:34:41" },
+      { "file": "img/eclipse/A2015-03-20_PSE05.jpg", "thumb": "img/eclipse/A2015-03-20_PSE05_T.jpg", "timeUtc": "10:38:22" },
+      { "file": "img/eclipse/A2015-03-20_PSE03.jpg", "thumb": "img/eclipse/A2015-03-20_PSE03_T.jpg", "timeUtc": "10:47:25" },
+      { "file": "img/eclipse/A2015-03-20_PSE07.jpg", "thumb": "img/eclipse/A2015-03-20_PSE07_T.jpg", "timeUtc": "10:47:25" },
+      { "file": "img/eclipse/A2015-03-20_PSE08.jpg", "thumb": "img/eclipse/A2015-03-20_PSE08_T.jpg", "timeUtc": "10:57:53" }
     ]
   },
   "2013-04-25": {
     "lat": 49.246531,
     "lon": 16.570022,
     "photos": [
-      { "file": "img/eclipse/A2013-04-25_PLE03.jpg", "timeUtc": "20:13:35" }
+      { "file": "img/eclipse/A2013-04-25_PLE03.jpg", "thumb": "img/eclipse/A2013-04-25_PLE03_T.jpg", "timeUtc": "20:13:35" }
     ]
   },  
   "2011-12-10": {
     "lat": 49.521730,
     "lon": 16.246923,
     "photos": [
-      { "file": "img/eclipse/A2011-12-10_PLE01.jpg", "timeUtc": "15:38:00" }
+      { "file": "img/eclipse/A2011-12-10_PLE01.jpg", "thumb": "img/eclipse/A2011-12-10_PLE01_T.jpg", "timeUtc": "15:38:00" }
     ]    
   },  
   "2011-06-15": {
     "lat": 49.540567,
     "lon": 16.227772,
     "photos": [
-      { "file": "img/eclipse/A2011-06-15_TLE01.jpg", "timeUtc": "19:54:12" },
-      { "file": "img/eclipse/A2011-06-15_TLE05.jpg", "timeUtc": "21:50:16" },
-      { "file": "img/eclipse/A2011-06-15_TLE07.jpg", "timeUtc": "21:24:40" }
+      { "file": "img/eclipse/A2011-06-15_TLE01.jpg", "thumb": "img/eclipse/A2011-06-15_TLE01_T.jpg", "timeUtc": "19:54:12" },
+      { "file": "img/eclipse/A2011-06-15_TLE05.jpg", "thumb": "img/eclipse/A2011-06-15_TLE05_T.jpg", "timeUtc": "21:50:16" },
+      { "file": "img/eclipse/A2011-06-15_TLE07.jpg", "thumb": "img/eclipse/A2011-06-15_TLE07_T.jpg", "timeUtc": "21:24:40" }
     ]
   },  
   "2011-01-04": {
     "lat": 49.530347,
     "lon": 16.326672,
     "photos": [
-      { "file": "img/eclipse/A2011-01-04_PSE01.jpg", "timeUtc": "08:34:00" },
-      { "file": "img/eclipse/A2011-01-04_PSE02.jpg", "timeUtc": "08:34:20" },
-      { "file": "img/eclipse/A2011-01-04_PSE03.jpg", "timeUtc": "08:44:58" },
-      { "file": "img/eclipse/A2011-01-04_PSE05.jpg", "timeUtc": "08:49:44" },
-      { "file": "img/eclipse/A2011-01-04_PSE04.jpg", "timeUtc": "09:14:42" },
-      { "file": "img/eclipse/A2011-01-04_PSE06.jpg", "timeUtc": "09:17:49" },
-      { "file": "img/eclipse/A2011-01-04_PSE07.jpg", "timeUtc": "09:23:25" },
-      { "file": "img/eclipse/A2011-01-04_PSE08.jpg", "timeUtc": "09:32:00" },
-      { "file": "img/eclipse/A2011-01-04_PSE09.jpg", "timeUtc": "09:36:42" }
+      { "file": "img/eclipse/A2011-01-04_PSE01.jpg", "thumb": "img/eclipse/A2011-01-04_PSE01_T.jpg", "timeUtc": "08:34:00" },
+      { "file": "img/eclipse/A2011-01-04_PSE02.jpg", "thumb": "img/eclipse/A2011-01-04_PSE02_T.jpg", "timeUtc": "08:34:20" },
+      { "file": "img/eclipse/A2011-01-04_PSE03.jpg", "thumb": "img/eclipse/A2011-01-04_PSE03_T.jpg", "timeUtc": "08:44:58" },
+      { "file": "img/eclipse/A2011-01-04_PSE05.jpg", "thumb": "img/eclipse/A2011-01-04_PSE05_T.jpg", "timeUtc": "08:49:44" },
+      { "file": "img/eclipse/A2011-01-04_PSE04.jpg", "thumb": "img/eclipse/A2011-01-04_PSE04_T.jpg", "timeUtc": "09:14:42" },
+      { "file": "img/eclipse/A2011-01-04_PSE06.jpg", "thumb": "img/eclipse/A2011-01-04_PSE06_T.jpg", "timeUtc": "09:17:49" },
+      { "file": "img/eclipse/A2011-01-04_PSE07.jpg", "thumb": "img/eclipse/A2011-01-04_PSE07_T.jpg", "timeUtc": "09:23:25" },
+      { "file": "img/eclipse/A2011-01-04_PSE08.jpg", "thumb": "img/eclipse/A2011-01-04_PSE08_T.jpg", "timeUtc": "09:32:00" },
+      { "file": "img/eclipse/A2011-01-04_PSE09.jpg", "thumb": "img/eclipse/A2011-01-04_PSE09_T.jpg", "timeUtc": "09:36:42" }
     ]
   },
   "2008-02-21": {
     "lat": 49.226370,
     "lon": 15.891699,
     "photos": [
-      { "file": "img/eclipse/A2008-02-21_TLE01.jpg", "timeUtc": "03:21:40" }
+      { "file": "img/eclipse/A2008-02-21_TLE01.jpg", "thumb": "img/eclipse/A2008-02-21_TLE01_T.jpg", "timeUtc": "03:21:40" }
     ]    
   }    
 }
