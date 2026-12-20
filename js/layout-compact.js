@@ -589,12 +589,17 @@ function _cmpSyncSub() {
     if (e && e.getClientRects().length) used = Math.max(used, innerHeight - e.getBoundingClientRect().top);
   }
   document.body.style.setProperty('--cmp-bottom-used', Math.round(used) + 'px');
-  // EQ lock: above the eclipse row's top or the Play button's speed label, whichever is higher
+  // EQ lock (and Gallery): above the eclipse row's top, the Play button's speed label or the photo
+  // markers over the slider (their count badges included), whichever is higher
   const er = document.getElementById('eclipseSliderRow'), cc = document.getElementById('canvasContainer');
   if (er && er.getClientRects().length) {
     let top = er.getBoundingClientRect().top;
     const sp = document.getElementById('eclipseSpeedBox');
     if (sp && sp.getClientRects().length) top = Math.min(top, sp.getBoundingClientRect().top);
+    for (const m of document.querySelectorAll('#eclipseGalleryMarkers > .eclipse-gallery-marker')) {
+      const b = m.querySelector('.eclipse-gallery-count');
+      top = Math.min(top, (b || m).getBoundingClientRect().top);
+    }
     document.body.style.setProperty('--cmp-eq-bottom', Math.round(cc.getBoundingClientRect().bottom - top + 8) + 'px');
   }
 }

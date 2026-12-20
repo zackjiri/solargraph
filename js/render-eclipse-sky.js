@@ -136,12 +136,14 @@ function _eclSkyWithEvent(ev, fn) {
   try { return fn(); } finally { _eclipseActiveEvent = saved[0]; _eclipseCircumstances = saved[1]; }
 }
 // The eclipsed body's topocentric az/el (degrees, world azimuth 0=N 90=E) at engine time t, the
-// same positions the Visualization uses: the geometric Sun, the Night Sky Moon
+// same positions the Visualization uses: the Sun and the Night Sky Moon, both at their apparent
+// (refracted) altitudes, so the band, its horizon cut and its landing moment (_eclipseSeenLowAlt)
+// all measure against the same horizon
 function _eclSkyBodyAzEl(t) {
   if (_eclIsLunar()) { const m = _eclLunMoonAt(t); return { az: m.az, el: m.el }; }
   const { H, deltaRad } = _eclipseSunGeom(t);
   const p = sunPositionTrue(H, deltaRad, LAT * hemisphere * Math.PI / 180);
-  return { az: p.az, el: p.el };
+  return { az: p.az, el: _eclipseApparentEl(p.el) };
 }
 // One event's band, or null when none of it is above the horizon from here
 function _eclSkyBandOf(ev) {
@@ -419,7 +421,7 @@ function _eclSkyDrawIcon(ctx, L, band, r) {
       const ev = _eclipseActiveEvent;
       const moon = _eclipseSolarMoonAzEl(t);
       const P = _eclSkyLocalProject(L, s.az, s.el, ev.sunSemidiamDeg, r);
-      const pm = P.project(moon.az, moon.el);
+      const pm = P.project(moon.az, _eclipseApparentEl(moon.el));   // apparent, as the Sun (s.el) is
       const ecl = pm ? { dx: pm.x - P.x, dy: pm.y - P.y, rM: r * _eclipseMoonSemidiamTopoAt(t) / ev.sunSemidiamDeg } : null;
       // the Sun Graph's eclipsed Sun, without its glow (a glow per icon clutters the sky)
       ctx.save();

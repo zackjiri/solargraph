@@ -118,10 +118,16 @@ function _eclipseSunAltAt(t) {
   const phi = LAT * hemisphere * Math.PI / 180;
   return sunPositionTrue(H, deltaRad, phi).el;
 }
+// Apparent altitude (degrees) of a true one: lifted by refraction (_skyRefractionDeg, as Night Sky
+// and the lunar Visualization see the sky)
+function _eclipseApparentEl(h) { return h + _skyRefractionDeg(h); }
+// The Sun's centre on the apparent horizon or above it: whether the Sun is seen (the windows, the
+// horizon strip, the red contact times), the same rule as the Moon's centre for a lunar eclipse
+function _eclipseSunAppAltAt(t) { return _eclipseApparentEl(_eclipseSunAltAt(t)); }
 // Altitude of the eclipsed body: the Sun, or the Moon for a lunar eclipse (render-eclipse-lunar.js).
 // Whether the eclipse is seen (the windows, the horizon strip, the red contact times) follows it.
 function _eclipseBodyAltAt(t) {
-  return _eclIsLunar() ? _eclLunMoonAltAt(t) : _eclipseSunAltAt(t);
+  return _eclIsLunar() ? _eclLunMoonAltAt(t) : _eclipseSunAppAltAt(t);
 }
 // The Moon's az/el over the Sun at engine time t (solar events), as the Visualization places it
 function _eclipseSolarMoonAzEl(t) {
@@ -135,7 +141,7 @@ function _eclipseSolarMoonAzEl(t) {
 }
 // Altitude (degrees) of the lowest point of what is seen of the eclipsed body at t; >= 0 when all
 // of it is above the horizon. Lunar: the Moon's lower limb (apparent altitude). Solar: the lowest
-// point of the Sun's uncovered part (geometric altitude, as the Sun is drawn), which lies on the
+// point of the Sun's uncovered part (apparent altitude, as the Sun is drawn), which lies on the
 // Sun's limb outside the Moon or on the Moon's limb inside the Sun, both sampled every 2 degrees in
 // a local frame (x east, y up); in totality nothing is uncovered and the whole disc counts.
 function _eclipseSeenLowAlt(t) {
@@ -143,7 +149,7 @@ function _eclipseSeenLowAlt(t) {
   const { H, deltaRad } = _eclipseSunGeom(t);
   const sun = sunPositionTrue(H, deltaRad, LAT * hemisphere * Math.PI / 180);
   const R = _eclipseActiveEvent.sunSemidiamDeg;
-  if (sun.el >= R + 1) return sun.el - R;
+  if (sun.el >= R + 1) return _eclipseApparentEl(sun.el - R);
   const m = _eclipseSolarMoonAzEl(t), rM = _eclipseMoonSemidiamTopoAt(t);
   let daz = m.az - sun.az; daz -= 360 * Math.round(daz / 360);
   const mx = daz * Math.cos(sun.el * Math.PI / 180), my = m.el - sun.el;
@@ -155,7 +161,7 @@ function _eclipseSeenLowAlt(t) {
     const qx = mx + rM * c, qy = my + rM * sn;
     if (Math.hypot(qx, qy) < R) low = Math.min(low, qy);
   }
-  return sun.el + (low === Infinity ? -R : low);
+  return _eclipseApparentEl(sun.el + (low === Infinity ? -R : low));
 }
 // The moment in [lo, hi] nearest tPeak when all that is seen is above the horizon, or null when
 // there is none. The phase deepens towards tPeak and eases after it, so the nearest such moment is
@@ -226,7 +232,7 @@ function _eclipseRecompute() {
   let defaultT = tMax;
   const seenT = visible ? _eclipseSeenNearest(c1, c4, tMax) : null;
   if (seenT !== null) defaultT = seenT;
-  else if (visible && _eclipseSunAltAt(tMax) < 0 && _eclipseAnyVisibleIn(c1, c4)) {
+  else if (visible && _eclipseSunAppAltAt(tMax) < 0 && _eclipseAnyVisibleIn(c1, c4)) {
     const w = _eclipseVisibleWindow(c1, c4);
     defaultT = Math.max(w.start, Math.min(w.end, tMax));
   }
@@ -275,7 +281,7 @@ function _eclipseBuildSliderFill(circ) {
     const t = min + span * i / N;
     const pct = (i / N * 100).toFixed(2);
     stops.push(colorAt(t) + ' ' + pct + '%');
-    horizonStops.push((_eclipseSunAltAt(t) >= 0 ? '#fff' : '#e84040') + ' ' + pct + '%');
+    horizonStops.push((_eclipseSunAppAltAt(t) >= 0 ? '#fff' : '#e84040') + ' ' + pct + '%');
   }
   const colorGrad = 'linear-gradient(to right, ' + stops.join(',') + ') top / 100% 100% no-repeat';
   const horizonGrad = 'linear-gradient(to right, ' + horizonStops.join(',') + ') bottom / 100% 4px no-repeat';
@@ -347,6 +353,7 @@ function _eclipseUpdateStartEndLabels(circ) {
     return;
   }
   elS.style.display = ''; elE.style.display = '';
+  elS.style.marginLeft = elE.style.marginLeft = '';
   const min = parseFloat(slider.min), max = parseFloat(slider.max);
   const span = Math.max(0.0001, max - min);
   const { start, end } = _eclipseVisibleRange(circ);
@@ -362,11 +369,25 @@ function _eclipseUpdateStartEndLabels(circ) {
   // real time" placement entirely.
   const row = elS.parentElement;
   const rowWidth = row ? row.getBoundingClientRect().width : 0;
-  const overlapPx = elS.getBoundingClientRect().right - elE.getBoundingClientRect().left;
+  const overlapPx = elS.getBoundingClientRect().right - elE.getBoundingClientRect().left + 8;   // closer than 8 px
   if (overlapPx > 0 && rowWidth > 0) {
-    const shiftPct = (overlapPx / 2 / rowWidth) * 100 + 1;   // +1% breathing room
+    const shiftPct = (overlapPx / 2 / rowWidth) * 100;   // just 8 px apart
     elS.style.left = `calc(${startPct.toFixed(2)}% - ${shiftPct.toFixed(2)}%)`;
     elE.style.left = `calc(${endPct.toFixed(2)}% + ${shiftPct.toFixed(2)}%)`;
+  }
+  // centred on a time near the track's end, a label can stick out of the row (a narrow phone
+  // slider): pulled back inside it
+  if (row) {
+    const rr = row.getBoundingClientRect();
+    const under = rr.left - elS.getBoundingClientRect().left, over = elE.getBoundingClientRect().right - rr.right;
+    if (under > 0) elS.style.marginLeft = under + 'px';
+    if (over > 0) elE.style.marginLeft = -over + 'px';
+    // pulled in at an edge, a label can close the 8 px gap again: the other one moves away
+    const short = 8 - (elE.getBoundingClientRect().left - elS.getBoundingClientRect().right);
+    if (short > 0) {
+      if (over > 0) elS.style.marginLeft = ((under > 0 ? under : 0) - short) + 'px';
+      else elE.style.marginLeft = short + 'px';
+    }
   }
 }
 
@@ -407,7 +428,8 @@ function _eclipseUpdateReadout(t) {
   const azWorld = (s.beta + 180 + 360) % 360;
   const displayAz = hemisphere >= 0 ? azWorld : (azWorld + 180) % 360;
   valAz.textContent = displayAz.toFixed(1) + '°';
-  valAlt.textContent = (s.el >= 0 ? '+' : '') + s.el.toFixed(1) + '°';
+  const elApp = _eclipseApparentEl(s.el);   // apparent, as the horizon is drawn
+  valAlt.textContent = (elApp >= 0 ? '+' : '') + elApp.toFixed(1) + '°';
   valDay.textContent = MONTH_NAMES[_eclipseActiveEvent.dayMonth - 1] + ' ' + _eclipseActiveEvent.dayDay;
   valTime.textContent = _eclipseFmtUTC(t);
   valDir.textContent = azimutToDir(displayAz);
@@ -652,6 +674,10 @@ function drawEclipse(t, canvasEl, updateReadout = true) {
   const { H: hAngle, deltaRad } = _eclipseSunGeom(t);
   const phi = LAT * hemisphere * Math.PI / 180;
   const sunGeom = sunPositionTrue(hAngle, deltaRad, phi);
+  // Drawn as seen: altitudes apparent (lifted by refraction, the grid's altitudes and the horizon
+  // too) and the discs flattened near the horizon, as in the lunar Visualization and Night Sky
+  // (_nightSkyRefrFlattening); the Moon's offset from the Sun is compressed by the same refraction.
+  const sunElApp = _eclipseApparentEl(sunGeom.el);
   // Moved up from just above the Moon section below (§21.40's own follow-up) - needed here now for
   // scaleDeg's own live L1(t) anchoring, but otherwise unchanged/still just used by the Moon's own
   // position and by the code below it.
@@ -813,16 +839,16 @@ function drawEclipse(t, canvasEl, updateReadout = true) {
     ctx.font = "10px 'Share Tech Mono', monospace";
     ctx.textBaseline = 'middle';
 
-    const altLoI = Math.ceil((sunGeom.el - viewSpanDeg) / gridStepDeg);
-    const altHiI = Math.floor((sunGeom.el + viewSpanDeg) / gridStepDeg);
+    const altLoI = Math.ceil((sunElApp - viewSpanDeg) / gridStepDeg);
+    const altHiI = Math.floor((sunElApp + viewSpanDeg) / gridStepDeg);
     for (let i = altLoI; i <= altHiI; i++) {
       const altVal = i * gridStepDeg;
-      const y = cy + (sunGeom.el - altVal) * pxPerDeg;
+      const y = cy + (sunElApp - altVal) * pxPerDeg;
       const isHorizon = i === 0;
       ctx.lineWidth = isHorizon ? 1.5 : 1;
       ctx.strokeStyle = isHorizon ? '#000' : 'rgba(32,160,232,0.65)';
       ctx.beginPath(); ctx.moveTo(-gridLinePad, y); ctx.lineTo(W + gridLinePad, y); ctx.stroke();
-      if (showLabels) {
+      if (showLabels && !(isHorizon && showHorizon)) {   // with Horizon on, its own block labels it
         const label = isHorizon ? 'horizon' : altVal.toFixed(1) + '°';
         drawHorizLabel(label, 4, y - 6, 'left', isHorizon ? '#000' : 'rgba(140,205,245,0.95)', isHorizon ? 'rgba(255,255,255,0.6)' : undefined);
       }
@@ -919,10 +945,8 @@ function drawEclipse(t, canvasEl, updateReadout = true) {
     }
   }
 
-  // Sun - locked at centre for the whole event.
-  ctx.beginPath(); ctx.arc(cx, cy, sunRadiusPx, 0, Math.PI * 2);
-  ctx.fillStyle = '#f5c518';
-  ctx.fill();
+  // Sun - locked at centre for the whole event; drawn below, once the Moon's place is known (with
+  // Display > Moon disc off the Moon's disc is cut out of it).
 
   // Moon - the only thing that moves. Its Besselian (u,v) offset is East+/North+ and already
   // topocentric (parallax-corrected via xi/eta in _eclipseLocalCirc), so it converts directly into
@@ -964,7 +988,27 @@ function drawEclipse(t, canvasEl, updateReadout = true) {
   const moonAzWorld = (moonGeom.beta + 180 + 360) % 360;
   const moonAz = hemisphere >= 0 ? moonAzWorld : (moonAzWorld + 180) % 360;
   const mx = cx + (moonAz - sunAz) * Math.cos(sunGeom.el * Math.PI / 180) * pxPerDeg,
-        my = cy - (moonGeom.el - sunGeom.el) * pxPerDeg;
+        my = cy - (_eclipseApparentEl(moonGeom.el) - sunElApp) * pxPerDeg,
+        myTrue = cy - (moonGeom.el - sunGeom.el) * pxPerDeg;   // unrefracted, for the totality test
+  const sunFlat = _nightSkyRefrFlattening(sunElApp, _eclipseActiveEvent.sunSemidiamDeg);
+  const moonFlat = _nightSkyRefrFlattening(_eclipseApparentEl(moonGeom.el), moonRadiusPx / pxPerDeg);
+
+  // Display > Moon disc (the same checkbox as the lunar Shadow outline) off: no Moon at all - its
+  // disc is cut out of the Sun, so only the Sun's uncovered part shows and the sky (grid included)
+  // shows through the bite, as an observer sees it - except while the Moon covers the whole Sun
+  // (totality): then its whole disc shows against the corona / darkened sky either way.
+  const chkMoon = document.getElementById('chkEclipseShadow');   // one setting with the lunar Shadow outline
+  const moonWhole = !chkMoon || chkMoon.checked || Math.hypot(mx - cx, myTrue - cy) + sunRadiusPx <= moonRadiusPx;
+  ctx.save();
+  if (!moonWhole) {
+    const BIG = 1e6;
+    ctx.beginPath(); ctx.rect(-BIG, -BIG, 2 * BIG, 2 * BIG); ctx.ellipse(mx, my, moonRadiusPx, moonRadiusPx * moonFlat, 0, 0, Math.PI * 2);
+    ctx.clip('evenodd');
+  }
+  ctx.beginPath(); ctx.ellipse(cx, cy, sunRadiusPx, sunRadiusPx * sunFlat, 0, 0, Math.PI * 2);
+  ctx.fillStyle = '#f5c518';
+  ctx.fill();
+  ctx.restore();
 
   // Corona - drawn BEFORE the Moon disc below, so the disc's own solid fill sits on top of it (a
   // layer behind the Moon, not overlaid above it) - fades in/out with the same totalityBoost factor
@@ -993,6 +1037,7 @@ function drawEclipse(t, canvasEl, updateReadout = true) {
     ctx.save();
     ctx.globalAlpha = totalityBoost;
     ctx.translate(cx, cy);
+    ctx.scale(1, sunFlat);   // flattened with the Sun near the horizon
     // Under EQ lock (§21.44's own follow-up): the outer wrap's ctx.rotate(-q) is still active here
     // (this block never escapes it via its own save/restore) - so ALWAYS rotating by +q is what
     // exactly cancels that outer -q, holding the corona fixed regardless of q (same eqRot()/rotPureQ
@@ -1005,9 +1050,11 @@ function drawEclipse(t, canvasEl, updateReadout = true) {
     ctx.restore();
   }
 
-  ctx.beginPath(); ctx.arc(mx, my, moonRadiusPx, 0, Math.PI * 2);
-  ctx.fillStyle = '#3a3a3e';
-  ctx.fill();
+  if (moonWhole) {
+    ctx.beginPath(); ctx.ellipse(mx, my, moonRadiusPx, moonRadiusPx * moonFlat, 0, 0, Math.PI * 2);
+    ctx.fillStyle = '#3a3a3e';
+    ctx.fill();
+  }
 
   // Horizon - a black half-plane at 90% opacity (10% "propustnost"/see-through, same dimming
   // convention as Sky Map 3D's cladding-off far side elsewhere in this app - dim, don't hide),
@@ -1021,7 +1068,7 @@ function drawEclipse(t, canvasEl, updateReadout = true) {
   // fixed-height band shifted with the horizon line and could clear the canvas's bottom edge
   // entirely once the Sun was more than a few degrees below the horizon).
   if (showHorizon) {
-    const horizonY = cy + sunGeom.el * pxPerDeg;   // below the Sun icon when Sun is above horizon, above it when below
+    const horizonY = cy + sunElApp * pxPerDeg;   // the apparent horizon   // below the Sun icon when Sun is above horizon, above it when below
     // A genuinely huge, fixed span - NOT scaled from the canvas size or from how far horizonY
     // itself has shifted (that was the earlier bug: a band sized off `size`/`H` looks "big enough"
     // near el=0°, but pxPerDeg is deliberately large - the Sun's real ~0.26° radius is stretched to
@@ -1031,6 +1078,18 @@ function drawEclipse(t, canvasEl, updateReadout = true) {
     const BIG = 1e6;
     ctx.fillStyle = 'rgba(0,0,0,0.9)';
     ctx.fillRect(-BIG, horizonY, BIG * 2, BIG);
+    // the geometric horizon (true altitude 0, ~0.48° above the apparent one that refraction lowers
+    // the sky's edge to), dashed, with both labelled
+    const geoY = cy + (sunElApp - _eclipseApparentEl(0)) * pxPerDeg;
+    ctx.save();
+    ctx.setLineDash([6, 4]); ctx.lineWidth = 1.2; ctx.strokeStyle = 'rgba(255,255,255,0.8)';
+    ctx.beginPath(); ctx.moveTo(-gridLinePad, geoY); ctx.lineTo(W + gridLinePad, geoY); ctx.stroke();
+    ctx.restore();
+    if (showLabels) {
+      // at the right edge, clear of the altitude labels on the left (0.5° is next to the geometric one)
+      drawHorizLabel('apparent horizon', W - 4, horizonY - 6, 'right', '#000', 'rgba(255,255,255,0.6)');
+      drawHorizLabel('geometric horizon', W - 4, geoY - 6, 'right', '#fff', 'rgba(0,0,0,0.45)');
+    }
   }
   ctx.restore();   // closes the EQ lock wrap opened above (a no-op restore when eqLock was off)
 
@@ -1080,7 +1139,7 @@ function _eclipseUpdateCircTable() {
   // from here (e.g. a total eclipse whose C1 or tMax happens after sunset, §1 above) - flagged red
   // rather than just silently listed the same as any other time.
   const row = (label, t) => {
-    const style = _eclipseSunAltAt(t) < 0 ? ' style="color:var(--accent-red)"' : '';
+    const style = _eclipseSunAppAltAt(t) < 0 ? ' style="color:var(--accent-red)"' : '';
     return `<div class="ecl-row"><span>${label}</span><span${style}>${_eclipseFmtUTC(t)}</span></div>`;
   };
   const rows = [];
@@ -1658,18 +1717,20 @@ function enterEclipseVisualization() {
   _eclipseUpdateDistanceToPath();
   resizeEclipse();
 }
-// Display rows that belong to one kind of eclipse: Corona to the solar ones, Shadow outline to the
-// lunar ones; the Catalog shows both (its tiles are of either kind); SKY shows only Daily path.
+// Display rows that belong to one kind of eclipse: Corona to the solar ones. One checkbox
+// (chkEclipseShadow) is the solar Moon disc and the lunar Shadow outline, labelled for the eclipse
+// shown and with both names in the Catalog (its tiles are of either kind); SKY shows only Daily path.
 function _eclipseSyncDisplayRows() {
   const viz = eclipseSubView === 'visualization', lunar = _eclIsLunar();
   const row = (id) => { const e = document.getElementById(id); return e ? e.closest('label') : null; };
   const c = row('chkEclipseCorona');
   if (c) c.style.display = viz && lunar ? 'none' : '';
-  const sh = row('chkEclipseShadow');
-  if (sh) sh.style.display = viz && !lunar ? 'none' : '';
+  const sh = row('chkEclipseShadow'), shLbl = document.getElementById('eclipseOutlineLbl');
+  if (shLbl) shLbl.textContent = !viz ? 'Hidden outlines' : lunar ? 'Shadow outline' : 'Moon disc';
   // SKY draws neither the corona nor the shadow outline; its own row is the daily path
   const sky = eclipseSubView === 'sky';
   if (sky) { if (c) c.style.display = 'none'; if (sh) sh.style.display = 'none'; }
+  else if (sh) sh.style.display = '';
   for (const id of ['chkEclipseGrid', 'chkEclipseLabels', 'chkEclipseEquatorial', 'chkEclipseHorizon']) {
     const r = row(id);
     if (r) r.style.display = sky ? 'none' : '';
@@ -1962,6 +2023,8 @@ function _eclipseUpdateGalleryUI() {
     const markersWrap = document.getElementById('eclipseGalleryMarkers');
     markersWrap.innerHTML = '';
     markersWrap.style.display = 'none';
+    _eclipseGalleryStripClose();
+    if (typeof _cmpSyncSub === 'function') _cmpSyncSub();   // phone layout: EQ lock / Gallery back down
     btn.classList.remove('loaded');
     btn.setAttribute('aria-pressed', 'false');
     btn.title = 'Load this event\'s photo gallery: calibrate Location to it and mark each photo\'s capture time on the slider';
@@ -1994,63 +2057,117 @@ document.getElementById('btnEclipseLoadGallery').addEventListener('click', () =>
 // plain UTC-to-UTC subtraction - no time-zone shift needed, since both the photo's parsed time and
 // t0UtcHours are already real UTC.
 //
-// Two photos taken close together in time land within a few px of each other on screen - clicking
-// the correct one would be impossible once they visually overlap. Fixed by GROUPING markers within
-// ECLIPSE_GALLERY_CLUSTER_PX of their neighbour (measured in real on-screen px, via the slider's
-// own rendered width) into one `.eclipse-gallery-marker-group`: at rest every marker in a group
-// sits exactly on top of the group's own centre (harmless for a singleton "group" of one), and
-// only fans out sideways - via each marker's own `--spread-x` - while the GROUP is hovered
-// (`.eclipse-gallery-marker-group:hover`, see css/style.css), so a lone marker never moves at all.
+// Photos within ECLIPSE_GALLERY_CLUSTER_PX of their neighbour (real on-screen px, via the slider's
+// own rendered width) would overlap, so they share one marker at their mean time, with a badge of
+// their count. Clicking (tapping) such a marker opens a strip of thumbnails above the timeline
+// (_eclipseGalleryStripOpen), each with its local time to the second; a thumbnail jumps the slider
+// to that photo and opens it. A lone photo's marker opens the photo directly.
 const ECLIPSE_GALLERY_CLUSTER_PX = 24;
+function _eclipseFmtHMS(t) {
+  const sec = ((Math.round((_eclipseActiveEvent.t0UtcHours + t + timeZoneHours) * 3600) % 86400) + 86400) % 86400;
+  return [Math.floor(sec / 3600), Math.floor(sec / 60) % 60, sec % 60].map(v => String(v).padStart(2, '0')).join(':');
+}
+function _eclipseGalleryOpenItem(item) {
+  const slider = document.getElementById('rngEclipseTime');
+  _eclipseGalleryStripClose();
+  if (eclipseAnimActive) _eclipseStopAnim();   // manual jump, same convention as scrubbing/other jump buttons
+  slider.value = item.t;
+  drawEclipse(item.t);
+  _eclipseOpenGalleryModal(item.photo.file);
+}
 function _eclipseRenderGalleryMarkers(gallery) {
   const wrap = document.getElementById('eclipseGalleryMarkers');
   const slider = document.getElementById('rngEclipseTime');
   const min = parseFloat(slider.min), max = parseFloat(slider.max);
   const span = Math.max(0.0001, max - min);
   const trackPx = Math.max(1, slider.getBoundingClientRect().width);
+  _eclipseGalleryStripClose();
   wrap.innerHTML = '';
 
   const items = gallery.photos.map((photo) => {
     const t = _eclipsePhotoHours(photo, _eclipseActiveEvent.id) - _eclipseActiveEvent.t0UtcHours;
     const pct = Math.max(0, Math.min(100, (t - min) / span * 100));
     return { photo, t, pct };
-  }).sort((a, b) => a.pct - b.pct);
+  }).sort((a, b) => a.t - b.t);
 
   const clusterThresholdPct = ECLIPSE_GALLERY_CLUSTER_PX / trackPx * 100;
   const groups = [];
   items.forEach((item) => {
     const lastGroup = groups[groups.length - 1];
-    if (lastGroup && item.pct - lastGroup[lastGroup.length - 1].pct < clusterThresholdPct) {
-      lastGroup.push(item);
-    } else {
-      groups.push([item]);
-    }
+    if (lastGroup && item.pct - lastGroup[lastGroup.length - 1].pct < clusterThresholdPct) lastGroup.push(item);
+    else groups.push([item]);
   });
 
   groups.forEach((group) => {
     const centerPct = group.reduce((s, it) => s + it.pct, 0) / group.length;
-    const groupEl = document.createElement('div');
-    groupEl.className = 'eclipse-gallery-marker-group';
-    groupEl.style.left = centerPct.toFixed(3) + '%';
-    group.forEach((item, i) => {
-      const spreadX = (i - (group.length - 1) / 2) * (ECLIPSE_GALLERY_CLUSTER_PX + 4);
-      const btn = document.createElement('button');
-      btn.className = 'eclipse-gallery-marker';
-      btn.style.setProperty('--spread-x', spreadX.toFixed(1) + 'px');
-      btn.title = item.photo.file.split('/').pop() + ' — ' + _eclipseFmtHM(item.t);
+    const btn = document.createElement('button');
+    btn.className = 'eclipse-gallery-marker';
+    btn.style.left = centerPct.toFixed(3) + '%';
+    if (group.length === 1) {
+      btn.title = group[0].photo.file.split('/').pop() + ' — ' + _eclipseFmtHMS(group[0].t);
+      btn.addEventListener('click', (e) => { e.stopPropagation(); _eclipseGalleryOpenItem(group[0]); });
+    } else {
+      btn.title = group.length + ' photos, ' + _eclipseFmtHMS(group[0].t) + ' – ' + _eclipseFmtHMS(group[group.length - 1].t);
+      const badge = document.createElement('span');
+      badge.className = 'eclipse-gallery-count';
+      badge.textContent = group.length;
+      btn.appendChild(badge);
       btn.addEventListener('click', (e) => {
         e.stopPropagation();
-        if (eclipseAnimActive) _eclipseStopAnim();   // manual jump, same convention as scrubbing/other jump buttons
-        slider.value = item.t;
-        drawEclipse(item.t);
-        _eclipseOpenGalleryModal(item.photo.file);
+        if (_eclipseGalleryStrip.btn === btn) _eclipseGalleryStripClose();
+        else _eclipseGalleryStripOpen(btn, group, centerPct);
       });
-      groupEl.appendChild(btn);
-    });
-    wrap.appendChild(groupEl);
+    }
+    wrap.appendChild(btn);
   });
   wrap.style.display = items.length ? 'block' : 'none';
+  if (typeof _cmpSyncSub === 'function') _cmpSyncSub();   // phone layout: EQ lock / Gallery above the markers
 }
+// The thumbnail strip of one marker's photos: above the timeline, centred on the marker and kept
+// inside the eclipse canvas (rows wrap when they don't fit). Closed by its marker again, a click
+// anywhere else, Escape, or a new set of markers.
+const _eclipseGalleryStrip = { el: null, btn: null };
+function _eclipseGalleryStripClose() {
+  if (_eclipseGalleryStrip.el) _eclipseGalleryStrip.el.remove();
+  if (_eclipseGalleryStrip.btn) _eclipseGalleryStrip.btn.classList.remove('open');
+  _eclipseGalleryStrip.el = _eclipseGalleryStrip.btn = null;
+}
+function _eclipseGalleryStripOpen(btn, group, centerPct) {
+  _eclipseGalleryStripClose();
+  const wrap = document.getElementById('eclipseGalleryMarkers');
+  const strip = document.createElement('div');
+  strip.className = 'eclipse-gallery-strip';
+  const cur = parseFloat(document.getElementById('rngEclipseTime').value);
+  group.forEach((item) => {
+    const b = document.createElement('button');
+    b.className = 'eclipse-gallery-thumb' + (Math.abs(item.t - cur) < 1 / 7200 ? ' current' : '');
+    b.title = item.photo.file.split('/').pop();
+    const img = document.createElement('img');
+    img.src = item.photo.file; img.alt = ''; img.decoding = 'async';
+    const lbl = document.createElement('span');
+    lbl.textContent = _eclipseFmtHMS(item.t);
+    b.append(img, lbl);
+    b.addEventListener('click', (e) => { e.stopPropagation(); _eclipseGalleryOpenItem(item); });
+    strip.appendChild(b);
+  });
+  // as wide as the eclipse canvas allows (the slider itself can be narrow), less 6 px each side
+  const wr = wrap.getBoundingClientRect(), cv = document.getElementById('eclipseCanvas').getBoundingClientRect();
+  const lo = cv.left - wr.left + 6, hi = cv.right - wr.left - 6;
+  strip.style.maxWidth = Math.max(100, hi - lo) + 'px';
+  wrap.appendChild(strip);
+  const w = strip.offsetWidth;
+  strip.style.left = Math.max(lo, Math.min(hi - w, centerPct / 100 * wr.width - w / 2)) + 'px';
+  btn.classList.add('open');
+  _eclipseGalleryStrip.el = strip; _eclipseGalleryStrip.btn = btn;
+}
+document.addEventListener('click', (e) => {
+  if (_eclipseGalleryStrip.el && !_eclipseGalleryStrip.el.contains(e.target)) _eclipseGalleryStripClose();
+});
+// Escape with the strip open closes only the strip (capture phase, ahead of the Escape that leaves
+// Visualization)
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && _eclipseGalleryStrip.el) { _eclipseGalleryStripClose(); e.stopImmediatePropagation(); }
+}, true);
 function _eclipseOpenGalleryModal(src) {
   document.getElementById('eclipseGalleryModalImg').src = src;
   document.getElementById('eclipseGalleryModal').classList.add('visible');

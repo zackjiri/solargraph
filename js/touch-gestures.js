@@ -97,19 +97,12 @@ window.addEventListener('pointerup', _tchUp, true);
 window.addEventListener('pointercancel', _tchUp, true);
 window.addEventListener('contextmenu', (e) => { if (_tch.cursor || _tch.eatClick) e.preventDefault(); }, true);
 
-// ── Taps: the click after a long press goes nowhere; hover-only groups open on the first tap ──
+// ── Taps: the click after a long press goes nowhere ──
 window.addEventListener('click', (e) => {
   if (_tch.eatClick && _tch.eatClick.contains(e.target)) {
     _tch.eatClick = null;
     e.preventDefault(); e.stopImmediatePropagation();
     return;
-  }
-  if (!_tchCoarse()) return;
-  const group = e.target.closest('.eclipse-gallery-marker-group');
-  document.querySelectorAll('.eclipse-gallery-marker-group.tch-open').forEach((g) => { if (g !== group) g.classList.remove('tch-open'); });
-  if (group && group.children.length > 1 && !group.classList.contains('tch-open')) {
-    group.classList.add('tch-open');
-    e.preventDefault(); e.stopImmediatePropagation();
   }
 }, true);
 
