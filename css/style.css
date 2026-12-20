@@ -2640,6 +2640,7 @@
     cursor: default;
   }
   body.light #nightSkyAllskyOpacityCtl { background: rgba(220,228,236,0.82); }
+  #nightSkyAllskyOpacityCtl, #locPickAlt .lp-alt-scale { touch-action: none; }   /* a drag anywhere moves the slider (touch-gestures.js) */
   #nightSkyAllskyOpacity {
     width: 110px; margin: 0;
     accent-color: #4fd1a5;
@@ -3763,7 +3764,9 @@
     background: transparent; cursor: pointer; color: var(--text);
     font: 11px/1 var(--mono);
   }
-  .eclipse-gallery-thumb img { width: 72px; height: 48px; object-fit: cover; border-radius: 2px; display: block; background: #000; }
+  /* square like the 250 px thumbnails (filelist_eclipse.json "thumb"), so nothing is cut off; 80 px is
+     240 device px on a 3x phone screen, close to the file's own 250 */
+  .eclipse-gallery-thumb img { width: 80px; height: 80px; object-fit: cover; border-radius: 2px; display: block; background: #000; }
   .eclipse-gallery-thumb:hover, .eclipse-gallery-thumb.current { border-color: #2ecc71; }
   /* the slider row shares z-index 11 with the canvas buttons (EQ lock, Gallery) laid after it:
      above them while its strip is open */
@@ -5210,6 +5213,10 @@
   body.compact #nsGlobeCamCtl.cmp-folded ~ #nsGlobeRose { display: none !important; }
   /* NOW and HERE: finger-sized pills, the time box's top row as tall as they are */
   body.compact #nightSkyTimeBox .slider-header { min-height: 28px; align-items: center; }
+  /* the phase name wraps left-aligned in the room left of NOW / HERE ("Astronomical twilight" on two
+     lines), which keep their size and an 8 px gap */
+  body.compact #lblNightSkyHour { flex: 1 1 0; min-width: 0; text-align: left; line-height: 1.15; }
+  body.compact #nsNowHere { flex: none; margin-left: 8px; }
   body.compact #nsNowHere button { height: 26px; padding: 0 10px; font-size: 11px; border-radius: 13px; }
   body.compact #nsNowHere svg { width: 14px; height: 14px; }   /* the rose comes with the open panel */
   body.compact #btnNsGlobeFromEarth { min-height: 32px; }
