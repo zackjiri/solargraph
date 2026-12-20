@@ -923,6 +923,13 @@ function resizeNightSky() {
   if (nightSkyActive) drawNightSky();
 }
 window.addEventListener('resize', () => { if (nightSkyActive) resizeNightSky(); });
+// The container also changes size without the window doing so (on a phone the row with the mode's own
+// wheel comes and goes under the header): the canvas kept its old height, reaching below the screen,
+// and the Sky Map's centre with it (it jumped down by half the difference)
+if (window.ResizeObserver) new ResizeObserver(() => {
+  if (nightSkyActive) resizeNightSky();
+  if (typeof resizeEclipseSky === 'function') resizeEclipseSky();
+}).observe(document.getElementById('canvasContainer'));
 
 // ─── Phase 5: date/time state (feeds the Calibration "Date" block + the bottom-left time box) ──
 // Night Sky's OWN year/month/day/hourUT - deliberately separate from customYear/customMonth/
@@ -1702,9 +1709,19 @@ document.getElementById('nightSkyTimeToggle').addEventListener('click', (e) => {
 // "looking straight up" agree pixel-for-pixel. Stars/lines below the horizon (el<0) are never
 // drawn - a real sky map doesn't show what's below your feet (the rim/compass overlay itself is
 // always drawn).
+// On a phone held upright the controls along the bottom (the time box, Eclipse's slider row) cover
+// the canvas's foot (--cmp-bottom-used, layout-compact.js): the disc is centred in the part above them,
+// not in the whole canvas (it sat low, with a wide empty band over it). Elsewhere the reserve is 0.
+function _nightSkyBottomReserve() {
+  if (!document.body.classList.contains('compact') || (typeof _cmpLandscape === 'function' && _cmpLandscape())) return 0;
+  const used = parseFloat(getComputedStyle(document.body).getPropertyValue('--cmp-bottom-used')) || 0;
+  const c = document.getElementById('canvasContainer');
+  return c ? Math.max(0, used - (innerHeight - c.getBoundingClientRect().bottom)) : 0;
+}
 function _nightSkyLayout(w, h) {
-  const cx = w / 2, cy = h / 2;
-  const R = Math.min(w, h) / 2 * 0.92;
+  const hf = Math.max(h / 2, h - _nightSkyBottomReserve());
+  const cx = w / 2, cy = hf / 2;
+  const R = Math.min(w, hf) / 2 * 0.92;
   return { cx, cy, R };
 }
 

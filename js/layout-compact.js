@@ -588,7 +588,13 @@ function _cmpSyncSub() {
     const e = document.getElementById(id);
     if (e && e.getClientRects().length) used = Math.max(used, innerHeight - e.getBoundingClientRect().top);
   }
-  document.body.style.setProperty('--cmp-bottom-used', Math.round(used) + 'px');
+  const usedPx = Math.round(used) + 'px';
+  if (document.body.style.getPropertyValue('--cmp-bottom-used') !== usedPx) {
+    document.body.style.setProperty('--cmp-bottom-used', usedPx);
+    // the Sky Maps are centred above these controls (_nightSkyLayout): redrawn when their height changes
+    if (typeof nightSkyActive !== 'undefined' && nightSkyActive && typeof drawNightSky === 'function') drawNightSky();
+    if (typeof eclipseActive !== 'undefined' && eclipseActive && eclipseSubView === 'sky' && typeof drawEclipseSky === 'function') drawEclipseSky();
+  }
   // EQ lock (and Gallery): above the eclipse row's top, the Play button's speed label or the photo
   // markers over the slider (their count badges included), whichever is higher
   const er = document.getElementById('eclipseSliderRow'), cc = document.getElementById('canvasContainer');
