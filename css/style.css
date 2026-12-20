@@ -363,6 +363,8 @@
   body.compact #galleryPanel .radio-row { min-height: 38px; }
   body.compact:has(#cmpRotateHint.on) #galNav { --gn-b: calc(58px + env(safe-area-inset-bottom)); }   /* above the "turn the phone" hint */
   body.compact .gal-nav-btn { font-size: 28px; }
+  /* the grey day / time (half a year away) when the bar has no room for it (_readoutFit, core.js) */
+  #readout.ro-tight :is(.ro-dim, .ro-dsep) { display: none; }
   .readout {
     display: flex;
     gap: 3px;
