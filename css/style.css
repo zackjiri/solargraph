@@ -3716,39 +3716,22 @@
     display: none;             /* JS toggles to 'block' once _eclipseRenderGalleryMarkers() runs */
     pointer-events: none;      /* only the marker buttons themselves (deep inside) are clickable */
   }
-  /* One group per cluster of markers close enough in time to visually collide
-     (_eclipseRenderGalleryMarkers's own clustering, ECLIPSE_GALLERY_CLUSTER_PX) - positioned at the
-     cluster's own real time; a "cluster" of just one marker is the common case and behaves exactly
-     like a single free-standing marker (its --spread-x is 0, so hovering it moves nothing). */
-  .eclipse-gallery-marker-group {
+  /* One marker per photo, or per cluster of photos close enough in time to overlap
+     (_eclipseRenderGalleryMarkers, ECLIPSE_GALLERY_CLUSTER_PX): a cluster's marker carries a count
+     badge and opens the thumbnail strip below. */
+  .eclipse-gallery-marker {
     position: absolute;
     top: 0;
     transform: translateX(-50%);
-  }
-  .eclipse-gallery-marker {
-    position: absolute;
-    top: 0; left: 0;
-    transform: translateX(-50%);   /* rest: every marker in the group sits stacked on its centre */
-    width: 24px; height: 24px;   /* generous tap target around the visible triangle, same
-                                     touch-target-vs-visual-size split used elsewhere on this slider */
+    width: 24px; height: 24px;   /* generous tap target around the visible triangle */
     padding: 0; margin: 0;
     border: none;
     background: transparent;
     cursor: pointer;
     pointer-events: auto;
     display: flex;
-    align-items: flex-end;   /* triangle sits at the BOTTOM of the box, not the top - so the box's
-                                 own extra hit-area padding is all ABOVE the triangle, and the tip
-                                 itself (at the box's bottom edge) is what touches the track, with
-                                 no invisible overlap stealing clicks from the track below it */
+    align-items: flex-end;   /* the triangle's tip at the box's bottom edge touches the track */
     justify-content: center;
-    transition: transform 0.18s ease;
-  }
-  /* Only while the GROUP (not the individual marker) is hovered do overlapping markers fan out
-     sideways by their own --spread-x (set per-marker in JS, 0 for anything not actually clustered)
-     - this is what makes clicking the right one of two near-identical photo times possible. */
-  .eclipse-gallery-marker-group:hover .eclipse-gallery-marker {
-    transform: translateX(calc(-50% + var(--spread-x, 0px)));
   }
   .eclipse-gallery-marker::after {
     content: '';
@@ -3756,9 +3739,35 @@
     border-left: 8px solid transparent;
     border-right: 8px solid transparent;
     border-top: 13px solid #2ecc71;   /* green, pointing down at its exact time on the track below */
-    filter: drop-shadow(0 1px 1px rgba(0,0,0,0.6));   /* legible against the twilight sky/varying track colour */
+    filter: drop-shadow(0 1px 1px rgba(0,0,0,0.6));
   }
-  .eclipse-gallery-marker:hover::after { border-top-color: #58e39c; }
+  .eclipse-gallery-marker:hover::after, .eclipse-gallery-marker.open::after { border-top-color: #58e39c; }
+  .eclipse-gallery-count {
+    position: absolute; top: -7px; right: -5px;
+    min-width: 15px; height: 15px; padding: 0 3px; box-sizing: border-box;
+    border-radius: 8px; background: #2ecc71; color: #0b3a20;
+    font: 600 10px/15px var(--mono); text-align: center;
+  }
+  /* Thumbnails of one marker's photos, above the timeline (_eclipseGalleryStripOpen) */
+  .eclipse-gallery-strip {
+    position: absolute; bottom: 30px;
+    display: flex; flex-wrap: wrap; gap: 6px; width: max-content; box-sizing: border-box;
+    padding: 6px; border-radius: var(--radius-sm);
+    background: var(--panel); border: 1px solid var(--border);
+    box-shadow: 0 4px 16px rgba(0,0,0,0.5);
+    pointer-events: auto; z-index: 5;
+  }
+  .eclipse-gallery-thumb {
+    display: flex; flex-direction: column; align-items: center; gap: 3px;
+    padding: 2px; margin: 0; border: 2px solid transparent; border-radius: 4px;
+    background: transparent; cursor: pointer; color: var(--text);
+    font: 11px/1 var(--mono);
+  }
+  .eclipse-gallery-thumb img { width: 72px; height: 48px; object-fit: cover; border-radius: 2px; display: block; background: #000; }
+  .eclipse-gallery-thumb:hover, .eclipse-gallery-thumb.current { border-color: #2ecc71; }
+  /* the slider row shares z-index 11 with the canvas buttons (EQ lock, Gallery) laid after it:
+     above them while its strip is open */
+  #eclipseSliderRow:has(.eclipse-gallery-strip) { z-index: 12; }
   /* Play/stop toggle for the slider - same icon-swap idiom as #btnSunPlay (setSunPlayIcon,
      render-3d.js) and the same colour states, just icon-only (no text label) to fit this compact
      canvas-overlay context instead of #btnSunPlay's full-width sidebar button. */
@@ -4914,17 +4923,13 @@
   body.compact :is(#theaterStatus, #sgStatus, #nightSkyStatus) { padding: 12px 56px 12px 16px; font-size: 13px; }
   body.compact :is(#imgLegend, #sgLegend, #locGlowBox) { padding: 10px 48px 10px 12px; font-size: 12px; }
 
-  /* Touch (js/touch-gestures.js): a button's title on a long press; a stacked group of Eclipse
-     gallery markers fanned out by a first tap, as the mouse's hover does */
+  /* Touch (js/touch-gestures.js): a button's title on a long press */
   #tchTip {
     display: none; position: fixed; z-index: 200; max-width: min(320px, calc(100vw - 12px));
     padding: 6px 10px; border-radius: var(--radius-sm);
     background: var(--panel); color: var(--text); border: 1px solid var(--accent2);
     box-shadow: 0 4px 16px rgba(0,0,0,0.5);
     font-family: var(--mono); font-size: 12px; line-height: 1.35; pointer-events: none;
-  }
-  .eclipse-gallery-marker-group.tch-open .eclipse-gallery-marker {
-    transform: translateX(calc(-50% + var(--spread-x, 0px)));
   }
   @media (pointer: coarse) {
     button, [role=switch], .ns-btn, .eclipse-kind-tile, canvas { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
