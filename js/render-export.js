@@ -23,9 +23,11 @@ const NS_EXPORT_FMT = [
 const _nsExport = { open: false, res: 3, fmt: 0 };
 let _nsExportBusy = false;   // read by the Sun Graph source: no room kept for the time strip
 
+// Not in the Sun Graph on a phone held sideways: the chart takes the whole height there
 function _nsExportShown() {
+  const phoneSide = document.body.classList.contains('compact') && typeof _cmpLandscape === 'function' && _cmpLandscape();
   return nightSkyActive && nightSkyTopView === 'visualization'
-    && (nightSkySubmode === 'skymap' || nightSkySubmode === 'sungraph');
+    && (nightSkySubmode === 'skymap' || (nightSkySubmode === 'sungraph' && !phoneSide));
 }
 // Called from _nightSkyUpdatePlanetControlsVisibility (render-nightsky.js) on every view change.
 function _nsExportSyncUI() {
@@ -149,5 +151,16 @@ document.getElementById('btnNightSkyExport').addEventListener('click', (e) => {
 document.getElementById('btnNightSkyExportGo').addEventListener('click', _nsExportDownload);
 document.getElementById('nightSkyExportPanel').addEventListener('keydown', (e) => {
   if (e.key === 'Escape') { _nsExportSetOpen(false); e.stopPropagation(); }
+});
+// A tap or click anywhere outside the panel and its button closes it
+document.addEventListener('pointerdown', (e) => {
+  if (!_nsExport.open || e.target.closest('#nightSkyExportPanel, #btnNightSkyExport')) return;
+  _nsExportSetOpen(false);
+}, true);
+// Turning the phone shows or hides the button in the Sun Graph; the chart then takes its room
+window.addEventListener('resize', () => {
+  const was = document.getElementById('btnNightSkyExport').style.display;
+  _nsExportSyncUI();
+  if (was !== document.getElementById('btnNightSkyExport').style.display && nightSkyActive && nightSkySubmode === 'sungraph') drawNightSky();
 });
 _nsExportSyncUI();

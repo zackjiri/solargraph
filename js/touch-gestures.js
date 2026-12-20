@@ -133,23 +133,31 @@ window.addEventListener('click', (e) => {
   }, true);
 })();
 
-// ── Zoom sliders (vertical, top = max): a touch anywhere in the slider's column drags the value from
-// where it is, up or down, without first hitting the thumb and without a jump to the touch ──
+// ── Sliders over the view (the zoom sliders, the photo's opacity, the globe's height): a touch
+// anywhere on the slider's control drags the value from where it is, without first hitting the thumb
+// and without a jump to the touch. Along the slider's own axis: horizontal (right = more) or vertical
+// (writing-mode vertical-lr; direction rtl puts the max at the top, the zoom sliders, ltr at the bottom) ──
 function _tchRelSlider(input, area) {
   if (!input || !area) return;
   let t = null;
   area.addEventListener('touchstart', (e) => {
     if (e.touches.length !== 1 || input.offsetParent === null) { t = null; return; }
+    if (e.target.closest('button')) { t = null; return; }   // a button in the same box keeps its tap
     e.preventDefault();
-    t = { id: e.touches[0].identifier, y0: e.touches[0].clientY, v0: parseFloat(input.value), moved: false };
+    // vertical by writing-mode, or taller than wide (older WebKit's appearance: slider-vertical, max at the top)
+    const cs = getComputedStyle(input), wm = cs.writingMode.startsWith('vertical'), r = input.getBoundingClientRect();
+    const vert = wm || r.height > r.width;
+    t = { id: e.touches[0].identifier, x0: e.touches[0].clientX, y0: e.touches[0].clientY, v0: parseFloat(input.value), moved: false,
+      vert, sign: vert && (!wm || cs.direction === 'rtl') ? -1 : 1 };
   }, { passive: false });
   area.addEventListener('touchmove', (e) => {
     if (!t) return;
     const f = [...e.touches].find((q) => q.identifier === t.id);
     if (!f) return;
     e.preventDefault();
-    const min = parseFloat(input.min), max = parseFloat(input.max), h = Math.max(1, input.getBoundingClientRect().height);
-    let v = t.v0 - (f.clientY - t.y0) / h * (max - min);
+    const min = parseFloat(input.min), max = parseFloat(input.max), r = input.getBoundingClientRect();
+    const d = t.vert ? f.clientY - t.y0 : f.clientX - t.x0, len = Math.max(1, t.vert ? r.height : r.width);
+    let v = t.v0 + t.sign * d / len * (max - min);
     const st = parseFloat(input.step);
     if (st > 0) v = min + Math.round((v - min) / st) * st;
     v = Math.max(min, Math.min(max, v));
@@ -162,7 +170,8 @@ function _tchRelSlider(input, area) {
   area.addEventListener('touchcancel', end);
 }
 for (const [id, area] of [['nsGlobeDist', '.nsg-row'], ['nsGlobeFov', '.nsg-row'], ['nightSkyPlanetZoom', '#nightSkyPlanetZoomCtl'],
-  ['skyMap3DZoom', '#skyMap3DZoomCtl'], ['theaterZoom', '#theaterZoomCtl']]) {
+  ['skyMap3DZoom', '#skyMap3DZoomCtl'], ['theaterZoom', '#theaterZoomCtl'],
+  ['nightSkyAllskyOpacity', '#nightSkyAllskyOpacityCtl'], ['locPickAltRange', '.lp-alt-scale']]) {
   const el = document.getElementById(id);
   if (el) _tchRelSlider(el, el.closest(area));
 }

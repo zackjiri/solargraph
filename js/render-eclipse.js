@@ -2131,7 +2131,9 @@ function _eclipseGalleryStripOpen(btn, group, centerPct) {
     b.className = 'eclipse-gallery-thumb' + (Math.abs(item.t - cur) < 1 / 7200 ? ' current' : '');
     b.title = item.photo.file.split('/').pop();
     const img = document.createElement('img');
-    img.src = item.photo.file; img.alt = ''; img.decoding = 'async';
+    // its small version (filelist_eclipse.json "thumb"), else the photo itself; a thumb that fails falls back to it
+    img.src = item.photo.thumb || item.photo.file; img.alt = ''; img.decoding = 'async';
+    if (item.photo.thumb) img.onerror = () => { img.onerror = null; img.src = item.photo.file; };
     const lbl = document.createElement('span');
     lbl.textContent = _eclipseFmtHMS(item.t);
     b.append(img, lbl);
