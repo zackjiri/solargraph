@@ -76,6 +76,7 @@ container.addEventListener('mousemove', (e) => {
   document.getElementById('valTime').innerHTML   = timeHtml;
   document.getElementById('valDir').textContent  = inRange ? azimutToDir(displayAz) : '—';
   updateInfoReadout();
+  _readoutFit();   // core.js: the grey day and time only where they fit
 
   _draw2dHoverSoon();   // render-2d.js: the kept picture and the crosshair, once per frame
 });

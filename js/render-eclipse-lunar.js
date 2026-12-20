@@ -374,7 +374,7 @@ function _eclLunDraw(t, cv, updateReadout) {
   const { H: hSun, deltaRad: decSun } = _eclipseSunGeom(t);
   const phi = LAT * hemisphere * D2R;
   const sunP = sunPosition(hSun, decSun, phi);
-  const cx = W / 2, cy = H / 2, size = Math.min(W, H);
+  const cx = W / 2, cy = _eclipseCentreY(cv, H), size = Math.min(W, H);
   // the solar view's zoom: the Sun's radius on this date (959.63″ at 1 au) would be
   // ECLIPSE_SUN_RADIUS_FRAC of the shorter side, the Moon drawn at its own size on that scale
   const sunSemi = 959.63 / 3600 / (_skySunEclipticOfDate(_moonJDE(ev.year, ev.dayMonth, ev.dayDay, _eclLunHourUT(t))).dist / 149597870.7);

@@ -658,6 +658,22 @@ function _eclipseCoronaMasked(totalityBoost) {
 // (render-eclipse-lunar.js) takes the same degrees-to-pixels scale from the Sun's size on its date,
 // so both kinds of eclipse are seen at one zoom.
 const ECLIPSE_SUN_RADIUS_FRAC = 0.24;
+// The scene's centre height (CSS px). On a phone held upright the controls along the bottom (the
+// slider row, the photo markers, EQ lock and Gallery above them) cover the canvas's foot: the Sun
+// (the Moon in a lunar eclipse) is centred in the part above them, not in the whole canvas, where
+// it sat low. The Catalog tiles, landscape and the desktop keep the canvas's middle.
+function _eclipseCentreY(cv, H) {
+  if (cv.id !== 'eclipseCanvas' || !document.body.classList.contains('compact')
+    || (typeof _cmpLandscape === 'function' && _cmpLandscape())) return H / 2;
+  const bottom = cv.getBoundingClientRect().bottom;
+  let top = bottom;
+  for (const id of ['eclipseSliderRow', 'btnEclipseEQLock', 'btnEclipseLoadGallery']) {
+    const e = document.getElementById(id);
+    if (e && e.getClientRects().length) top = Math.min(top, e.getBoundingClientRect().top);
+  }
+  const free = H - Math.max(0, bottom - top);
+  return free > H / 2 ? free / 2 : H / 2;
+}
 function drawEclipse(t, canvasEl, updateReadout = true) {
   const cv = canvasEl || document.getElementById('eclipseCanvas');
   if (!cv) return;
@@ -701,7 +717,7 @@ function drawEclipse(t, canvasEl, updateReadout = true) {
   ctx.fillStyle = `rgb(${Math.round(bgFinal[0])},${Math.round(bgFinal[1])},${Math.round(bgFinal[2])})`;
   ctx.fillRect(0, 0, W, H);
 
-  const cx = W / 2, cy = H / 2;
+  const cx = W / 2, cy = _eclipseCentreY(cv, H);
   const size = Math.min(W, H);
   const sunRadiusPx = size * ECLIPSE_SUN_RADIUS_FRAC;
   const pxPerDeg = sunRadiusPx / _eclipseActiveEvent.sunSemidiamDeg;

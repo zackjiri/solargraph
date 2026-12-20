@@ -606,7 +606,13 @@ function _cmpSyncSub() {
       const b = m.querySelector('.eclipse-gallery-count');
       top = Math.min(top, (b || m).getBoundingClientRect().top);
     }
-    document.body.style.setProperty('--cmp-eq-bottom', Math.round(cc.getBoundingClientRect().bottom - top + 8) + 'px');
+    const eqPx = Math.round(cc.getBoundingClientRect().bottom - top + 8) + 'px';
+    if (document.body.style.getPropertyValue('--cmp-eq-bottom') !== eqPx) {
+      document.body.style.setProperty('--cmp-eq-bottom', eqPx);
+      // the eclipse scene is centred above these controls (_eclipseCentreY): redrawn when they move
+      if (eclipseActive && eclipseSubView === 'visualization' && typeof drawEclipse === 'function')
+        requestAnimationFrame(() => drawEclipse(parseFloat(document.getElementById('rngEclipseTime').value)));
+    }
   }
 }
 for (const e of document.querySelectorAll('#canvasContainer > .wheel-row')) new MutationObserver(() => _cmpSyncSub()).observe(e, { attributes: true, attributeFilter: ['class', 'style', 'hidden'] });

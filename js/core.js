@@ -757,15 +757,31 @@ function _readoutDayTimeHtml(sol) {
   const prefersDay2 = _chmiReadoutPrefersDay2();
   const col1 = prefersDay2 ? 'var(--dim)' : _READOUT_DAY2_GREEN;
   const col2 = prefersDay2 ? _READOUT_DAY2_GREEN : 'var(--dim)';
-  const dayHtml = `<span style="color:${col1}">${sol.day1}</span>`
-                + ` / <span style="color:${col2}">${sol.day2}</span>`;
+  // the grey one (the day half a year away at the same point) and its " / " carry .ro-dim/.ro-dsep:
+  // dropped when the bar has no room for them (_readoutFit)
+  const c1 = prefersDay2 ? ' class="ro-dim"' : '', c2 = prefersDay2 ? '' : ' class="ro-dim"';
+  const sep = '<span class="ro-dsep"> / </span>';
+  const dayHtml = `<span${c1} style="color:${col1}">${sol.day1}</span>`
+                + sep + `<span${c2} style="color:${col2}">${sol.day2}</span>`;
 
   const t1 = fmtSolarTime(displayHour(sol.hourTrue, sol.doy1));
   const t2 = fmtSolarTime(displayHour(sol.hourTrue, sol.doy2));
   const timeHtml = (t1 === t2)
     ? t1
-    : `<span style="color:${col1}">${t1}</span> / <span style="color:${col2}">${t2}</span>`;
+    : `<span${c1} style="color:${col1}">${t1}</span>` + sep + `<span${c2} style="color:${col2}">${t2}</span>`;
   return { dayHtml, timeHtml };
+}
+// The readout's grey day and time go when the bar would otherwise not fit: wrap to a second line
+// (desktop) or scroll sideways (the phone's one-line bar). Measured with them shown, after each update.
+function _readoutFit() {
+  const ro = document.getElementById('readout');
+  if (!ro) return;
+  ro.classList.remove('ro-tight');
+  if (!ro.querySelector('.ro-dim')) return;
+  const items = [...ro.children].filter((c) => c.offsetParent !== null && c.id !== 'btnFullscreen');
+  const top = items.length ? items[0].offsetTop : 0;
+  const over = ro.scrollWidth > ro.clientWidth + 1 || items.some((c) => c.offsetTop > top + 4);
+  if (over) ro.classList.add('ro-tight');
 }
 
 // SSV10M is stored as raw seconds of sunshine within the 10-minute sample window (0-600, NOT

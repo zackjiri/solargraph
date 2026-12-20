@@ -413,6 +413,7 @@ function handleSkyDomeMouseMove(e) {
   document.getElementById('valDay').innerHTML    = dayHtml;
   document.getElementById('valTime').innerHTML   = timeHtml;
   document.getElementById('valDir').textContent  = hit.az !== null ? azimutToDir(hit.az) : '—';
+  _readoutFit();   // core.js: the grey day and time only where they fit
 
   drawSkyDome();
 }
