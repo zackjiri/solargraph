@@ -452,7 +452,7 @@ function _eclLunDraw(t, cv, updateReadout) {
       stroke(pts);
       if (showLabels) {
         const p = nearest(pts.filter(q => q && q.y > 14 && q.y < H - 8), q => Math.abs(q.x - 4));
-        if (p && Math.abs(p.x - 4) < 40 && !(hz && showHorizon)) label(hz ? 'horizon' : v.toFixed(1) + '°', 4, p.y - 6, 'left', hz ? '#000' : 'rgba(140,205,245,0.95)', hz ? 'rgba(255,255,255,0.6)' : undefined);
+        if (p && Math.abs(p.x - 4) < 40) label(hz ? 'horizon' : v.toFixed(1) + '°', 4, p.y - 6, 'left', hz ? '#000' : 'rgba(140,205,245,0.95)', hz ? 'rgba(255,255,255,0.6)' : undefined);
       }
     }
     const steps = [0.5, 1, 2, 5, 10, 15, 30, 45, 90];
@@ -544,22 +544,6 @@ function _eclLunDraw(t, cv, updateReadout) {
       for (const p of pts) ctx.lineTo(p.x, p.y);
       const L = pts[pts.length - 1], F = pts[0];
       ctx.lineTo(L.x, L.y + BIG); ctx.lineTo(F.x, F.y + BIG); ctx.closePath(); ctx.fill();
-    }
-    // the geometric horizon (true altitude 0, ~0.48° above the apparent one), dashed, with both labelled
-    const geo = [];
-    for (let a = -90; a <= 90; a += 0.5) { const p = project(az0 + a, _eclipseApparentEl(0)); if (p) geo.push(p); }
-    if (geo.length > 1) {
-      ctx.save();
-      ctx.setLineDash([6, 4]); ctx.lineWidth = 1.2; ctx.strokeStyle = 'rgba(255,255,255,0.8)';
-      ctx.beginPath(); geo.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y))); ctx.stroke();
-      ctx.restore();
-    }
-    if (showLabels) {
-      // at the right edge, clear of the altitude labels on the left (pre-rotation coordinates, as they are)
-      const at = (ps) => { let b = null; for (const p of ps) if (!b || Math.abs(p.x - (W - 4)) < Math.abs(b.x - (W - 4))) b = p; return b; };
-      const a = at(pts), g = at(geo);
-      if (a) label('apparent horizon', W - 4, a.y - 6, 'right', '#000', 'rgba(255,255,255,0.6)');
-      if (g) label('geometric horizon', W - 4, g.y - 6, 'right', '#fff', 'rgba(0,0,0,0.45)');
     }
   }
   ctx.restore();

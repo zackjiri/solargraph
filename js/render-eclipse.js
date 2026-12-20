@@ -848,7 +848,7 @@ function drawEclipse(t, canvasEl, updateReadout = true) {
       ctx.lineWidth = isHorizon ? 1.5 : 1;
       ctx.strokeStyle = isHorizon ? '#000' : 'rgba(32,160,232,0.65)';
       ctx.beginPath(); ctx.moveTo(-gridLinePad, y); ctx.lineTo(W + gridLinePad, y); ctx.stroke();
-      if (showLabels && !(isHorizon && showHorizon)) {   // with Horizon on, its own block labels it
+      if (showLabels) {
         const label = isHorizon ? 'horizon' : altVal.toFixed(1) + '°';
         drawHorizLabel(label, 4, y - 6, 'left', isHorizon ? '#000' : 'rgba(140,205,245,0.95)', isHorizon ? 'rgba(255,255,255,0.6)' : undefined);
       }
@@ -1078,18 +1078,6 @@ function drawEclipse(t, canvasEl, updateReadout = true) {
     const BIG = 1e6;
     ctx.fillStyle = 'rgba(0,0,0,0.9)';
     ctx.fillRect(-BIG, horizonY, BIG * 2, BIG);
-    // the geometric horizon (true altitude 0, ~0.48° above the apparent one that refraction lowers
-    // the sky's edge to), dashed, with both labelled
-    const geoY = cy + (sunElApp - _eclipseApparentEl(0)) * pxPerDeg;
-    ctx.save();
-    ctx.setLineDash([6, 4]); ctx.lineWidth = 1.2; ctx.strokeStyle = 'rgba(255,255,255,0.8)';
-    ctx.beginPath(); ctx.moveTo(-gridLinePad, geoY); ctx.lineTo(W + gridLinePad, geoY); ctx.stroke();
-    ctx.restore();
-    if (showLabels) {
-      // at the right edge, clear of the altitude labels on the left (0.5° is next to the geometric one)
-      drawHorizLabel('apparent horizon', W - 4, horizonY - 6, 'right', '#000', 'rgba(255,255,255,0.6)');
-      drawHorizLabel('geometric horizon', W - 4, geoY - 6, 'right', '#fff', 'rgba(0,0,0,0.45)');
-    }
   }
   ctx.restore();   // closes the EQ lock wrap opened above (a no-op restore when eqLock was off)
 
