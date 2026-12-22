@@ -316,7 +316,9 @@
     bottom: calc(var(--gn-b) + (var(--gn-h) - 23px) / 2); }
   #btnGalNavPrev { left: 8px; bottom: var(--gn-b); }
   #btnGalNavNext { right: 8px; bottom: var(--gn-b); }
-  #galNav[hidden], body:not(.view-gallery) #galNav { display: none; }
+  #galNav[hidden], body:not(.view-gallery):not(.view-ana-image) #galNav { display: none; }
+  /* Analyzer Image: the legend in the bottom right corner stands above the bar's › */
+  body.view-ana-image:has(#galNav:not([hidden])) #imgLegendWrap { bottom: 44px; }
   #galNavCap {
     display: flex; min-width: 0; height: 23px; box-sizing: border-box; border-radius: var(--radius-sm); overflow: hidden;
     box-shadow: 0 1px 6px rgba(0,0,0,0.45); white-space: nowrap;
@@ -362,6 +364,10 @@
   /* the photo list's rows big enough for a finger */
   body.compact #galleryPanel .radio-row { min-height: 38px; }
   body.compact:has(#cmpRotateHint.on) #galNav { --gn-b: calc(58px + env(safe-area-inset-bottom)); }   /* above the "turn the phone" hint */
+  /* Analyzer Image: the legend's round button above the bar's › (its bottom + the 40 px button + 8) */
+  body.compact.view-ana-image:has(#galNav:not([hidden])) #imgLegendWrap { bottom: calc(52px + env(safe-area-inset-bottom)); }
+  body.compact.view-ana-image:has(#galNav:not([hidden])):has(#cmpRotateHint.on) #imgLegendWrap { bottom: calc(106px + env(safe-area-inset-bottom)); }
+  body.compact.cmp-landscape.view-ana-image:has(#galNav:not([hidden])) #imgLegendWrap { bottom: calc(51px + var(--cmp-ro-b, 0px)); }
   body.compact .gal-nav-btn { font-size: 28px; }
   /* the grey day / time (half a year away) when the bar has no room for it (_readoutFit, core.js) */
   #readout.ro-tight :is(.ro-dim, .ro-dsep) { display: none; }
@@ -1084,6 +1090,8 @@
     pointer-events: none;   /* clicks/drags are handled on the wheel itself */
   }
   .wheel-item.center { color: var(--text); }
+  /* the label beside an icon takes the item's colour (in the header, `header span` would hold it dim) */
+  .wheel-item > .wheel-lbl { color: inherit; }
 
   /* Latitude in sidebar */
   .lat-row {
