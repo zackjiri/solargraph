@@ -1837,7 +1837,10 @@ function _galShowKeptView(layers) {
   btnSplitInvert.classList.remove('active');
   galleryState.layer = 1;   // so updateViewGroup has no split to fall back from
   updateViewGroup(layers);
-  const view = layers.includes(_galViewWanted) ? _galViewWanted : 1;   // (split screen: L2)
+  // the Analyzer (its bar, gallery-nav.js) opens every photo enhanced; the Gallery its kept view
+  const analyzer = currentMode === 'analyzer';
+  if (analyzer) _anaView = 1;
+  const view = !analyzer && layers.includes(_galViewWanted) ? _galViewWanted : 1;   // (split screen: L2)
   const row = document.querySelector('#viewGroup input[value="' + view + '"]').closest('.radio-row');
   row.querySelector('input').checked = true;
   document.querySelectorAll('#viewGroup .radio-row').forEach(r => r.classList.remove('active'));
@@ -1880,15 +1883,18 @@ function updateViewGroup(layers) {
 
 // Load image file for current gallery selection
 let _galLoadSeq = 0;   // the latest loadGalleryImage request
-function loadGalleryImage() {
+// viewOnly: the same photo in another layer (the Analyzer's view block, gallery-nav.js): the
+// calibration, exposure and CHMI data stay as they are, hand edits included
+function loadGalleryImage(viewOnly) {
   if (galleryState.genId === null || galleryState.imageIndex === null) return;
 
-  setCurrentExposureFromGallery();   // exposure interval for the Sun Graph (from filelist metadata)
-  setCurrentChmiFromGallery();       // measured sunshine overlay for the Sun Graph (async, redraws when ready)
-  setCurrentHalfFromGallery();       // H1/H2 → which corner the Sun Graph legend should use
-
-  // Aplikuj kalibraci z presets.json
-  applyGalleryPreset(galleryState.genId, galleryState.imageIndex);
+  if (!viewOnly) {
+    setCurrentExposureFromGallery();   // exposure interval for the Sun Graph (from filelist metadata)
+    setCurrentChmiFromGallery();       // measured sunshine overlay for the Sun Graph (async, redraws when ready)
+    setCurrentHalfFromGallery();       // H1/H2 → which corner the Sun Graph legend should use
+    // Aplikuj kalibraci z presets.json
+    applyGalleryPreset(galleryState.genId, galleryState.imageIndex);
+  }
 
   imgGalleryKey = `GEN-${galleryState.genId}_${galleryState.imageIndex}`;
   const path = `img/GEN-${galleryState.genId}_${galleryState.imageIndex}_L${galleryState.layer}.jpg`;
@@ -2043,6 +2049,7 @@ function setMode(mode) {
     // Analyzer is for calibration work on the Enhanced image - Raw/Split are Gallery-only
     // comparison views. Force back to Enhanced every time Analyzer is entered, even if Raw or
     // Split was left active in Gallery, rather than carrying it over.
+    _anaView = 1;   // the bar's view block (gallery-nav.js)
     if (galleryState.layer !== 1 || splitActive) {
       if (splitActive) setSplitMode(false);
       splitBitmap = null;
@@ -2103,6 +2110,11 @@ function setMode(mode) {
     if (typeof setDisplaySectionEnabled === 'function') setDisplaySectionEnabled(true);  // Gallery: Display always unlocked
     uploadZoneEl.classList.add('hidden');
     if (imgBitmap) document.getElementById('canvasContainer').classList.remove('hidden');
+    // the Analyzer's raw scan or real image (gallery-nav.js) is not a Gallery view: the panel's own
+    if (!splitActive) {
+      const v = document.querySelector('#viewGroup input:checked');
+      if (v && v.value !== '2') galleryState.layer = parseInt(v.value, 10);
+    }
     if (!FILELIST) {
       loadFilelist();
     } else if (galleryState.genId !== null && galleryState.imageIndex !== null) {
@@ -2248,6 +2260,15 @@ function updateMetaPopup() {
   const m = img.metadata;
   document.getElementById('metaTitle').textContent    = `GEN-${galleryState.genId}_${galleryState.imageIndex}`;
   document.getElementById('metaLocation').textContent = m.location      || '—';
+  // credits: a row per [role, name] (only photos that have them)
+  const cr = document.getElementById('metaCredits');
+  cr.innerHTML = '';
+  for (const [role, name] of Array.isArray(m.credits) ? m.credits : []) {
+    const row = document.createElement('div'), l = document.createElement('span'), v = document.createElement('span');
+    row.className = 'meta-row'; l.className = 'meta-label'; v.className = 'meta-val';
+    l.textContent = role; v.textContent = name;
+    row.append(l, v); cr.appendChild(row);
+  }
   document.getElementById('metaStart').textContent    = m.exposure_start ? formatMetaDate(m.exposure_start) : '—';
   document.getElementById('metaEnd').textContent      = m.exposure_end   ? formatMetaDate(m.exposure_end)   : '—';
   document.getElementById('metaDuration').textContent = (m.exposure_start && m.exposure_end)

@@ -8,6 +8,28 @@
 // controls.js). A click on a caption block steps it, after the last back to the first: the
 // generation (to its first photo), the photo within the generation, the view (raw, enhanced, split).
 const GAL_NAV_VIEW = { 0: 'raw scan', 1: 'enhanced', 2: 'split screen' };
+// The Analyzer's Image view shows the same bar (body.view-ana-image, render-route.js). Its view block
+// steps enhanced, raw scan, real image (the photo's L2 alone, no split screen), the views the photo
+// has; every photo opens enhanced (_galShowKeptView, controls.js). A view step reloads only the
+// picture, not the calibration (loadGalleryImage(true)). The Gallery's own view stays as it was.
+const ANA_NAV_VIEW = { 1: 'enhanced', 0: 'raw scan', 2: 'real image' }, ANA_NAV_ORDER = [1, 0, 2];
+let _anaView = 1;
+function _galNavInAna() { return document.body.classList.contains('view-ana-image'); }
+function _galNavLayers() {
+  const gen = FILELIST && FILELIST.generations.find((g) => g.id === galleryState.genId);
+  const im = gen && gen.images.find((i) => i.index === galleryState.imageIndex);
+  return im ? im.layers : [1];
+}
+function _anaNavSetView(v) {
+  if (v === _anaView && galleryState.layer === v) return;
+  _anaView = v; galleryState.layer = v;
+  loadGalleryImage(true);
+}
+// leaving the Image view (3D Model, Sun Graph, Sky Dome take the picture too): back to enhanced
+function _anaNavRouteSync() {
+  if (currentMode === 'analyzer' && !_galNavInAna() && _anaView !== 1) _anaNavSetView(1);
+  _galNavSync();
+}
 // every photo in order: [{ genId, index }]
 function _galNavAll() {
   if (!FILELIST) return [];
@@ -57,6 +79,14 @@ document.getElementById('galNavView').addEventListener('keydown', (e) => {
   if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.currentTarget.click(); }
 });
 document.getElementById('galNavView').addEventListener('click', () => {
+  if (_galNavInAna()) {
+    const has = _galNavLayers(), i = ANA_NAV_ORDER.indexOf(_anaView);
+    for (let k = 1; k <= 3; k++) {
+      const v = ANA_NAV_ORDER[(i + k) % 3];
+      if (has.includes(v)) { _anaNavSetView(v); return; }
+    }
+    return;
+  }
   const now = _galNavView();
   for (let k = 1; k <= 3; k++) {
     const v = (now + k) % 3, r = document.querySelector('input[name="view"][value="' + v + '"]');
@@ -71,7 +101,9 @@ function _galNavSync() {
   const view = document.querySelector('input[name="view"]:checked');
   document.getElementById('galNavGen').textContent = gen.label;
   document.getElementById('galNavNum').textContent = '#' + galleryState.imageIndex;
-  document.getElementById('galNavView').textContent = GAL_NAV_VIEW[view ? view.value : galleryState.layer] || '';
+  const vb = document.getElementById('galNavView'), ana = _galNavInAna();
+  vb.textContent = ana ? ANA_NAV_VIEW[_anaView] : (GAL_NAV_VIEW[view ? view.value : galleryState.layer] || '');
+  vb.title = ana ? 'Next view: enhanced, raw scan, real image' : 'Next view: raw scan, enhanced, split screen';
   const i = _galNavPos(), n = _galNavAll().length;
   document.getElementById('btnGalNavPrev').disabled = i <= 0;
   document.getElementById('btnGalNavNext').disabled = i < 0 || i >= n - 1;
@@ -85,7 +117,7 @@ document.getElementById('btnGalNavPrev').addEventListener('click', () => _galNav
 document.getElementById('btnGalNavNext').addEventListener('click', () => _galNavStep(1));
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
-  if (e.ctrlKey || e.metaKey || e.altKey || !document.body.classList.contains('view-gallery')) return;
+  if (e.ctrlKey || e.metaKey || e.altKey || !(document.body.classList.contains('view-gallery') || _galNavInAna())) return;
   if (e.target instanceof Element && e.target.closest('input, select, textarea, [contenteditable], [role=slider], .wheel-track')) return;
   e.preventDefault();
   _galNavStep(e.key === 'ArrowLeft' ? -1 : 1);

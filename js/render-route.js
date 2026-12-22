@@ -65,6 +65,12 @@ function _routeSync() {
   const rp = _routeParts();
   document.body.classList.toggle('view-ecl-catalog', rp[0] === 'eclipse' && rp[1] === 'catalog');
   document.body.classList.toggle('view-ecl-sky', rp[0] === 'eclipse' && rp[1] === 'visualization' && Object.values(ROUTE_ECLSKY).includes(rp[2]));
+  // the photo bar of the Gallery also in the Analyzer's Image view (gallery-nav.js)
+  const anaImg = rp[0] === 'analyzer' && rp[1] === 'image';
+  if (document.body.classList.contains('view-ana-image') !== anaImg) {
+    document.body.classList.toggle('view-ana-image', anaImg);
+    if (typeof _anaNavRouteSync === 'function') _anaNavRouteSync();
+  }
   // an address changed from outside (typed, a link in the same tab) waits for its hashchange,
   // so it is not written over with the old view before it is applied
   if (_routeBusy || (_routeLast !== null && location.hash !== _routeLast)) return;
