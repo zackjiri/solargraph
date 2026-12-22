@@ -12,7 +12,11 @@
           "metadata": {
             "exposure_start": "2014-01-28",
             "exposure_end": "2014-06-05",
-            "location": "Bystrice nad Pernstejnem, Czechia"
+            "location": "Bystrice nad Pernstejnem, Czechia",
+            "credits": [
+              ["Installation", "Jiri Zach"],
+              ["Solargraph", "Roman Dobusch"]
+            ]
           }
         }
       ]
