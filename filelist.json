@@ -14,8 +14,14 @@
             "exposure_end": "2014-06-05",
             "location": "Bystrice nad Pernstejnem, Czechia",
             "credits": [
-              ["Installation", "Jiri Zach"],
-              ["Solargraph", "Roman Dobusch"]
+              [
+                "Installation",
+                "Jiri Zach"
+              ],
+              [
+                "Solargraph",
+                "Roman Dobusch"
+              ]
             ]
           }
         }
@@ -280,7 +286,7 @@
               "T"
             ]
           }
-        },         
+        },
         {
           "index": 2,
           "layers": [
@@ -297,7 +303,24 @@
               "T"
             ]
           }
-        },        
+        },
+        {
+          "index": 3,
+          "layers": [
+            0,
+            1,
+            2
+          ],
+          "metadata": {
+            "exposure_start": "2026-06-28",
+            "exposure_end": "2026-12-24",
+            "location": "Brumov, Czechia",
+            "chmi_wsi_station": "0-203-0-11686",
+            "chmi_extra": [
+              "T"
+            ]
+          }
+        },
         {
           "index": 6,
           "layers": [
@@ -348,7 +371,7 @@
               "T"
             ]
           }
-        }        
+        }
       ]
     }
   ]
