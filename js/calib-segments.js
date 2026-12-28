@@ -426,8 +426,13 @@ function _calSegPhotoHover(W, H) {
     }
   }
   // inside the area of days the can did not expose (exposure-gap.js), its story
-  const text = best ? _calSegHint(best.change) : _expGapPhotoHit(mouseX, mouseY);
-  if (!text) return;
+  // the reticle of an impact (impact-mark.js) goes first
+  const hit = _impactHit(mouseX, mouseY);
+  const text = hit || (best ? _calSegHint(best.change) : _expGapPhotoHit(mouseX, mouseY));
+  if (text) _calSegHintBox(text, mouseX, mouseY, W, H, hit ? IMPACT_COLOR : best ? _calSegColor(best.change + 1) : EXP_GAP_LINE);
+}
+// A hint box on the photo beside the point (px, py), inside the canvas.
+function _calSegHintBox(text, px, py, W, H, color) {
   ctx.save();
   ctx.font = "11px 'Share Tech Mono'";
   // a long hint wraps at word breaks to at most 360 px a line
@@ -439,13 +444,13 @@ function _calSegPhotoHover(W, H) {
   }
   lines.push(line);
   const tw = Math.max(...lines.map(l => ctx.measureText(l).width)), LH = 14, bh = 4 + lines.length * LH;
-  let x = mouseX + 14, y = mouseY - 14;   // y: baseline of the first line
-  if (x + tw + 10 > W) x = Math.max(2, mouseX - 14 - tw - 10);
-  if (y - 16 < 0) y = mouseY + 28;
+  let x = px + 14, y = py - 14;   // y: baseline of the first line
+  if (x + tw + 10 > W) x = Math.max(2, px - 14 - tw - 10);
+  if (y - 16 < 0) y = py + 28;
   if (y - 13 + bh > H) y = Math.max(13, H - bh + 13);
   ctx.fillStyle = 'rgba(7,9,13,0.85)';
   ctx.fillRect(x, y - 13, tw + 10, bh);
-  ctx.strokeStyle = best ? _calSegColor(best.change + 1) : EXP_GAP_LINE; ctx.lineWidth = 1; ctx.setLineDash([]);
+  ctx.strokeStyle = color; ctx.lineWidth = 1; ctx.setLineDash([]);
   ctx.strokeRect(x + 0.5, y - 12.5, tw + 9, bh - 1);
   ctx.fillStyle = '#ffffff'; ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
   lines.forEach((l, i) => ctx.fillText(l, x + 5, y + i * LH));

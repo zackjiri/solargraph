@@ -384,6 +384,8 @@ function exportPreset() {
     if (seg.periodDefault !== 1) preset.period_default = seg.periodDefault;
     preset.changes = seg.changes;
   }
+  const impact = _impactOf(imgGalleryKey);   // the photo's impact mark (impact-mark.js), kept as it is
+  if (impact) preset.impact = impact;
   const blob = new Blob([JSON.stringify(preset, null, 2)], { type: 'application/json' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
@@ -2279,6 +2281,7 @@ function updateMetaPopup() {
     ? exposureDays(m.exposure_start, m.exposure_end) : '—';
   _expGapMeta(m);
   _calSegMeta(`GEN-${galleryState.genId}_${galleryState.imageIndex}`);
+  _impactMeta(`GEN-${galleryState.genId}_${galleryState.imageIndex}`);
 }
 
 // Position an anchored popup (metadata "i", CHMI license "i") below-right of its trigger button,

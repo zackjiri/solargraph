@@ -162,6 +162,8 @@ function draw() {
     }
   });
 
+  _impactDraw(W, H);   // where something hit the can (impact-mark.js)
+
   // The picture without the crosshair kept for the hover (_draw2dHover): a mouse move then copies it
   // back and draws only the crosshair, every other change goes through draw() and renews it.
   _draw2dKeepBase();
