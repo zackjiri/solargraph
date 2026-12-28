@@ -551,7 +551,7 @@ function _nsSgDrawQuarters(ctx, g, year, sh) {
     const k = ev.q === 0 ? 0 : ev.q === 2 ? 1 : 0.5;
     const waxing = ev.q === 1;
     const angle = ev.q === 0 || ev.q === 2 ? 0 : ((waxing !== south) ? 0 : Math.PI);
-    const x = g.dayCenter(ev.d), y = g.hourToY(ev.hour);
+    const { x, y } = g.place(ev.d, ev.hour);
     let shadow = null;
     if (ev.q === 0) {
       // A solar eclipse from this place is drawn as the eclipsed Sun. At the new Moon: when the
@@ -565,7 +565,7 @@ function _nsSgDrawQuarters(ctx, g, year, sh) {
         const loc = _skyFromJulianDateUT(jdMax + _nightSkyTzHours() / 24);
         if (loc.year !== year) continue;
         const at = _nsSgDstAt(sh, _nsSgDayIndex(loc.year, loc.month, loc.day), loc.hourUT);
-        const ex = g.dayCenter(at.d), ey = g.hourToY(at.hour);
+        const { x: ex, y: ey } = g.place(at.d, at.hour);
         const ecl = _nsSgSolarEclipse(_skyFromJulianDateUT(jdMax), r, ex, ey);
         _nsSgDrawSunDisc(ctx, ex, ey, r, ecl.sunUp, ecl);
         continue;
@@ -681,7 +681,7 @@ function _nsSgStripEclipses(ctx, g, year, d) {
   let xl = Infinity, xr = -Infinity;
   for (const q of qs) for (const ev of _nsSgStripEclInstants(q)) {
     const t = (ev.jd - start) * 24;
-    if (t < 0 || t > 24) continue;
+    if (t < g.t0 || t > g.t1) continue;   // (0-24, or the half of the strip being drawn)
     const x = g.xh(t), at = _skyFromJulianDateUT(ev.jd);
     if (ev.kind === 'sun') {
       const ecl = _nsSgSolarEclipse(at, R, x, y0);
@@ -806,7 +806,7 @@ function _nsSgDrawCrescents(ctx, g, year, sh) {
     // at the best time to look; with none (the Moon sets before the Sun / rises after it) on the
     // sunset / sunrise itself
     const at = _nsSgDstAt(sh, c.d, c.look ? c.look.hour : c.hour);   // on the DST clock with DST on
-    const x = g.dayCenter(at.d), y = g.hourToY(at.hour);
+    const { x, y } = g.place(at.d, at.hour);
     ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2);
     ctx.fillStyle = NS_SG_CRESCENT_COLORS[c.zone]; ctx.fill();
     ctx.strokeStyle = 'rgba(0,0,0,0.7)'; ctx.lineWidth = 1; ctx.stroke();
@@ -915,6 +915,7 @@ function _nsSgSource() {
   const moonDaysT = moonDays && _nsSgDstDays(moonDays, year);
   const moonlessT = moonless && _nsSgDstDays(moonless, year);
   const gcDaysT = gc && _nsSgDstDays(gc.days, year, true);
+  const mid = nsSgMidnight && sgViewMode !== 'length';
   const eotNoon = new Array(N + 2);
   const clock = (trueH, d, eot) => {
     if (eot === undefined) eot = eotNoon[d] !== undefined ? eotNoon[d] : (eotNoon[d] = _nsSgEotNoon(year, d));
@@ -922,8 +923,13 @@ function _nsSgSource() {
   };
   const tzLbl = (h) => 'UTC' + _fmtTimeZone(h);
   const dayLabel = (d) => { const c = _nsSgDate(year, d); return MONTH_NAMES[c.month - 1].toUpperCase() + ' ' + c.day; };
+  const planets = document.getElementById('chkNsSgPlanets').checked && sgViewMode !== 'length'
+    ? _nsSgPlanetLines(year, mid, sh, clock) : null;
+  const showers = document.getElementById('chkNightSkyShowers').checked && sgViewMode !== 'length' ? _nsSgShowers(year) : null;
+  const selAt = _nsSgDstAt(sh, today, L.hour);   // the selected instant on the chart's clock
   return {
     solar: false, legendId: 'sgLegendWrap',
+    midnight: mid,
     nDays: N,
     monthStarts: () => _nsSgMonthStarts(year),
     // Equinoxes and solstices of the chart's year (_skySeasonsUT) on its clock: the zone, plus the
@@ -944,7 +950,7 @@ function _nsSgSource() {
     },
     disp: clock,
     flatNoon: false, showNoon: sunOn,
-    customDay: today,
+    customDay: mid ? selAt.d - (selAt.hour < 12 ? 1 : 0) : today,   // the column: the day, or the night
     showCustom: customOn,
     hoverDay: _nsSgHoverDay,
     sunMarker: null,   // drawn by drawMarkers, as in the Planetarium
@@ -957,10 +963,20 @@ function _nsSgSource() {
         if (showNightSkyThinCrescent) _nsSgDrawCrescents(ctx, g, year, sh);
         _nsSgDrawQuarters(ctx, g, year, sh);
       }
-      if (customOn) { const at = _nsSgDstAt(sh, today, L.hour); _nsSgDrawBodies(ctx, g.dayCenter(at.d), g.hourToY(at.hour), sunOn, moonOn); }
+      if (customOn) { const at = _nsSgDstAt(sh, today, L.hour); const p = g.place(at.d, at.hour); _nsSgDrawBodies(ctx, p.x, p.y, sunOn, moonOn); }
       ctx.restore();
     } : null,
     dayLabel,
+    nightLabel: (d) => {   // "JUL 20/21", over a month's end "JUL 31/AUG 1"
+      const a = _nsSgDate(year, d), b = _nsSgDate(year, d + 1);
+      return dayLabel(d) + '/' + (a.month === b.month ? b.day : dayLabel(d + 1));
+    },
+    drawLines: (planets || showers) ? (ctx, g) => {
+      const sp = showers ? _nsSgShowerPlace(ctx, g, showers, mid, sh) : null;
+      if (sp) g.avoid.push(...sp.avoid);   // the planets' names keep clear of the showers
+      if (planets) _nsSgDrawPlanets(ctx, g, planets);
+      if (sp) _nsSgDrawShowers(ctx, g, sp.items);
+    } : null,
     showLabels: document.getElementById('chkNightSkyNames').checked,
     // The time strip (#nightSkyTimeWrap) sits over the bottom-left corner: keep the chart above it
     // (not in an exported image, render-export.js).
@@ -1076,19 +1092,24 @@ function _nsSgSource() {
       ctx.restore();
     } : null,
     // Legend Moon row for the active day: rise / set (times), or hours above the horizon (length).
-    legendExtra: moonDays ? (d, lengthMode) => {
+    // The planets' rows: rise / set in the active column.
+    legendExtra: (moonDays || planets || showers) ? (d, lengthMode) => {
+      const pl = planets && !lengthMode ? _nsSgPlanetLegend(planets, d, mid) : {};
+      if (showers && !lengthMode) pl.showers = _nsSgShowerNext(showers, d, mid, sh, dayLabel);
+      if (!moonDays) return pl;
       const ml = moonless ? { moonless: _sgHM(moonless[d].reduce((a, iv) => a + iv[1] - iv[0], 0)) } : {};   // hours that day
 
       if (lengthMode) return Object.assign({ moon: _sgHM(moonDays[d].reduce((a, iv) => a + iv[1] - iv[0], 0)) }, ml);
       const c = _nsSgDate(year, d);
       const rs = _moonRiseSetCached(_skyToJulianDateUT(c.year, c.month, c.day, 12) - _nightSkyTzHours() / 24).moon;
       const hm = (ev) => ev ? _nightSkyFmtHM(_skyFromJulianDateUT(ev.jd).hourUT + _nightSkyTzHours() + shift(d)) : '—';   // on the chart's clock
-      return Object.assign({ moon: hm(rs.rise) + ' / ' + hm(rs.set) }, ml);
+      return Object.assign({ moon: hm(rs.rise) + ' / ' + hm(rs.set) }, ml, pl);
     } : null,
     drawStripExtra: (ctx, g) => {
       // The Moon on the day strip: on the strip itself when it is alone (Sun off), otherwise on
       // its own thin lane above the strip, which keeps the Sun's bands alone and readable.
-      if (moonDays) {
+      const fill = g.part !== 'marks';   // on the midnight axis the areas and the symbols come apart (_sgDraw)
+      if (moonDays && fill) {
         const emph = _sgEmphBand === 'moon';
         const y0 = moonOnly ? g.laneY : g.thinY, h = moonOnly ? g.recapH : g.thinH;
         if (!moonOnly) {
@@ -1102,21 +1123,22 @@ function _nsSgSource() {
         if (!moonOnly) { ctx.strokeStyle = g.border; ctx.lineWidth = 1; ctx.strokeRect(g.px0, y0, g.pw, h); }
       }
       // Moonless night on the strip itself (in its night part), in the strip's true solar time.
-      if (moonless) {
+      if (moonless && fill) {
         ctx.fillStyle = _sgEmphBand === 'moonless' ? 'rgba(126,92,232,0.9)' : NS_SG_MOONLESS_FILL;
         for (const iv of _nsSgMoonlessSolarDay(year, g.activeDay)) {
           ctx.fillRect(g.xh(iv[0]), g.laneY, g.xh(iv[1]) - g.xh(iv[0]), g.recapH);
         }
       }
-      if (gc) _nsSgGcSolarDay(year, g.activeDay).forEach((ivs, k) => {   // Galactic center over it
+      if (gc && fill) _nsSgGcSolarDay(year, g.activeDay).forEach((ivs, k) => {   // Galactic center over it
         ctx.fillStyle = _nsSgGcFill(k, _sgEmphBand === 'gc' + NS_SG_GC_LEVELS[k]);
         for (const iv of ivs) ctx.fillRect(g.xh(iv[0]), g.laneY, g.xh(iv[1]) - g.xh(iv[0]), g.recapH);
       });
+      if (g.part === 'fill') return null;
       // Eclipses on the strip, with the lunar calendar as on the chart; the date label keeps clear of them.
       const eclSpan = moonOn && showNightSkyLunarCalendar ? _nsSgStripEclipses(ctx, g, year, g.activeDay) : null;
       // The selected instant on the strip (true solar time), when the strip shows the selected day.
       const tSun = L.hour + shift(today) - clock(0, today);
-      if (customOn && (sunOn || moonOn) && g.activeDay === today && tSun >= 0 && tSun <= 24) {
+      if (customOn && (sunOn || moonOn) && g.activeDay === today && tSun >= g.t0 && tSun <= g.t1) {
         const x = g.xh(tSun), top = (moonDays && !moonOnly) ? g.thinY : g.laneY;
         ctx.strokeStyle = sunOn ? '#e8a020' : '#f4eab8'; ctx.lineWidth = 2;
         ctx.beginPath(); ctx.moveTo(x, top); ctx.lineTo(x, g.laneY + g.recapH); ctx.stroke();
@@ -1143,7 +1165,7 @@ function _nsSgSource() {
         const el = document.getElementById('sgLegendCrescent');
         el.textContent = ''; el.title = '';
         if (customOn) {
-          const cs = _nsSgCrescents(year).filter(c => c.d === activeDay);
+          const cs = _nsSgCrescents(year).filter(c => c.d - (mid && c.kind !== 'eve' ? 1 : 0) === activeDay);
           const cell = (into, text) => { const s = document.createElement('span'); s.textContent = text; into.appendChild(s); return s; };
           if (!cs.length) cell(el, '—').className = 'ns-cres-none';
           cs.forEach((c, i) => {
@@ -1173,6 +1195,7 @@ function _nsSgSource() {
           });
         }
       }
+      if (showers) _nsSgShowerLegend(showers, activeDay, mid, sh);
       // legend: each level's season, first to last night; in the length view its hours that day
       if (gc) NS_SG_GC_LEVELS.forEach((lv, k) => {
         const sn = gc.seasons[k], el = document.getElementById('sgLegendGc' + lv);
@@ -1187,7 +1210,8 @@ function _nsSgSource() {
         }
       });
       // Info panel and legend transit for the active day, at the selected clock time.
-      const c = _nsSgDate(year, activeDay);
+      // (a morning hour on the midnight axis is the night's second date)
+      const c = _nsSgDate(year, activeDay + (mid && selAt.hour < 12 ? 1 : 0));
       _nightSkyUpdateStatusPanel(_skyToJulianDateUT(c.year, c.month, c.day, L.hour) - _nightSkyTzHours() / 24);
       const trEl = document.getElementById('sgLegendTransit');
       if (trEl) {
@@ -1205,8 +1229,510 @@ function _nsSgSource() {
   };
 }
 function _nsSgDraw() {
+  const pl = document.getElementById('chkNsSgPlanets').checked;   // the planets' legend rows
+  document.body.classList.toggle('ns-sg-planets', pl);
+  document.body.classList.toggle('ns-sg-showers', document.getElementById('chkNightSkyShowers').checked);
+  document.body.classList.toggle('ns-sg-faint', pl && showNightSkyFaintPlanets);
   _sgDraw(document.getElementById('sunGraphCanvas'), _nsSgSource());
 }
+
+// ── Midnight axis and planet lines ──────────────────────────────────────────────────────────────
+// Display "Center" NOON | MIDNIGHT (times view): a column is a day 0-24 h, or a night from noon to
+// noon with midnight in the middle (_sgDraw's axisDraw / place), so a night is one piece.
+let nsSgMidnight = false;
+function setNsSgMidnight(on) {
+  nsSgMidnight = !!on;
+  document.getElementById('btnNsSgNoon').classList.toggle('active', !nsSgMidnight);
+  document.getElementById('btnNsSgMidnight').classList.toggle('active', nsSgMidnight);
+  _nsSgHoverDay = null;
+  if (_nsSgActive()) _nsSgDraw();
+}
+document.getElementById('btnNsSgNoon').addEventListener('click', () => setNsSgMidnight(false));
+document.getElementById('btnNsSgMidnight').addEventListener('click', () => setNsSgMidnight(true));
+
+// When each planet rises, crosses the meridian and sets through the year, drawn only while the Sun
+// is down (Display "Planets", Uranus and Neptune with "Only naked eye" off). Per column of the
+// chart (0..N+1, the outer two for the line's ends) the first event after the column starts; a sidereal day
+// is 4 min shorter than a solar one, so at most one event a year per line is lost, at an edge.
+// Positions of date are sampled at each local midnight and interpolated (the fastest, Mercury, moves
+// about 2 deg a day). Rise and set: the planet's centre at -34', the standard refraction.
+const NS_SG_PLANET_COL = { mercury: '#ff9d3c', venus: '#7fd4ff', mars: '#ff5a4a', jupiter: '#ff5fc0', saturn: '#ffe14a', uranus: '#a4e05a', neptune: '#38c98a' };
+const NS_SG_PLANET_KINDS = [['rise', 'rises'], ['transit', 'transits'], ['set', 'sets']];
+const NS_SG_SIDEREAL = 1.00273791;
+const _nsSgPlanetOff = new Set();   // planets switched off by their legend rows
+let _nsSgPlanetEqCache = { key: null, eq: null }, _nsSgPlanetCache = { key: null, list: null };
+function _nsSgPlanetEq(year) {   // {jan1, planetKey: {ra: [deg, unwrapped], dec: [deg]}}, index = days from local midnight 31 Dec
+  const tz = _nightSkyTzHours(), key = year + '|' + tz;
+  if (_nsSgPlanetEqCache.key === key) return _nsSgPlanetEqCache.eq;
+  const N = _nsSgYearDays(year), jd0 = _skyToJulianDateUT(year, 1, 1, 0) - tz / 24 - 1, eq = { jd0 };
+  for (const p of PLANETS) {
+    const ra = [], dec = [];
+    for (let i = -1; i <= N + 4; i++) {
+      const r = _skyFromJulianDateUT(jd0 + i), b = _skyBodyAzEl(p.key, r.year, r.month, r.day, r.hourUT, 45, 0);
+      const was = ra.length ? ra[ra.length - 1] : b.raDeg;
+      ra.push(was + ((((b.raDeg - was) % 360) + 540) % 360) - 180); dec.push(b.decDeg);
+    }
+    eq[p.key] = { ra, dec };
+  }
+  _nsSgPlanetEqCache = { key, eq };
+  return eq;
+}
+// [{key, name, color, kind, verb, row: hours from the column's start (NaN: no such event), on: Sun down}]
+function _nsSgPlanetLines(year, mid, sh, clock) {
+  const tz = _nightSkyTzHours();
+  const key = [year, tz, LAT, hemisphere, LONG, lonHemisphere, mid, sh ? sh.join() : '', showNightSkyFaintPlanets].join('|');
+  if (_nsSgPlanetCache.key === key) return _nsSgPlanetCache.list;
+  const N = _nsSgYearDays(year), eq = _nsSgPlanetEq(year), D = Math.PI / 180, phi = effectiveLat() * hemisphere, lon = lonHemisphere * LONG;
+  const sun = new Array(N + 3), sunDown = (d, hour) => {
+    if (!sun[d]) { const c = _nsSgDate(year, d); sun[d] = { e: solarEventsOnDate(c.year, c.month, c.day, 'day'), c0: clock(0, d) }; }
+    const { e, c0 } = sun[d], t = (((hour - c0) % 24) + 24) % 24;   // true solar hour
+    return e.polarNight || (!e.polarDay && (t < e.rise || t > e.set));
+  };
+  const list = [];
+  for (const p of PLANETS) {
+    if (p.faint && !showNightSkyFaintPlanets) continue;
+    const { ra, dec } = eq[p.key];
+    const at = (a, jd) => { const s = jd - eq.jd0 + 1, i = Math.max(0, Math.min(a.length - 2, Math.floor(s))); return a[i] + (a[i + 1] - a[i]) * (s - i); };
+    for (const [kind, verb] of NS_SG_PLANET_KINDS) {
+      const row = new Float64Array(N + 2).fill(NaN), on = new Uint8Array(N + 2), always = new Uint8Array(N + 2);
+      for (let c = 0; c <= N + 1; c++) {
+        const start = eq.jd0 + c + (mid ? 0.5 : 0) - (sh ? sh[c] / 24 : 0);
+        let k = 12;   // hours after the start; the first pass takes the event into 0..24, the others refine it
+        for (let i = 0; i < 6; i++) {
+          const jd = start + k / 24, dc = at(dec, jd) * D;
+          const cosH = (Math.sin(-34 / 60 * D) - Math.sin(phi) * Math.sin(dc)) / (Math.cos(phi) * Math.cos(dc));
+          if (cosH > 1 || (cosH < -1 && kind !== 'transit')) { k = NaN; always[c] = cosH < -1 ? 1 : 0; break; }   // never up, or never down
+          const ha = kind === 'transit' ? 0 : Math.acos(cosH) / D * (kind === 'rise' ? -1 : 1);
+          const past = (((at(ra, jd) + ha - _skyGMSTDeg(jd) - lon) / 15) % 24 + 24) % 24;   // sidereal hours to the event
+          if (i === 0) k = ((k + past / NS_SG_SIDEREAL) % (24 / NS_SG_SIDEREAL));
+          else k += (past > 12 ? past - 24 : past) / NS_SG_SIDEREAL;
+          if (k < 0) k += 24 / NS_SG_SIDEREAL;   // just before the column: the next one, refined again
+        }
+        row[c] = k;
+        if (!isNaN(k)) { const h = mid ? k + 12 : k; on[c] = sunDown(h >= 24 ? c + 1 : c, h % 24) ? 1 : 0; }
+      }
+      list.push({ key: p.key, name: p.name, color: NS_SG_PLANET_COL[p.key], kind, verb, row, on, always });
+    }
+  }
+  // The rows of each column with the Sun down, [[from, to], ...]: what the Sun's days leave of it
+  list.dark = Array.from({ length: N + 2 }, (_, c) => {
+    let free = [[0, 24]];
+    for (let d = Math.max(0, c - 1); d <= Math.min(N + 2, c + 2); d++) {
+      sunDown(d, 0);
+      const { e, c0 } = sun[d], o = (d - c) * 24 + c0 - (mid ? 12 : 0);
+      if (e.polarNight) continue;
+      const a = o + (e.polarDay ? 0 : e.rise), b = o + (e.polarDay ? 24 : e.set);
+      free = free.flatMap(([p, q]) => [[p, Math.min(q, a)], [Math.max(p, b), q]].filter(v => v[1] > v[0]));
+    }
+    return free;
+  });
+  list.key = key;
+  _nsSgPlanetCache = { key, list };
+  return list;
+}
+function _nsSgPlanetLegend(list, d, mid) {
+  const out = {}, hm = (r) => isNaN(r) ? '—' : _sgHM((r + (mid ? 12 : 0)) % 24);
+  for (const l of list) if (l.kind === 'rise') {
+    out['pl-' + l.key] = hm(l.row[d]) + ' / ' + hm(list.find(m => m.key === l.key && m.kind === 'set').row[d]);
+  }
+  return out;
+}
+// The planets are drawn once into a layer of the canvas's size and put on the chart from it while
+// nothing they depend on changes: Play redraws the chart every frame, and the glow is many strokes.
+// An exported image (up to 8K) draws them directly.
+let _nsSgPlanetLayer = { key: null, cv: null };
+function _nsSgDrawPlanets(ctx, g, list) {
+  g.blocks = _nsSgPanelBlocks();
+  if (_nsExportBusy) { _nsSgPaintPlanets(ctx, g, list); return; }
+  const cv = ctx.canvas, m = ctx.getTransform();
+  const key = [list.key, cv.width, cv.height, m.a, g.px0, g.py0, g.pw, g.ph, g.outline, _nsSgPlanetEmph(), [..._nsSgPlanetOff].join(),
+    document.getElementById('chkNightSkyNames').checked, document.fonts.check("10px 'Share Tech Mono'"),
+    g.blocks.join(), g.avoid.map(p => Math.round(p[0]) + ',' + Math.round(p[1])).join(' ')].join('|');
+  const L = _nsSgPlanetLayer;
+  if (L.key !== key) {
+    if (!L.cv) L.cv = document.createElement('canvas');
+    L.cv.width = cv.width; L.cv.height = cv.height;   // also clears it
+    const c = L.cv.getContext('2d');
+    c.setTransform(m);
+    _nsSgPaintPlanets(c, g, list);
+    L.key = key; L.blocks = g.blocks.join();
+  }
+  ctx.save();
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.drawImage(L.cv, 0, 0);
+  ctx.restore();
+}
+// The planet brought out: under the mouse in the legend, else the one tapped there on a touch screen
+let _nsSgPlanetPin = null;
+function _nsSgPlanetEmph() {
+  const k = _sgEmphBand && _sgEmphBand.startsWith('pl-') ? _sgEmphBand.slice(3) : _nsSgPlanetPin;
+  return k && !_nsSgPlanetOff.has(k) ? k : null;
+}
+// The time a planet is up with the Sun down, filled and hatched: per column the hours between its rise and set
+// within list.dark, joined to the next column's into one path.
+function _nsSgFillPlanetUp(ctx, g, list, key, X) {
+  const R = list.find(l => l.key === key && l.kind === 'rise'), S = list.find(l => l.key === key && l.kind === 'set');
+  const up = list.dark.map((dark, c) => {
+    const r = R.row[c], s = S.row[c];
+    const iv = isNaN(r) || isNaN(s) ? (R.always[c] || S.always[c] ? [[0, 24]] : []) : r < s ? [[r, s]] : [[0, s], [r, 24]];
+    return iv.flatMap(([a, b]) => dark.map(([p, q]) => [Math.max(a, p), Math.min(b, q)])).filter(v => v[1] > v[0]);
+  });
+  const quad = (x0, a, x1, b) => {
+    ctx.moveTo(x0, g.hourToY(a[0])); ctx.lineTo(x1, g.hourToY(b[0])); ctx.lineTo(x1, g.hourToY(b[1])); ctx.lineTo(x0, g.hourToY(a[1])); ctx.closePath();
+  };
+  ctx.beginPath();
+  for (let c = 0; c < up.length - 1; c++) {
+    const a = up[c], b = up[c + 1], x0 = X(c), x1 = X(c + 1), xm = (x0 + x1) / 2;
+    if (a.length === b.length && a.every((v, i) => Math.abs(v[0] - b[i][0]) < 2 && Math.abs(v[1] - b[i][1]) < 2)) a.forEach((v, i) => quad(x0, v, x1, b[i]));
+    else { a.forEach(v => quad(x0, v, xm, v)); b.forEach(v => quad(xm, v, x1, v)); }
+  }
+  // a tint, and diagonal hatching: Venus's or Saturn's colour alone is lost over the blue twilight
+  ctx.save();
+  ctx.globalAlpha = 0.25; ctx.fillStyle = R.color; ctx.fill();
+  ctx.clip();
+  ctx.beginPath();
+  for (let x = g.px0 - g.ph; x < g.px0 + g.pw; x += 9) { ctx.moveTo(x, g.py0 + g.ph); ctx.lineTo(x + g.ph, g.py0); }
+  ctx.globalAlpha = 0.6; ctx.strokeStyle = R.color; ctx.lineWidth = 1.25; ctx.stroke();
+  ctx.restore();
+}
+// The names along the planets' lines. Every line gets its possible places: every few px along it, above
+// it or below, with what speaks against each (away from the middle, a bend, a line shorter than its
+// name, a shower or the midnight label in the way, an open panel over it: g.blocks). The lines with the
+// least choice pick first, then each picks again with the others placed, so one gives way to another
+// instead of being squeezed out. Returns [{l, c: {x, y, ang}}]; the planet brought out plays no part,
+// the names stay where they are.
+const NS_SG_NAME_GAP = 11;   // px between the centre lines of two names
+function _nsSgPlacePlanetNames(ctx, g, lines) {
+  const inBlock = (q) => g.blocks.some(b => q[0] > b[0] - 5 && q[0] < b[2] + 5 && q[1] > b[1] - 7 && q[1] < b[3] + 7);
+  const all = lines.map((l) => {
+    const half = ctx.measureText(l.name + ' ' + l.verb).width / 2, cs = [];
+    for (const pts of l.runs) {
+      if (pts.length < 2) continue;
+      const len = [0];
+      for (let i = 1; i < pts.length; i++) len.push(len[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
+      const L = len[len.length - 1];
+      if (L < 10) continue;
+      const point = (s) => {
+        let lo = 1, hi = len.length - 1;
+        while (lo < hi) { const m = (lo + hi) >> 1; if (len[m] < s) lo = m + 1; else hi = m; }
+        const f = (s - len[lo - 1]) / ((len[lo] - len[lo - 1]) || 1);
+        return [pts[lo - 1][0] + (pts[lo][0] - pts[lo - 1][0]) * f, pts[lo - 1][1] + (pts[lo][1] - pts[lo - 1][1]) * f];
+      };
+      const short = L < 2 * half + 4, n = short ? 0 : Math.min(30, Math.ceil((L - 2 * half) / 10));
+      for (let k = 0; k <= n; k++) {
+        const s = short ? L / 2 : half + (L - 2 * half) * (n ? k / n : 0.5);
+        const a = point(Math.max(0, s - half)), b = point(Math.min(L, s + half)), m = point(s);
+        const ang = Math.atan2(b[1] - a[1], b[0] - a[0]), cos = Math.cos(ang), sin = Math.sin(ang);
+        // how far the line bends from the name's direction: up (negative) and down
+        let hi = 0, lo = 0;
+        for (let q = -1; q <= 1; q += 0.25) {
+          const o = point(Math.max(0, Math.min(L, s + q * half))), d = -(o[0] - m[0]) * sin + (o[1] - m[1]) * cos;
+          hi = Math.min(hi, d); lo = Math.max(lo, d);
+        }
+        const bend = lo - hi;
+        if (bend > 14) continue;
+        for (const side of [-1, 1]) {
+          const off = side < 0 ? hi - 8 : lo + 8, x = m[0] - sin * off, y = m[1] + cos * off;
+          const spots = [-1, -0.67, -0.33, 0, 0.33, 0.67, 1].map(q => [x + cos * half * q, y + sin * half * q]);
+          if (spots.some(q => q[0] < g.px0 + 3 || q[0] > g.px0 + g.pw - 3 || q[1] < g.py0 + 7 || q[1] > g.py0 + g.ph - 7)) continue;
+          let cost = Math.abs(s / L - 0.5) * 20 + (side > 0 ? 8 : 0) + bend * 4 + (short ? 40 : 0);
+          if (spots.some(q => g.avoid.some(o => Math.hypot(o[0] - q[0], o[1] - q[1]) < NS_SG_NAME_GAP))) cost += 400;
+          if (spots.some(inBlock)) cost += 1000;
+          cs.push({ x, y, ang, half, spots, cost });
+        }
+      }
+    }
+    return { l, cs, c: null };
+  }).filter(e => e.cs.length);
+  const dist = (a, b) => {
+    if (Math.hypot(a.x - b.x, a.y - b.y) > a.half + b.half + 40) return 40;
+    let d = 40;
+    for (const p of a.spots) for (const q of b.spots) d = Math.min(d, Math.hypot(p[0] - q[0], p[1] - q[1]));
+    return d;
+  };
+  const pick = (e) => {
+    let best = null, bv = Infinity;
+    for (const c of e.cs) {
+      let v = c.cost;
+      for (const o of all) if (o !== e && o.c) { if (v >= bv) break; const d = dist(c, o.c); v += (d < NS_SG_NAME_GAP ? 600 : 0) + (40 - d); }
+      if (v < bv) { bv = v; best = c; }
+    }
+    e.c = best;
+  };
+  const free = (e) => e.cs.filter(c => c.cost < 300).length;
+  all.sort((a, b) => free(a) - free(b));
+  for (let r = 0; r < 4; r++) all.forEach(pick);
+  // two that still overlap: the one listed later goes, as does a name over a shower's star
+  const out = [];
+  for (const e of all) if ((e.c.cost % 1000) < 400 && !out.some(o => dist(o.c, e.c) < NS_SG_NAME_GAP)) out.push(e);
+  return out;
+}
+// The open legend and info panel over the chart, [x0, y0, x1, y1] in its px; none on a phone (there
+// they open over the whole chart for a moment) and in an exported image. The legend's rows for the
+// active day (showers, crescents) come and go under the mouse: counted by a fixed room instead.
+function _nsSgPanelBlocks() {
+  if (_nsExportBusy || document.body.classList.contains('compact')) return [];
+  const cv = document.getElementById('sunGraphCanvas').getBoundingClientRect(), out = [];
+  for (const [wrap, id] of [['sgLegendWrap', 'sgLegend'], ['nightSkyStatusWrap', 'nightSkyStatus']]) {
+    const w = document.getElementById(wrap), e = document.getElementById(id);
+    if (!w || !e || w.classList.contains('collapsed') || !e.offsetHeight) continue;
+    const r = e.getBoundingClientRect();
+    let top = r.top;
+    if (id === 'sgLegend') for (const d of ['sgLegendShower', 'sgLegendCrescent']) {
+      const q = document.getElementById(d);
+      if (document.body.classList.contains(d === 'sgLegendShower' ? 'ns-sg-showers' : 'ns-crescent')) top += q.offsetHeight - 52;
+    }
+    out.push([r.left - cv.left, top - cv.top, r.right - cv.left, r.bottom - cv.top].map(v => Math.round(v / 4) * 4));
+  }
+  return out;
+}
+// A panel opened, closed or resized: the names are placed again once its size has settled.
+let _nsSgPanelT = 0;
+if (typeof ResizeObserver !== 'undefined') {
+  const ro = new ResizeObserver(() => {
+    clearTimeout(_nsSgPanelT);
+    _nsSgPanelT = setTimeout(() => {
+      if (_nsSgActive() && document.getElementById('chkNsSgPlanets').checked && _nsSgPanelBlocks().join() !== _nsSgPlanetLayer.blocks) _nsSgDraw();
+    }, 120);
+  });
+  for (const id of ['sgLegend', 'nightSkyStatus']) { const e = document.getElementById(id); if (e) ro.observe(e); }
+}
+// Rise and set: a line on a dark edge, glowing to the side where the planet is above the horizon
+// (after the rise, before the set). The transit, up on both sides, is dotted with no glow. The planet
+// brought out also has its time up filled, the others dimmed.
+const NS_SG_GLOW = 14;   // strokes, 1.5 px apart
+function _nsSgPaintPlanets(ctx, g, list) {
+  const emph = _nsSgPlanetEmph();
+  const shown = list.filter(l => !_nsSgPlanetOff.has(l.key));
+  ctx.save();
+  ctx.beginPath(); ctx.rect(g.px0, g.py0, g.pw, g.ph); ctx.clip();
+  ctx.lineJoin = 'round'; ctx.lineCap = 'butt';
+  const X = (c) => (g.dayToX(c) + g.dayToX(c + 1)) / 2;
+  for (const l of shown) {
+    l.runs = [];
+    let run = null, was = null;
+    for (let c = 0; c < l.row.length; c++) {
+      const r = l.row[c];
+      if (isNaN(r) || !l.on[c]) { run = null; was = null; continue; }
+      if (run && Math.abs(r - was) > 12) {   // over the plot's edge: out at one side, in at the other
+        const s = r > was ? 24 : -24;
+        run.push([X(c), g.hourToY(r - s)]);
+        run = [[X(c - 1), g.hourToY(was + s)]]; l.runs.push(run);
+      }
+      if (!run) { run = []; l.runs.push(run); }
+      run.push([X(c), g.hourToY(r)]);
+      was = r;
+    }
+  }
+  const order = emph ? [...shown.filter(l => l.key !== emph), ...shown.filter(l => l.key === emph)] : shown;
+  const path = (l, dy) => {
+    ctx.beginPath();
+    for (const run of l.runs) run.forEach((p, i) => i ? ctx.lineTo(p[0], p[1] + dy) : ctx.moveTo(p[0], p[1] + dy));
+  };
+  if (emph) _nsSgFillPlanetUp(ctx, g, list, emph, X);
+  for (const l of order) if (l.kind !== 'transit' && l.key !== emph) {   // all glows under all lines
+    ctx.strokeStyle = l.color; ctx.lineWidth = 1.7;
+    for (let k = 0; k < NS_SG_GLOW; k++) {
+      ctx.globalAlpha = (emph ? 0.12 : 0.5) * Math.pow(1 - k / NS_SG_GLOW, 1.5);
+      path(l, (l.kind === 'rise' ? -1 : 1) * (1 + k * 1.5)); ctx.stroke();
+    }
+  }
+  for (const l of order) {
+    const w = (l.kind === 'transit' ? 1.75 : 1.5) + (l.key === emph ? 0.75 : 0);
+    ctx.globalAlpha = emph && l.key !== emph ? 0.3 : 1;
+    ctx.setLineDash(l.kind === 'transit' ? [2, 4] : []);
+    path(l, 0);
+    ctx.strokeStyle = 'rgba(0,0,0,0.55)'; ctx.lineWidth = w + 1.5; ctx.stroke();
+    ctx.strokeStyle = l.color; ctx.lineWidth = w; ctx.stroke();
+  }
+  ctx.setLineDash([]);
+  if (document.getElementById('chkNightSkyNames').checked) {
+    ctx.font = "10px 'Share Tech Mono', monospace"; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    for (const { l, c } of _nsSgPlacePlanetNames(ctx, g, shown)) {
+      ctx.save();
+      ctx.globalAlpha = emph && l.key !== emph ? 0.3 : 1;
+      ctx.translate(c.x, c.y);
+      ctx.rotate(c.ang);   // always upright: a run goes left to right
+      ctx.fillStyle = l.color;
+      _sgOutText(ctx, l.name + ' ' + l.verb, 0, 0, g.outline);
+      ctx.restore();
+    }
+  }
+  ctx.restore();
+}
+// A planet's legend row: hover brings it out (_sgEmphBand), a click switches it off or on. With no
+// hover on a touch screen, taps go round: brought out (it stays so with the legend closed), off, plain.
+(function () {
+  const rows = [...document.querySelectorAll('#sgLegend .ns-sg-planet')];
+  let touch = false;
+  rows.forEach(el => {
+    el.addEventListener('pointerdown', (e) => { touch = e.pointerType === 'touch'; });
+    el.addEventListener('click', () => {
+      const k = el.dataset.band.slice(3), off = _nsSgPlanetOff.has(k);
+      if (touch) _sgEmphBand = null;   // set by the mouse events that follow a tap
+      if (touch && !off && _nsSgPlanetPin !== k) _nsSgPlanetPin = k;
+      else {
+        if (_nsSgPlanetPin === k) _nsSgPlanetPin = null;
+        if (off) _nsSgPlanetOff.delete(k); else _nsSgPlanetOff.add(k);
+      }
+      rows.forEach(r => {
+        const q = r.dataset.band.slice(3);
+        r.classList.toggle('off', _nsSgPlanetOff.has(q)); r.classList.toggle('pin', _nsSgPlanetPin === q);
+      });
+      if (_nsSgActive()) _nsSgDraw();
+    });
+  });
+})();
+
+// ── Meteor showers ──────────────────────────────────────────────────────────────────────────────
+// Peak nights of the strongest night showers (window.IMO_SHOWERS, data/meteors/showers.js, source
+// IMO). The maximum is the instant the Sun reaches the shower's solar longitude (J2000.0). Shown is
+// the night closest to it with the radiant above the horizon and the Sun below -12 deg: a line over
+// those hours and a star at the best time, the radiant at its highest. A shower whose radiant
+// never rises in the dark here is left out. Cached per year, place and Time zone.
+const NS_SG_SHOWER_COL = '#f2f6ff', NS_SG_SHOWER_SUN = -12;
+let _nsSgShowerCache = { key: null, list: null };
+function _nsSgShowerPeakJD(year, lon) {
+  let jd = _skyToJulianDateUT(year, 1, 1, 0) + (((lon - 280) % 360) + 360) % 360 * 365.25 / 360;
+  for (let i = 0; i < 6; i++) {
+    const t = _skyFromJulianDateUT(jd), jde = _moonJDE(t.year, t.month, t.day, t.hourUT);
+    // of date -> J2000: general precession in longitude (Lieske 1977)
+    const T = (jde - 2451545) / 36525, now = _skySunEclipticOfDate(jde).lambda - (5029.0966 * T + 1.11113 * T * T) / 3600;
+    jd += ((((lon - now) % 360) + 540) % 360 - 180) * 365.25 / 360;
+  }
+  return jd;
+}
+// [{s, jd (maximum), t0, t1, best: hours from local 1 January 0 h, el, az, moonK, moonUp}] in date order
+function _nsSgShowers(year) {
+  const tz = _nightSkyTzHours(), key = [year, tz, LAT, hemisphere, LONG, lonHemisphere].join('|');
+  if (_nsSgShowerCache.key === key) return _nsSgShowerCache.list;
+  const jan1 = _skyToJulianDateUT(year, 1, 1, 0) - tz / 24, list = [], step = 1 / 6;   // 10 min
+  const midnight = -(lonHemisphere * LONG / 15 - tz);   // mean solar midnight, clock hours
+  for (const s of window.IMO_SHOWERS || []) {
+    const jd = _nsSgShowerPeakJD(year, s.lon), pk = (jd - jan1) * 24, n0 = Math.round((pk - midnight) / 24);
+    const at = (h) => {
+      const u = _skyFromJulianDateUT(jan1 + h / 24);
+      return { r: _skyStarAzEl(s.ra, s.dec, u.year, u.month, u.day, u.hourUT), sun: _nightSkySunAzElTrue(u.year, u.month, u.day, u.hourUT).el, u };
+    };
+    let win = null;
+    for (let n = n0 - 1; n <= n0 + 1; n++) {
+      let cur = null;
+      const c = n * 24 + midnight;
+      const close = () => {
+        if (cur) { cur.dist = Math.max(0, cur.t0 - pk, pk - cur.t1); if (!win || cur.dist < win.dist) win = cur; }
+        cur = null;
+      };
+      for (let h = c - 12; h < c + 12; h += step) {
+        const p = at(h);
+        if (p.r.el <= 0 || p.sun >= NS_SG_SHOWER_SUN) { close(); continue; }
+        if (!cur) cur = { t0: h, t1: h, best: h, el: -90 };
+        cur.t1 = h;
+        if (p.r.el > cur.el) { cur.el = p.r.el; cur.az = p.r.az; cur.best = h; cur.u = p.u; }
+      }
+      close();
+    }
+    if (!win) continue;
+    const u = win.u, moon = _moonAzEl(u.year, u.month, u.day, u.hourUT);
+    list.push(Object.assign({ s, jd, moonK: _moonPhase(_moonJDE(u.year, u.month, u.day, u.hourUT)).k, moonUp: moon.el > 0 }, win));
+  }
+  list.sort((a, b) => a.best - b.best);
+  _nsSgShowerCache = { key, list };
+  return list;
+}
+// Hours from 1 January -> the chart's column and row (hours from the column's start), DST included
+function _nsSgShowerCell(h, mid, sh) {
+  const v = h + (sh ? sh[Math.max(0, Math.min(sh.length - 1, Math.floor(h / 24) + 1))] : 0) - (mid ? 12 : 0);
+  return { d: Math.floor(v / 24) + 1, row: ((v % 24) + 24) % 24, v };
+}
+// Where the lines, stars and names go; the names greedily, clear of every star and of each other.
+function _nsSgShowerPlace(ctx, g, list, mid, sh) {
+  const X = (d) => (g.dayToX(d) + g.dayToX(d + 1)) / 2, avoid = [], boxes = [];
+  const items = list.map((e) => {
+    const a = _nsSgShowerCell(e.t0, mid, sh), b = _nsSgShowerCell(e.t1, mid, sh), m = _nsSgShowerCell(e.best, mid, sh), bars = [];
+    for (let v = a.v; v < b.v;) {   // cut at the columns' ends
+      const d = Math.floor(v / 24 + 1e-9), end = Math.min(b.v, (d + 1) * 24);
+      bars.push([X(d + 1), g.hourToY(v - d * 24), g.hourToY(end - d * 24)]);
+      v = end;
+    }
+    const x = X(m.d), y = g.hourToY(m.row);
+    boxes.push([x - 7, y - 7, x + 7, y + 7]);
+    return { e, bars, x, y, label: null };
+  });
+  if (document.getElementById('chkNightSkyNames').checked) {
+    ctx.save();
+    ctx.font = "10px 'Share Tech Mono', monospace";
+    for (const it of items) {
+      const w = ctx.measureText(it.e.s.name).width;
+      for (const [lx, ly] of [[it.x + 9, it.y], [it.x - 9 - w, it.y], [it.x + 9, it.y - 13], [it.x - 9 - w, it.y - 13], [it.x + 9, it.y + 13], [it.x - 9 - w, it.y + 13]]) {
+        const q = [lx - 2, ly - 6, lx + w + 2, ly + 6];
+        if (q[0] < g.px0 || q[2] > g.px0 + g.pw || q[1] < g.py0 || q[3] > g.py0 + g.ph) continue;
+        if (boxes.some(o => q[0] < o[2] && q[2] > o[0] && q[1] < o[3] && q[3] > o[1])) continue;
+        if (g.avoid.some(p => p[0] > q[0] - 4 && p[0] < q[2] + 4 && p[1] > q[1] - 4 && p[1] < q[3] + 4)) continue;
+        boxes.push(q); it.label = [lx, ly];
+        for (let i = 0; i <= 5; i++) avoid.push([lx + w * i / 5, ly]);
+        break;
+      }
+    }
+    ctx.restore();
+  }
+  for (const it of items) avoid.push([it.x, it.y]);
+  return { items, avoid };
+}
+function _nsSgDrawShowers(ctx, g, items) {
+  const on = _sgEmphBand === 'showers';
+  ctx.save();
+  ctx.beginPath(); ctx.rect(g.px0, g.py0, g.pw, g.ph); ctx.clip();
+  for (const it of items) for (const [x, y0, y1] of it.bars) {
+    ctx.beginPath(); ctx.moveTo(x, y0); ctx.lineTo(x, y1);
+    ctx.strokeStyle = 'rgba(0,0,0,0.5)'; ctx.lineWidth = on ? 5 : 4; ctx.stroke();
+    ctx.strokeStyle = on ? NS_SG_SHOWER_COL : 'rgba(242,246,255,0.6)'; ctx.lineWidth = on ? 3 : 2; ctx.stroke();
+  }
+  for (const it of items) {
+    const r = parseInt(it.e.s.zhr, 10) >= 50 ? 7 : 5.5;   // the three or four strongest a little larger
+    ctx.beginPath();
+    for (let i = 0; i < 16; i++) {   // an eight-pointed star, every other point shorter
+      const q = i % 2 ? r * 0.36 : (i % 4 ? r * 0.7 : r), a = i * Math.PI / 8 - Math.PI / 2;
+      ctx.lineTo(it.x + q * Math.cos(a), it.y + q * Math.sin(a));
+    }
+    ctx.closePath();
+    ctx.strokeStyle = 'rgba(0,0,0,0.85)'; ctx.lineWidth = 2; ctx.lineJoin = 'round'; ctx.stroke();
+    ctx.fillStyle = NS_SG_SHOWER_COL; ctx.fill();
+    if (it.label) {
+      ctx.font = "10px 'Share Tech Mono', monospace"; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+      _sgOutText(ctx, it.e.s.name, it.label[0], it.label[1], g.outline);
+    }
+  }
+  if (_nsExportBusy) {   // the exported image has no legend: IMO's credit line goes in the plot
+    ctx.fillStyle = NS_SG_SHOWER_COL; ctx.font = "9px 'Share Tech Mono', monospace"; ctx.textAlign = 'right'; ctx.textBaseline = 'bottom';
+    _sgOutText(ctx, 'Meteor showers - Source: International Meteor Organization (IMO) – www.imo.net, 2027 calendar', g.px0 + g.pw - 6, g.py0 + g.ph - 5, g.outline);
+  }
+  ctx.restore();
+}
+function _nsSgShowerIn(e, d, mid, sh) {   // the shower's hours reach into column d
+  return _nsSgShowerCell(e.t0, mid, sh).d <= d && _nsSgShowerCell(e.t1, mid, sh).d >= d;
+}
+function _nsSgShowerNext(list, d, mid, sh, dayLabel) {   // '' on the night itself, else the next one
+  if (list.some(e => _nsSgShowerIn(e, d, mid, sh))) return '';
+  const e = list.find(q => _nsSgShowerCell(q.best, mid, sh).d > d);
+  return e ? e.s.code + ' ' + dayLabel(_nsSgShowerCell(e.best, false, sh).d) : '';
+}
+function _nsSgShowerLegend(list, d, mid, sh) {
+  const el = document.getElementById('sgLegendShower');
+  el.textContent = '';
+  for (const e of list) if (_nsSgShowerIn(e, d, mid, sh)) {
+    const hm = (h) => _sgHM(_nsSgShowerCell(h, false, sh).row), pk = _nsSgShowerCell((e.jd - _skyToJulianDateUT(_nightSkyLocalDate().year, 1, 1, 0)) * 24 + _nightSkyTzHours(), false, sh);
+    const c = _nsSgDate(_nightSkyLocalDate().year, pk.d), day = MONTHS[c.month - 1] + ' ' + c.day;
+    const lines = [
+      e.s.name + ', ZHR ' + e.s.zhr,
+      'peak ' + (e.s.exact ? day + ' ~' + String(Math.round(pk.row) % 24).padStart(2, '0') + ' h' : 'around ' + day),
+      'best ' + hm(e.best) + ', radiant ' + Math.round(e.el) + '° ' + azimutToDir(e.az),
+      'Moon ' + Math.round(e.moonK * 100) + ' %, ' + (e.moonUp ? 'up' : 'down') + ' then',
+    ];
+    for (const t of lines) { const s = document.createElement('span'); s.textContent = t; el.appendChild(s); }
+  }
+}
+document.getElementById('chkNsSgPlanets').addEventListener('change', () => { if (_nsSgActive()) _nsSgDraw(); });
+document.getElementById('chkNightSkyShowers').addEventListener('change', () => { if (_nsSgActive()) _nsSgDraw(); });
 
 // ── Entering / leaving the sub-mode ─────────────────────────────────────────────────────────────
 // Called by Visualization (enterNightSkyVisualization, _nightSkyCommitSubmode, and on leaving,
@@ -1218,7 +1744,21 @@ function _nsSgDraw() {
 // across the switch and moves the Sun/Moon markers here. The top readout keeps Day and Time: the
 // date and clock time under the cursor in the plot, otherwise the selected ones (_nsSgReadout);
 // Az/Alt/Dir stay empty.
+// The info panel and the time strip are folded here by default, for the chart's room; the legend stays.
+// This Sun Graph keeps its own state of the two while the page is open, the other sub-modes theirs.
+let _nsSgFolds = { status: true, time: true }, _nsSgFoldsOutside = null;
+function _nsSgFoldState(to) {   // sets the two when given, returns the states from before
+  // compact folds the info panel itself and keeps the state for its end (layout-compact.js: CMP_FOLDS)
+  const saved = _cmpFoldSaved, i = CMP_FOLDS.findIndex(f => f[0] === 'nightSkyStatusWrap');
+  const was = { status: saved ? saved[i] : _nightSkyStatusCollapsed, time: _nightSkyTimeCollapsed };
+  if (to) {
+    if (saved) { saved[i] = to.status; _nightSkySetStatusCollapsed(true); } else _nightSkySetStatusCollapsed(to.status);
+    _nightSkySetTimeCollapsed(to.time);
+  }
+  return was;
+}
 function enterNightSkySunGraph() {
+  if (!_nsSgFoldsOutside) _nsSgFoldsOutside = _nsSgFoldState(_nsSgFolds);
   _nsSgHoverDay = null;
   _nsSgCursorPt = null;
   document.getElementById('nightSkyCanvas').style.display = 'none';
@@ -1239,6 +1779,7 @@ function exitNightSkySunGraph() {
   document.getElementById('sgViewSwitch').style.display = 'none';
   ['sgLegendWrap', 'nightSkyDisplaySection', 'nightSkyStatusWrap', 'nightSkyTimeWrap']
     .forEach(id => document.getElementById(id).classList.remove('ns-sungraph'));
+  if (_nsSgFoldsOutside) { _nsSgFolds = _nsSgFoldState(_nsSgFoldsOutside); _nsSgFoldsOutside = null; }
   document.getElementById('nightSkyCanvas').style.display = 'block';
   document.getElementById('nsSgDstBtn').hidden = true;
   _nsSgHoverDay = null;
@@ -1251,10 +1792,10 @@ function _nsSgPointAt(src, clientX, clientY) {
   const r = cv.getBoundingClientRect(), L = src.layout, k = cv.offsetWidth / (r.width || 1);   // (two-finger zoom: back to logical)
   const x = (clientX - r.left) * k, y = (clientY - r.top) * k;
   if (x < L.px0 || x > L.px0 + L.pw || y < L.py0 || y > L.py0 + L.ph) return null;
-  return {
-    d: _sgDayAtX(L, src.nDays, x),   // the column under the cursor
-    hour: Math.max(0, Math.min(24 - 1 / 3600, (L.py0 + L.ph - y) / L.ph * 24)),
-  };
+  const d = _sgDayAtX(L, src.nDays, x);   // the column under the cursor
+  const row = Math.max(0, Math.min(24 - 1 / 3600, (L.py0 + L.ph - y) / L.ph * 24));
+  if (!src.midnight) return { d, hour: row };
+  return row < 12 ? { d, hour: row + 12 } : { d: d + 1, hour: row - 12 };   // the night's evening, its morning
 }
 // Top readout Day/Time for a plot point (minutes: one pixel is a few minutes), or the selected
 // date and time when p is null. _nsSgCursorPt keeps the point under the cursor, so a redraw that

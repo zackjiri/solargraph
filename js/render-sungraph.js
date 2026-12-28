@@ -541,6 +541,7 @@ function _sgDraw(cv, src) {
   const noStrip = noTitle && innerWidth > innerHeight;
   const mL = noTitle ? 26 : 46, mR = noTitle ? 10 : 18;
   const lengthMode = sgViewMode === 'length';
+  const mid = !!src.midnight && !lengthMode;   // the midnight axis (axisDraw below)
   const caption = lengthMode && src.lengthCaption ? src.lengthCaption() : src.caption();
   const sw0 = document.getElementById('sgViewSwitch');
   const plotW = Math.max(10, W - mL - mR);
@@ -606,6 +607,29 @@ function _sgDraw(cv, src) {
   const dayToX  = (doy)  => px0 + ((doy - 1) / src.nDays) * pw;
   const hourToY = (hour) => py0 + ph - (hour / 24) * ph;
 
+  // The midnight axis (src.midnight, Night Sky's times view): a column is one night, from noon of day
+  // d at the bottom over midnight in the middle to noon of day d + 1 at the top. The layers drawn on
+  // the 0-24 h axis are drawn as they are, moved: their upper half (12-24 h) down into the plot's
+  // lower half, and their lower half (0-12 h) up into the upper one and a day to the left; the last
+  // column's morning, 1 January after the chart's year, repeats the last day's. Single symbols and
+  // lines go by place(d, hour) instead, which no seam can cut.
+  const axisDraw = (draw) => {
+    if (!mid) { draw(); return; }
+    const snap = (v) => Math.round(v * RES) / RES, dw = Math.max(1 / RES, snap(pw / src.nDays)), hs = snap(ph / 2);
+    for (const [x, y, w, h, tx, ty] of [[px0, py0 + hs, pw, ph - hs, 0, hs], [px0, py0, pw - dw, hs, -dw, hs - ph], [px0 + pw - dw, py0, dw, hs, 0, hs - ph]]) {
+      ctx.save();
+      ctx.beginPath(); ctx.rect(x, y, w, h); ctx.clip();
+      ctx.translate(tx, ty);
+      draw();
+      ctx.restore();
+    }
+  };
+  // Day d at clock hour 0..24 -> its column's middle and its row
+  const place = (d, hour) => {
+    if (mid) { if (hour >= 12) hour -= 12; else { hour += 12; d--; } }
+    return { x: dayCenter(d), y: hourToY(hour) };
+  };
+
   // ── Twilight bands (solar time) ──────────────────────────────────────────────
   // Drawn as smooth filled "lenses" (one polygon per level) so there are no per-day seams.
   const NDAYS = src.nDays;
@@ -650,11 +674,11 @@ function _sgDraw(cv, src) {
     const e = _sgEmphBand === lv.key;
     ctx.globalAlpha = bandA(e);
     ctx.fillStyle = _sgShade(lv.col, e);
-    _sgWrapDraw(ctx, px0, py0, pw, ph, (c) => {
+    axisDraw(() => _sgWrapDraw(ctx, px0, py0, pw, ph, (c) => {
       c.beginPath();
       _sgLensSubpath(c, up, lo, dayToX, px0, pw, NDAYS);
       c.fill();
-    });
+    }));
   }
   ctx.restore();
 
@@ -749,12 +773,12 @@ function _sgDraw(cv, src) {
     }
   }
 
-  if (src.drawExtra && timeLayers) src.drawExtra(ctx, { px0, py0, pw, ph, dayToX, hourToY, NDAYS, evs });
+  if (src.drawExtra && timeLayers) axisDraw(() => src.drawExtra(ctx, { px0, py0, pw, ph, dayToX, hourToY, NDAYS, evs }));
   // A source's own layer in the length view (Night Sky: the Moon's hours above the horizon).
   if (src.drawLengthExtra && lengthMode) src.drawLengthExtra(ctx, { px0, py0, pw, ph, dayToX, hourToY, NDAYS });
 
   // ── Legend hover: lightly diagonal-hatch the hovered band's region ────────────
-  if (_sgEmphBand) {
+  if (_sgEmphBand) axisDraw(() => {
     ctx.save();
     // lensByKey's up/lo (and the green/red dt0 below) are now the raw, unclamped hourToY values
     // (see the twilight-band loop above) - this hover hatch is a cosmetic secondary overlay, not
@@ -793,7 +817,7 @@ function _sgDraw(cv, src) {
       ctx.stroke();
     }
     ctx.restore();
-  }
+  });
 
   // ── Gridlines (subtle, on top of bands) + axis labels ────────────────────────
   ctx.font = "10px 'Share Tech Mono', monospace";
@@ -804,7 +828,7 @@ function _sgDraw(cv, src) {
     ctx.beginPath(); ctx.moveTo(px0, y); ctx.lineTo(px0 + pw, y); ctx.stroke();
     if (h < 24) {   // omit the "24" label (coincides with the top border)
       ctx.fillStyle = pal.text; ctx.textAlign = 'right';
-      _sgOutText(ctx, String(h).padStart(2, '0'), px0 - 6, y, OUT);
+      _sgOutText(ctx, String(mid ? (h + 12) % 24 : h).padStart(2, '0'), px0 - 6, y, OUT);
     }
   }
   const starts = src.monthStarts();
@@ -833,16 +857,40 @@ function _sgDraw(cv, src) {
     // Raw/unclamped - wrapped via _sgWrapDraw so the line reappears at the opposite edge instead
     // of running off-canvas where the equation of time (+ timezone) pushes true noon past 0h/24h,
     // and so it stays one continuous stroke (no seam) across that crossing.
-    _sgWrapDraw(ctx, px0, py0, pw, ph, (c) => {
+    axisDraw(() => _sgWrapDraw(ctx, px0, py0, pw, ph, (c) => {
       c.beginPath();
       for (let d = 1; d <= NDAYS; d++) {
         const y = hourToY(src.disp(12, d));
         if (d === 1) c.moveTo(dayToX(d), y); else c.lineTo(dayToX(d), y);
       }
       c.stroke();
-    });
+    }));
   }
-  if (showNoon && src.showLabels) {   // the caption is a label → controlled by Display "Labels"
+  let lineAvoid = [];   // points of the midnight label, for the names along src.drawLines
+  if (showNoon && mid) {
+    // Midnight axis: solar noon runs along the plot's edges, so the line to read is solar midnight,
+    // dashed, waving about the middle by the same equation of time (and zone offset).
+    const row = (d) => (((src.disp(24, d) + 12) % 24) + 24) % 24;
+    ctx.save();
+    ctx.beginPath(); ctx.rect(px0, py0, pw, ph); ctx.clip();
+    ctx.setLineDash([5, 4]);
+    ctx.beginPath();
+    for (let d = 1, was = null; d <= NDAYS; d++) {
+      const r = row(d), x = dayToX(d);
+      if (was === null || Math.abs(r - was) > 12) ctx.moveTo(x, hourToY(r)); else ctx.lineTo(x, hourToY(r));
+      was = r;
+    }
+    ctx.stroke();
+    if (src.showLabels) {
+      ctx.fillStyle = '#ffffff'; ctx.font = "10px 'Share Tech Mono', monospace";
+      ctx.textAlign = 'right'; ctx.textBaseline = 'bottom';
+      const lw = ctx.measureText('solar midnight').width, ly = hourToY(row(NDAYS)) + 12;
+      _sgOutText(ctx, 'solar midnight', px0 + pw - 4, ly, OUT_LBL);
+      for (let i = 0; i <= 6; i++) lineAvoid.push([px0 + pw - 4 - lw * i / 6, ly - 4]);
+    }
+    ctx.restore();
+  }
+  if (showNoon && !mid && src.showLabels) {   // the caption is a label → controlled by Display "Labels"
     // The line is the sun's meridian transit in every mode (flat on the apparent
     // axis, waving by the equation of time (+ longitude offset) on the others),
     // so it carries the same name everywhere. "Midday" (12:00 civil) would be a
@@ -860,13 +908,17 @@ function _sgDraw(cv, src) {
     });
   }
 
+  // A source's lines over the bands and the grid (Night Sky: the planets).
+  if (src.drawLines && timeLayers) src.drawLines(ctx, { px0, py0, pw, ph, dayToX, hourToY, NDAYS, outline: OUT_LBL, avoid: lineAvoid });
+
   // Plot border
   ctx.strokeStyle = pal.border; ctx.lineWidth = 1.5;
   ctx.strokeRect(px0, py0, pw, ph);
 
   // Where a vertical line's label starts: solar noon in the times view, half the day's length in
   // the length view (the middle of the day band).
-  const labelY = (d) => lengthMode ? hourToY(_sgLen(evs[d].day) / 2) : hourToY(src.disp(12, d));
+  // On the midnight axis in the morning daylight (08 h), off the night's own lines.
+  const labelY = (d) => lengthMode ? hourToY(_sgLen((evs[d] || src.events(d)).day) / 2) : mid ? hourToY(20) : hourToY(src.disp(12, d));
 
   // ── Exposure interval boundaries: white verticals spanning only the daylight zone ─
   if (exp) {
@@ -941,7 +993,7 @@ function _sgDraw(cv, src) {
   const dayCenter = (d) => { const c = dayCol(d); return c.x0 + c.w / 2; };
   const customDoy = src.customDay;
   // Green column at the Custom Path date (toggled by the Display "Custom date" checkbox).
-  if (src.showCustom) {
+  if (src.showCustom && customDoy >= 1) {   // (the night before 1 January has no column)
     const col = dayCol(customDoy), x = col.x0;
     ctx.fillStyle = '#50dc78';
     ctx.fillRect(col.x0, py0, col.w, ph);
@@ -963,7 +1015,7 @@ function _sgDraw(cv, src) {
       ctx.fillRect(col.x0, py0, col.w, ph);
     }
     // Source-drawn markers (Night Sky: the Sun and the Moon as in the Planetarium).
-    if (src.drawMarkers && timeLayers) src.drawMarkers(ctx, { px0, py0, pw, ph, dayToX, dayCenter, hourToY });
+    if (src.drawMarkers && timeLayers) src.drawMarkers(ctx, { px0, py0, pw, ph, dayToX, place });
     // ── Sun marker (Sun path / custom date): same symbol as on the canvas, at the slider's solar time ─
     if (src.sunMarker && timeLayers) {
       _sgWrapDraw(ctx, px0, py0, pw, ph, (c) => {
@@ -986,7 +1038,10 @@ function _sgDraw(cv, src) {
     // is from the longitude (at UTC+10 in Europe the clock sunset falls after midnight). Only the
     // hour labels under it show the selected convention (see the hour axis below). Every data layer
     // (bands, sun on the paper, CHMI via trueFromStandard) is placed by its true solar hour.
+    // On the midnight axis the strip is the active night: the day's second half (noon to midnight) on
+    // the left, the next day's first half on the right, each drawn by its own xh.
     const xh = (h) => px0 + (h / 24) * pw;
+    const parts = mid ? [{ day: activeDay, t0: 12, t1: 24, xh: (h) => xh(h - 12), x: px0 }, { day: activeDay + 1, t0: 0, t1: 12, xh: (h) => xh(h + 12), x: px0 + pw / 2 }] : null;
     const xhData = (trueH) => xh(Math.max(0, Math.min(24, trueH)));
 
     if (noStrip) {   // no strip (landscape compact): the sun on the paper still feeds the panel
@@ -1012,14 +1067,20 @@ function _sgDraw(cv, src) {
     }
 
     ctx.fillStyle = _sgShade(_SG_BANDS.night, _sgEmphBand === 'night'); ctx.fillRect(px0, laneY, pw, recapH);
-    const seg = (key, col, e) => {
+    const seg = (key, col, e, at = xh) => {
       if (e.polarNight) return;
-      const xl = xhData(e.rise, e.eotRise), xr = xhData(e.set, e.eotSet);
+      const xl = at(Math.max(0, Math.min(24, e.rise))), xr = at(Math.max(0, Math.min(24, e.set)));
       ctx.fillStyle = _sgShade(col, _sgEmphBand === key); ctx.fillRect(xl, laneY, xr - xl, recapH);
     };
     if (src.stripBands !== false) {   // Night Sky with Sun off and Moon on: only the Moon on the strip
-      seg('astro', _SG_BANDS.astro, sw.astro); seg('naut', _SG_BANDS.naut, sw.naut);
-      seg('civil', _SG_BANDS.civil, sw.civ);   seg('day',  _SG_BANDS.day,  sw.day);
+      const segs = (ev, at) => {
+        seg('astro', _SG_BANDS.astro, ev.astro, at); seg('naut', _SG_BANDS.naut, ev.naut, at);
+        seg('civil', _SG_BANDS.civil, ev.civ, at);   seg('day',  _SG_BANDS.day,  ev.day, at);
+      };
+      if (mid) for (const p of parts) {
+        ctx.save(); ctx.beginPath(); ctx.rect(p.x, laneY, pw / 2, recapH); ctx.clip();
+        segs(src.events(p.day), p.xh); ctx.restore();
+      } else segs(sw, xh);
     }
     // Sun-on-paper overlay on the strip (green/red, respecting legend toggles + hover emphasis); also feeds the panel.
     if (src.solar) {
@@ -1035,23 +1096,36 @@ function _sgDraw(cv, src) {
     // thinY/thinH: the thin lane right above the strip (the CHMI line's place), free for a source
     // that has no CHMI (Night Sky draws the Moon there when the strip shows the Sun).
     // It may return { labelAvoid: [[x0, x1], ...] }: spans (icons) the date label keeps clear of.
-    const stripExtra = src.drawStripExtra ? src.drawStripExtra(ctx, { activeDay, laneY, recapH, px0, pw, xh, thinY: chmiLaneY, thinH: chmiStripH, border: pal.border }) : null;
+    // Midnight axis: first each half's areas (g.part 'fill') inside that half, then the symbols
+    // ('marks') uncut, each half only those of its own hours g.t0..g.t1.
+    let stripExtra = null;
+    if (src.drawStripExtra) {
+      const g = { activeDay, laneY, recapH, px0, pw, xh, t0: 0, t1: 24, thinY: chmiLaneY, thinH: chmiStripH, border: pal.border };
+      if (mid) {
+        for (const p of parts) {
+          ctx.save(); ctx.beginPath(); ctx.rect(p.x - (p.t0 ? 1 : 0), chmiLaneY - 1, pw / 2 + 1, chmiStripH + recapH + 2); ctx.clip();
+          src.drawStripExtra(ctx, { ...g, activeDay: p.day, xh: p.xh, part: 'fill' }); ctx.restore();
+        }
+        const marks = parts.map(p => src.drawStripExtra(ctx, { ...g, activeDay: p.day, xh: p.xh, t0: p.t0, t1: p.t1, part: 'marks' }));
+        stripExtra = { labelAvoid: marks.flatMap(m => (m && m.labelAvoid) || []) };
+      } else stripExtra = src.drawStripExtra(ctx, g);
+    }
     ctx.strokeStyle = pal.border; ctx.lineWidth = 1; ctx.strokeRect(px0, laneY, pw, recapH);
 
     // Centered date label — readable on any band (white fill + dark outline).
     let label = (hov !== null)
-      ? 'SELECTED DATE: ' + src.dayLabel(hov)
-      : 'CUSTOM DATE: ' + src.dayLabel(customDoy);
+      ? (mid ? 'SELECTED NIGHT: ' + src.nightLabel(hov) : 'SELECTED DATE: ' + src.dayLabel(hov))
+      : (mid ? 'CUSTOM NIGHT: ' + src.nightLabel(customDoy) : 'CUSTOM DATE: ' + src.dayLabel(customDoy));
     // The day of an equinox or solstice: its time after the date, "DEC 21 (SOLSTICE 21:58)", and a
     // vertical line across the strip at that moment, in the colour of its line in the chart (on a
     // dark edge, for the light bands). The strip runs in true solar time: e.trueHour, or the event's
     // clock hour less the day's clock shift (src.disp at true midnight - Night Sky's clock, DST included).
-    const season = src.seasons && src.seasons().find(e => Math.floor(e.doy) === activeDay);
+    const season = src.seasons && src.seasons().find(e => Math.floor(e.doy) - (mid && e.hour < 12 ? 1 : 0) === activeDay);
     let seasonX = null;   // the date label keeps clear of the line (labelAvoid below)
     if (season && _sgShowSeasons) {
       const th = season.trueHour !== undefined ? season.trueHour : season.hour - src.disp(0, activeDay);
       const winter = (season.k === 3) === (hemisphere >= 0);
-      const x = Math.round(xh(((th % 24) + 24) % 24)) + 0.5;
+      const x = Math.round(xh((((th + (mid ? 12 : 0)) % 24) + 24) % 24)) + 0.5;
       seasonX = x;
       for (const [col, w] of [['rgba(0,0,0,0.7)', 3.5], [season.k % 2 === 0 ? '#ffdc3c' : winter ? '#3cb4ff' : '#ff643c', 1.5]]) {
         ctx.strokeStyle = col; ctx.lineWidth = w;
@@ -1086,7 +1160,7 @@ function _sgDraw(cv, src) {
     ctx.textAlign = 'center'; ctx.textBaseline = 'top';
     const shift = src.disp(0, activeDay);   // displayed hour at true midnight
     for (let H = Math.ceil(shift / 2 - 1e-9) * 2; H - shift < 23.5; H += 2) {
-      const x = xh(H - shift);
+      const x = xh(mid ? (H - shift + 12) % 24 : H - shift);
       ctx.beginPath(); ctx.moveTo(x, axisY); ctx.lineTo(x, axisY + 3); ctx.stroke();
       ctx.fillText(String(((H % 24) + 24) % 24).padStart(2, '0'), x, axisY + 5);
     }

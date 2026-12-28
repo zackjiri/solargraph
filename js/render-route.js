@@ -80,7 +80,8 @@ function _routeSync() {
   }
   // an address changed from outside (typed, a link in the same tab) waits for its hashchange,
   // so it is not written over with the old view before it is applied
-  if (_routeBusy || (_routeLast !== null && location.hash !== _routeLast)) return;
+  // (nor the address the app is opened with, while a slow first load has not taken it up yet)
+  if (_routeBusy || (_routeLast === null ? location.hash.length > 1 : location.hash !== _routeLast)) return;
   const want = '#' + _routeParts().map(encodeURIComponent).join('/');
   if (location.hash !== want) history.replaceState(history.state, '', location.pathname + location.search + want);
   _routeLast = location.hash;
@@ -110,7 +111,7 @@ function _routePickImage(genSeg, imgSeg) {
 // Switches to the view an address names, as far as it is understood
 async function _routeApply(hash) {
   const all = String(hash || '').replace(/^#/, '').split('/').filter(Boolean).map(s => { try { return decodeURIComponent(s); } catch (e) { return s; } });
-  if (!all.length) return;
+  if (!all.length) { _routeLast = location.hash; return; }
   // SELECT's globe and its layer, after the view's segments
   const si = all.indexOf('select'), p = si >= 0 ? all.slice(0, si) : all, layer = si >= 0 ? all[si + 1] : null;
   _routeBusy = true;
