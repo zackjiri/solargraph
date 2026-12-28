@@ -1913,6 +1913,10 @@ function loadGalleryImage(viewOnly) {
     createImageBitmap(imgEl, { resizeWidth: w, resizeHeight: h }).then(bm => {
       if (seq !== _galLoadSeq) return;
       imgBitmap = bm;
+      if (currentMode === 'analyzer') {   // a photo opened after Reset: the upload box goes away
+        document.getElementById('uploadZone').classList.add('hidden');
+        setPresetButtonsEnabled(true);
+      }
       document.getElementById('canvasContainer').classList.remove('hidden');
       requestAnimationFrame(() => resizeCanvas());
     });

@@ -1,7 +1,8 @@
 // ─── The current view in the address ────────────────────────────────────────────────────────────
 // The part after # names the view on screen, lowercase segments split by /:
 //   #gallery/gen-<generation id>/<image>
-//   #analyzer/3d-model | image | sun-graph | sky-dome/(sky-map | az-el-chart | planetarium)
+//   #analyzer/(3d-model | image | sun-graph | sky-dome/(sky-map | az-el-chart | planetarium))
+//     [/gen-<generation id>/<image>]   (the Gallery image it works with; none for an uploaded scan)
 //   #eclipse/catalog | eclipse/visualization/(<event id>[/map] | planetarium | sky-map | panorama)
 //     (the old #eclipse/sky opens the sky in its current projection)
 //   #night-sky/catalog | night-sky/visualization/(planetarium[/<Catalog photo id>] | sky-map |
@@ -53,10 +54,16 @@ function _routeViewParts() {
     if (galleryState.genId !== null) { p.push('gen-' + galleryState.genId); if (galleryState.imageIndex !== null) p.push(String(galleryState.imageIndex)); }
     return p;
   }
-  if (typeof theaterMode3D !== 'undefined' && theaterMode3D) return ['analyzer', '3d-model'];
-  if (typeof sunGraphActive !== 'undefined' && sunGraphActive) return ['analyzer', 'sun-graph'];
-  if (typeof skyDomeActive !== 'undefined' && skyDomeActive) return ['analyzer', 'sky-dome', ROUTE_SKYDOME[skyDomeProjection] || 'sky-map'];
-  return ['analyzer', 'image'];
+  const im = _routeAnalyzerImage();
+  if (typeof theaterMode3D !== 'undefined' && theaterMode3D) return ['analyzer', '3d-model', ...im];
+  if (typeof sunGraphActive !== 'undefined' && sunGraphActive) return ['analyzer', 'sun-graph', ...im];
+  if (typeof skyDomeActive !== 'undefined' && skyDomeActive) return ['analyzer', 'sky-dome', ROUTE_SKYDOME[skyDomeProjection] || 'sky-map', ...im];
+  return ['analyzer', 'image', ...im];
+}
+// The Analyzer's Gallery image as segments, empty for an uploaded scan or no image
+function _routeAnalyzerImage() {
+  const m = /^GEN-(\d+)_(.+)$/.exec(imgGalleryKey || '');
+  return m ? ['gen-' + m[1], m[2]] : [];
 }
 function _routeSync() {
   // Gallery computes nothing for the cursor, so the readout row under the title (#readout) is hidden
@@ -87,6 +94,19 @@ async function _routeUntil(test, ms) {
 }
 function _routeClick(id) { const b = document.getElementById(id); if (b) b.click(); }
 
+// Picks the Gallery image named by the segments gen-<id>, <image> with the list's own radio buttons.
+// One already picked is left alone, so its calibration edited by hand is not reset.
+function _routePickImage(genSeg, imgSeg) {
+  const gen = /^gen-(\d+)$/.exec(genSeg || '');
+  if (!gen) return;
+  const g = document.querySelector('input[name="generation"][value="' + gen[1] + '"]');
+  if (g && !g.checked) { g.checked = true; g.dispatchEvent(new Event('change')); }
+  const img = g && imgSeg && document.querySelector('input[name="image"][value="' + CSS.escape(imgSeg) + '"]');
+  if (img && !img.checked) { img.checked = true; img.dispatchEvent(new Event('change')); }
+  // picked in the list, but an uploaded scan is open instead of it
+  else if (img && currentMode === 'analyzer' && !imgGalleryKey) img.dispatchEvent(new Event('change'));
+}
+
 // Switches to the view an address names, as far as it is understood
 async function _routeApply(hash) {
   const all = String(hash || '').replace(/^#/, '').split('/').filter(Boolean).map(s => { try { return decodeURIComponent(s); } catch (e) { return s; } });
@@ -99,17 +119,13 @@ async function _routeApply(hash) {
     if (p[0] === 'gallery') {
       if (currentMode !== 'gallery') _routeClick('btnModeGallery');
       if (!await _routeUntil(() => FILELIST, 5000)) return;
-      const gen = /^gen-(\d+)$/.exec(p[1] || '');
-      if (gen) {
-        const g = document.querySelector('input[name="generation"][value="' + gen[1] + '"]');
-        if (g && !g.checked) { g.checked = true; g.dispatchEvent(new Event('change')); }
-        const img = p[2] && document.querySelector('input[name="image"][value="' + CSS.escape(p[2]) + '"]');
-        if (img && !img.checked) { img.checked = true; img.dispatchEvent(new Event('change')); }
-      }
+      _routePickImage(p[1], p[2]);
     } else if (p[0] === 'analyzer') {
       const off = currentMode !== 'analyzer' || (typeof eclipseActive !== 'undefined' && eclipseActive) || (typeof nightSkyActive !== 'undefined' && nightSkyActive);
       if (off) _routeClick('btnModeAnalyzer');
       if (currentMode === 'analyzer' && ((typeof eclipseActive !== 'undefined' && eclipseActive) || (typeof nightSkyActive !== 'undefined' && nightSkyActive))) _routeClick('btnModeAnalyzer');
+      const gi = p.findIndex((s) => /^gen-\d+$/.test(s));
+      if (gi > 0 && await _routeUntil(() => FILELIST, 5000)) _routePickImage(p[gi], p[gi + 1]);
       const i = ROUTE_ANALYZER.indexOf(p[1]);
       if (i >= 0 && _routeParts()[1] !== p[1]) { _modeWheelIndex = i; _modeWheel.render(); commitModeWheel(); }
       if (p[1] === 'sky-dome' && typeof skyDomeActive !== 'undefined' && skyDomeActive) {

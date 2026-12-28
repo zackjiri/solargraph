@@ -329,7 +329,7 @@ document.addEventListener('click', (e) => {
 const CMP_HINT_KEY = 'cmpRotateHintClosed';
 function _cmpFixedRatioView() {
   if (typeof _routeParts !== 'function') return false;
-  const p = _routeParts().join('/');
+  const p = _routeParts().join('/').replace(/\/gen-\d+\/[^/]+$/, '');   // without the image
   return /^gallery\b/.test(p) || p === 'analyzer/image' || p === 'analyzer/sun-graph' || p === 'night-sky/visualization/sun-graph' ||
     p === 'eclipse/visualization/panorama' || p === 'analyzer/sky-dome/az-el-chart';
 }
