@@ -1786,15 +1786,17 @@ function exitNightSkySunGraph() {
 }
 
 // The plot point under the cursor: {d, hour} (day of the year, clock hour at the Time zone), or
-// null outside the plot.
+// null outside the plot (and a few px beside it, _sgPlotX).
 function _nsSgPointAt(src, clientX, clientY) {
   const cv = document.getElementById('sunGraphCanvas');
   const r = cv.getBoundingClientRect(), L = src.layout, k = cv.offsetWidth / (r.width || 1);   // (two-finger zoom: back to logical)
-  const x = (clientX - r.left) * k, y = (clientY - r.top) * k;
-  if (x < L.px0 || x > L.px0 + L.pw || y < L.py0 || y > L.py0 + L.ph) return null;
+  const xe = (clientX - r.left) * k, x = _sgPlotX(L, xe), y = (clientY - r.top) * k;
+  if (x === null || y < L.py0 || y > L.py0 + L.ph) return null;
   const d = _sgDayAtX(L, src.nDays, x);   // the column under the cursor
   const row = Math.max(0, Math.min(24 - 1 / 3600, (L.py0 + L.ph - y) / L.ph * 24));
   if (!src.midnight) return { d, hour: row };
+  // 1 January's morning belongs to the night before the first column: taken just left of the plot
+  if (xe < L.px0 && row >= 12) return { d: 1, hour: row - 12 };
   return row < 12 ? { d, hour: row + 12 } : { d: d + 1, hour: row - 12 };   // the night's evening, its morning
 }
 // Top readout Day/Time for a plot point (minutes: one pixel is a few minutes), or the selected

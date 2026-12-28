@@ -420,6 +420,12 @@ function _sgDayAtX(L, nDays, x) {
   if (x < edge(d)) d--; else if (x >= edge(d + 1)) d++;
   return Math.max(1, Math.min(nDays, d));
 }
+// The first and last column are a few px wide at the plot's very edge: a point up to SG_EDGE_PX beside
+// the plot counts as in them. Returns x held to the plot, or null further out.
+const SG_EDGE_PX = 14;
+function _sgPlotX(L, x) {
+  return x < L.px0 - SG_EDGE_PX || x > L.px0 + L.pw + SG_EDGE_PX ? null : Math.max(L.px0, Math.min(L.px0 + L.pw, x));
+}
 function _sgSolarSource() {
   const customDoy = dayOfYear(customMonth, customDay);
   return {
@@ -1321,10 +1327,11 @@ function _sgUpdateReadout() {
     if (!src || !src.layout || !src.isActive()) return;
     const r = cv.getBoundingClientRect();      // CSS box = logical size (see resizeSunGraph); a
     const k = cv.offsetWidth / (r.width || 1);  // two-finger zoom (touch-zoom.js) scales it: back to logical
-    const x = (e.clientX - r.left) * k, y = (e.clientY - r.top) * k;
-    const L = src.layout;
+    const y = (e.clientY - r.top) * k;
+    const L = src.layout, xe = (e.clientX - r.left) * k, x = _sgPlotX(L, xe);
     let day = null;
-    if (x >= L.px0 && x <= L.px0 + L.pw && y >= L.py0 && y <= L.py0 + L.ph) {
+    // (beside a night chart's mornings: 1 January's, which has no column, _nsSgPointAt)
+    if (x !== null && y >= L.py0 && y <= L.py0 + L.ph && !(src.midnight && xe < L.px0 && y < L.py0 + L.ph / 2)) {
       day = _sgDayAtX(L, src.nDays, x);   // the column under the cursor
     }
     if (day !== src.hoverDay) { src.setHover(day); src.hoverDay = day; _sgHoverSoon(src); }   // only the day-dependent part
@@ -1352,8 +1359,8 @@ function _sgUpdateReadout() {
     const src = _sgActiveSrc;
     if (!src || !src.solar || !src.layout || !sunGraphActive) return;
     const r = cv.getBoundingClientRect(), L = src.layout, k = cv.offsetWidth / (r.width || 1);   // (zoomed: back to logical)
-    const x = (e.clientX - r.left) * k, y = (e.clientY - r.top) * k;
-    if (x < L.px0 || x > L.px0 + L.pw || y < L.py0 || y > L.py0 + L.ph) return;
+    const x = _sgPlotX(L, (e.clientX - r.left) * k), y = (e.clientY - r.top) * k;
+    if (x === null || y < L.py0 || y > L.py0 + L.ph) return;
     const doy = _sgDayAtX(L, src.nDays, x);
     const shown = (L.py0 + L.ph - y) / L.ph * 24;
     let trueH = timeDisplayMode === 'mean' ? trueFromMean(shown, doy)
