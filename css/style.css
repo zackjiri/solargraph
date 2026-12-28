@@ -4504,11 +4504,34 @@
     display: inline-block; width: 7px; height: 7px; margin: 0 7px 0 4px; vertical-align: -1px;
     border: 1px solid rgba(0,0,0,0.7); border-radius: 50%; box-sizing: content-box;
   }
+  /* Planet legend rows: Display Planets on (body.ns-sg-planets), Uranus and Neptune with them shown. */
+  .ns-sg-planet { display: none; }
+  .ns-sg-planet.pin { color: var(--text); }   /* brought out by a tap */
+  .ns-sg-planet.pin .sg-leg-sw { outline: 2px solid var(--text); outline-offset: 1px; }
+  body.ns-sg-planets:not(.sg-length) #sgLegendWrap.ns-sungraph .ns-sg-planet:not(.ns-sg-faint),
+  body.ns-sg-faint:not(.sg-length) #sgLegendWrap.ns-sungraph .ns-sg-planet.ns-sg-faint { display: flex; }
+  /* Night Sky's legend has more rows than the Analyzer's: taller, scrolled when it still does not fit */
+  #sgLegendWrap.ns-sungraph:not(.collapsed) #sgLegend { max-height: 60vh; overflow-y: auto; }
+  #sgLegendWrap.ns-sungraph #sgLegend > * { flex-shrink: 0; }
+  /* "Only naked eye" follows the Sun Graph's own Planets here */
+  body.ns-sg-planets #nightSkyDisplaySection.ns-sungraph #nightSkyPlanetsSubrow { display: flex !important; }
+  body:not(.ns-sg-planets) #nightSkyDisplaySection.ns-sungraph #nightSkyPlanetsSubrow { display: none !important; }
+  /* Meteor shower legend rows: Display Meteor showers on (body.ns-sg-showers), times view. */
+  .ns-sg-shower { display: none; }
+  body.ns-sg-showers:not(.sg-length) #sgLegendWrap.ns-sungraph .ns-sg-shower { display: flex; }
+  body.ns-sg-showers:not(.sg-length) #sgLegendWrap.ns-sungraph #sgLegendShower:empty { display: none; }
+  .ns-shower-sw { background: linear-gradient(90deg, #16202c 38%, #f2f6ff 38% 62%, #16202c 62%); }
+  body #sgLegendWrap.ns-sungraph #sgLegendShower { flex-direction: column; padding-left: 18px; white-space: nowrap; color: var(--text); }
+  body #sgLegendWrap.ns-sungraph #sgLegendShowerSrc { padding-left: 18px; font-size: 9px; line-height: 1.3; color: inherit; text-decoration: none; }
+  #sgLegendWrap.ns-sungraph #sgLegendShowerSrc:hover { color: var(--accent2); }
+  /* Display "Center" NOON | MIDNIGHT: first row, not indented like the sub-rows */
+  #nsSgAxisRow { padding-left: 0; }
+  #nsSgAxisRow .ns-btn { width: 62px; height: 18px; padding: 0; font-size: 9px; line-height: 1; letter-spacing: 0.04em; }
   /* Galactic center legend rows: switch on (body.ns-gc), both views. */
   .ns-sg-gc { display: none; }
   body.ns-gc #sgLegendWrap.ns-sungraph .ns-sg-gc { display: flex; }
   #nightSkyDisplaySection.ns-sungraph .chk-row:not(.ns-sg-keep):not(.ns-sg-only),
-  #nightSkyDisplaySection.ns-sungraph .nightsky-sun-subrow:not(.ns-sg-only) { display: none !important; }
+  #nightSkyDisplaySection.ns-sungraph .nightsky-sun-subrow:not(.ns-sg-only):not(.ns-sg-keep) { display: none !important; }
   #sgLegendWrap.ns-sungraph .sg-leg-sep,
   #sgLegendWrap.ns-sungraph .sg-leg-item[data-band="green"],
   #sgLegendWrap.ns-sungraph .sg-leg-item[data-band="red"],
@@ -4658,6 +4681,8 @@
   body.sg-length #sgLegendWrap .sg-leg-item[data-band="transit"],
   body.sg-length #sgLegendWrap .sg-leg-item[data-band="chmi"],
   body.sg-length #nightSkyDisplaySection.ns-sungraph .ns-sg-sun,
+  body.sg-length #nightSkyDisplaySection.ns-sungraph .ns-sg-times,
+  body.sg-length.ns-sg-planets #nightSkyDisplaySection.ns-sungraph #nightSkyPlanetsSubrow,
   body.sg-length #nightSkyDisplaySection.ns-sungraph .nightsky-sun-subrow:not(#nightSkyMoonlessSubrow) { display: none !important; }
   /* Solar eclipses in the lunar calendar: red = placed at the new Moon (click for the maximum),
      yellow = placed at the local maximum (click for the new Moon). Same small pill as SET NOW. */
