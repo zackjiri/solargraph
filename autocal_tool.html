@@ -1,0 +1,449 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Solargraphy Auto-calibration</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Rajdhani:wght@500;600;700&family=Share+Tech+Mono&display=swap" rel="stylesheet">
+<style>
+  :root { --bg:#0a0c0f; --panel:#0f1318; --border:#1e2530; --accent:#e8a020; --blue:#20a0e8; --green:#50dc78; --red:#e84040;
+    --text:#c8d4e0; --dim:#7d8d9d; --mono:'Share Tech Mono',monospace; --sans:'Rajdhani',sans-serif; --fill:rgba(128,128,128,.14); }
+  * { box-sizing:border-box; }
+  html,body { margin:0; height:100%; }
+  body { height:100dvh; background:var(--bg); color:var(--text); font:500 15px var(--sans); display:flex; flex-direction:column; overflow:hidden; }
+  header { display:flex; align-items:baseline; gap:14px; padding:10px 16px; border-bottom:1px solid var(--border); background:var(--panel); }
+  header h1 { margin:0; font-size:22px; font-weight:700; letter-spacing:.04em; color:var(--accent); }
+  header .sub { font:12px var(--mono); color:var(--dim); }
+  main { flex:1; display:flex; min-height:0; }
+  aside { width:310px; flex:none; overflow-y:auto; padding:12px 14px 24px; background:var(--panel); border-right:1px solid var(--border); }
+  #right { border-right:none; border-left:1px solid var(--border); }
+  #stage { flex:1; min-width:0; position:relative; display:flex; flex-direction:column; }
+  #wrap { flex:1; min-height:0; position:relative; overflow:hidden; }
+  #cv { position:absolute; inset:0; width:100%; height:100%; touch-action:none; cursor:crosshair; }
+  #tools { display:flex; flex-wrap:wrap; gap:6px; padding:8px 10px; border-bottom:1px solid var(--border); }
+  #hint { padding:7px 12px; font:12px/1.45 var(--mono); color:var(--dim); border-top:1px solid var(--border); min-height:32px; }
+  h2 { margin:16px 0 8px; font-size:15px; letter-spacing:.08em; text-transform:uppercase; color:var(--green); }
+  h2:first-child { margin-top:0; }
+  label.f { display:grid; grid-template-columns:112px 1fr; align-items:center; gap:8px; margin:6px 0; color:var(--dim); font-size:14px; }
+  input,select,textarea,button { font:13px var(--mono); color:var(--text); background:var(--fill); border:1px solid var(--border); border-radius:6px; padding:6px 8px; min-width:0; width:100%; }
+  select option { background:#0f1318; }
+  input[type=checkbox],input[type=radio] { width:auto; accent-color:var(--accent); }
+  input[type=file] { font-size:11px; padding:5px; }
+  textarea { height:62px; resize:vertical; }
+  button { cursor:pointer; width:auto; }
+  button:hover:not(:disabled) { background:rgba(128,128,128,.26); }
+  button:disabled { opacity:.4; cursor:default; }
+  button.on { border-color:var(--accent); color:var(--accent); }
+  button.go { width:100%; padding:11px; font-size:15px; background:var(--accent); color:#14100a; border-color:var(--accent); }
+  button.go:hover:not(:disabled) { background:#f4b443; }
+  :focus-visible { outline:2px solid var(--blue); outline-offset:1px; }
+  .two { display:grid; grid-template-columns:1fr 1fr; gap:6px; }
+  .note { font:12px/1.45 var(--mono); color:var(--dim); margin:6px 0; }
+  .warn { color:#f0b050; } .bad { color:#ff7a6a; } .ok { color:var(--green); }
+  .mv { display:grid; grid-template-columns:1fr 96px 30px; gap:5px; margin:5px 0; }
+  .cand { width:100%; text-align:left; display:block; margin:6px 0; padding:8px 10px; line-height:1.5; }
+  .cand b { font-weight:400; color:var(--accent); }
+  .cand.on { color:var(--text); background:rgba(232,160,32,.12); }
+  table { width:100%; border-collapse:collapse; font:13px var(--mono); }
+  td,th { padding:3px 2px; text-align:right; font-weight:400; } td:first-child,th:first-child { text-align:left; color:var(--dim); } th { color:var(--dim); font-size:11px; }
+  #bar { height:5px; background:var(--fill); border-radius:3px; overflow:hidden; margin:8px 0; } #bar i { display:block; height:100%; width:0; background:var(--accent); }
+  #scan { width:100%; height:90px; display:block; }
+  .chk { display:flex; gap:8px; align-items:center; margin:5px 0; font-size:14px; }
+  @media (max-width:900px) { body { overflow:auto; height:auto; } main { flex-direction:column; } aside { width:100%; overflow:visible; border:none; } #wrap { height:60vw; flex:none; } header { flex-wrap:wrap; } }
+</style>
+</head>
+<body>
+<header><h1>AUTO-CALIBRATION</h1><span class="sub">finds a preset from the sun's streaks on the scan</span></header>
+<main>
+<aside>
+  <h2>1. Image</h2>
+  <label class="f">From Gallery<select id="gal"><option value="">choose…</option></select></label>
+  <label class="f">or L1 file<input type="file" id="fImg" accept="image/*"></label>
+  <h2>2. Exposure and place</h2>
+  <label class="f">First day<input type="date" id="d0"></label>
+  <label class="f">Last day<input type="date" id="d1"></label>
+  <label class="f">Latitude, N +<input type="number" id="lat" step="0.01" min="-89" max="89"></label>
+  <label class="f">Longitude, E +<input type="number" id="lon" step="0.01" min="-180" max="180"></label>
+  <label class="f">UTC offset, h<input type="number" id="tz" step="0.25" value="1"></label>
+  <label class="f">Sunshine file<input type="file" id="fChmi" accept=".json"></label>
+  <div class="note" id="chmiInfo">Optional: CHMI JSON, element SSV10M.</div>
+  <h2>3. The can</h2>
+  <label class="f">Facing, roughly<select id="face"><option value="">I don't know</option><option value="180">North</option><option value="-135">North-east</option><option value="-90">East</option><option value="-45">South-east</option><option value="0">South</option><option value="45">South-west</option><option value="90">West</option><option value="135">North-west</option></select></label>
+  <label class="f">Can radius, mm<input type="number" id="rad" step="0.5" value="33" min="15" max="80"></label>
+  <label class="f">Scan width, mm<input type="number" id="sw" step="1" value="178" min="40" max="400"></label>
+  <label class="f">Stood upright<select id="lev"><option value="1">roughly / unknown</option><option value="5">yes, no side lean</option><option value="0.1">no, it leaned</option></select></label>
+  <label class="f">Paper<select id="curl"><option value="1">slightly off in the corners</option><option value="0">tight on the wall</option><option value="5">clearly curled, trust the centre</option></select></label>
+  <h2>4. What happened to it</h2>
+  <div class="note">Was the can moved, turned or dented during the exposure? Add the day it happened; each period then gets its own calibration.</div>
+  <div id="moves"></div>
+  <button id="addMove">+ Add an event</button>
+  <label class="f" style="margin-top:10px">Stopped exposing<input type="date" id="dStop" title="First day without exposure: taken down, covered, turned away"></label>
+  <label class="f" style="display:block">Anything else that may have changed the picture<textarea id="notes" placeholder="e.g. shot through near the end, branch grew into view, water inside"></textarea></label>
+  <div class="note">This text is saved with the report. It does not change the calculation: mark damaged or misleading places with Exclude.</div>
+</aside>
+<div id="stage">
+  <div id="tools">
+    <button data-t="area" title="Outline where the streaks are">Streak area</button><button data-t="excl" title="Outline damage, trees, reflections">Exclude</button>
+    <select id="aper" hidden style="width:auto" title="Which period the next streak area belongs to"></select>
+    <button data-t="first" title="Click along the outer edge of the streaks that the first day left">First-day edge</button><button data-t="last" title="Click along the edge of the streaks that the last day left">Last-day edge</button>
+    <button data-t="land" title="Click a landmark whose azimuth you know">Landmark</button><button data-t="pan">Move view</button>
+    <span style="flex:1"></span><button id="undo">Undo</button><button id="clear">Clear marks</button><button id="fit">Fit view</button>
+  </div>
+  <div id="wrap"><canvas id="cv"></canvas></div>
+  <div id="hint" role="status"></div>
+</div>
+<aside id="right">
+  <button class="go" id="run" disabled>Calibrate</button>
+  <div id="bar"><i></i></div>
+  <div class="note" id="state">Load an image, fill in the dates and place, and outline the streaks.</div>
+  <div id="out" hidden>
+    <h2>Candidates</h2>
+    <div class="note">Pick the one whose first-day and last-day paths run along the edges of the streaks.</div>
+    <div id="cands"></div>
+    <h2>Match by date</h2>
+    <canvas id="scan"></canvas>
+    <div class="note">How well the streaks fit when the calendar is shifted. Several similar peaks mean the date is uncertain.</div>
+    <h2>Preset</h2>
+    <table id="tab"></table>
+    <div id="verdict" class="note"></div>
+    <div class="two" style="margin-top:8px"><button id="save">Save preset</button><button id="copy">Copy preset</button></div>
+    <button id="report" style="width:100%;margin-top:6px">Save report</button>
+    <div class="note">Load the preset with Import in the Analyzer, or paste it into presets.json.</div>
+  </div>
+  <h2>Show</h2>
+  <label class="chk"><input type="checkbox" id="sPaths" checked>Sun paths</label>
+  <label class="chk"><input type="checkbox" id="sMine">Existing preset, dashed</label>
+  <label class="chk"><input type="checkbox" id="sHor" checked>Horizon</label>
+  <label class="chk"><input type="checkbox" id="sMarks" checked>Areas and marks</label>
+</aside>
+</main>
+<script>
+'use strict';
+// ─── Calculation core ─────────────────────────────────────────────────────────────────────────
+// Runs both here (overlay) and in workers (its source is passed as text, so the page also works
+// opened straight from the folder). Projection, angles and preset keys are the viewer's (core.js).
+// v = [yaw, pitch, roll, horizon mm, radius mm]. "dec" is the Sun's declination at that day's noon.
+function autocalCore() {
+  const R = Math.PI / 180, J0 = 2440587.5, C = {};
+  const sun = C.sun = jd => {
+    const T = (jd + 69 / 86400 - 2451545) / 36525, L = 280.46646 + 36000.76983 * T, M = (357.52911 + 35999.05029 * T) * R;
+    const c = (1.914602 - 0.004817 * T) * Math.sin(M) + 0.019993 * Math.sin(2 * M) + 0.000289 * Math.sin(3 * M);
+    const om = (125.04 - 1934.136 * T) * R, lam = (L + c - 0.00569 - 0.00478 * Math.sin(om)) * R, e = (23.439291 - 0.0130042 * T + 0.00256 * Math.cos(om)) * R;
+    const ra = Math.atan2(Math.cos(e) * Math.sin(lam), Math.cos(lam)) / R;
+    return { dec: Math.asin(Math.sin(e) * Math.sin(lam)) / R, gha: 280.46061837 + 360.98564736629 * (jd - 2451545) - ra };
+  };
+  C.dayJd = (iso, lon) => Date.parse(iso + 'T12:00:00Z') / 86400000 + J0 - lon / 360;   // local solar noon
+  C.noonDecs = (d0, d1, lon) => { const a = C.dayJd(d0, lon), n = Math.round(C.dayJd(d1, lon) - a) + 1, o = []; for (let i = 0; i < n; i++) o.push(sun(a + i).dec); return o; };
+  // pixel -> [dec, hour angle, elevation, azimuth offset from south]
+  const O = new Float64Array(4);
+  const inv = C.inv = (v, px, py, g) => {
+    const s = g.W / g.sw, k = 2 * v[4] * s, b = (px - g.W / 2) / k, ta = (g.H / 2 + v[3] * s - py) / (k * Math.max(Math.cos(b), 0.02)), n = 1 / Math.sqrt(1 + ta * ta);
+    let x = n * Math.cos(b), y = n * Math.sin(b), z = n * ta, t;
+    const cp = Math.cos(v[1] * R), sp = -Math.sin(v[1] * R), cr = Math.cos(v[2] * R), sr = -Math.sin(v[2] * R), cy = Math.cos(v[0] * R), sy = Math.sin(v[0] * R);
+    t = x * cp + z * sp; z = -x * sp + z * cp; x = t; t = y * cr - z * sr; z = y * sr + z * cr; y = t; t = x * cy - y * sy; y = x * sy + y * cy; x = t;
+    const el = Math.asin(Math.max(-1, Math.min(1, z))) / R, e = Math.max(el, 0.2), dz = R / Math.tan((e + 7.31 / (e + 4.4)) * R) / 60;
+    O[3] = Math.atan2(y, x) / R; O[2] = el;
+    const z2 = z - Math.sqrt(Math.max(1e-9, 1 - z * z)) * dz, q = 1 + z * dz, sf = Math.sin(g.lat * R), cf = Math.cos(g.lat * R); x *= q; y *= q;
+    let d = Math.asin(Math.max(-1, Math.min(1, sf * z2 - cf * x))) / R; const h = Math.atan2(y, sf * x + cf * z2) / R;
+    d += g.sg * 0.0172 * Math.sqrt(Math.max(0, 549.4 - d * d)) * h / 360; O[0] = d; O[1] = h; return O;
+  };
+  // beta (from south, west +), elevation (apparent), degrees -> pixel or null
+  C.proj = (v, be, el, g) => {
+    const b = (be - v[0]) * R, e = el * R; let x = Math.cos(e) * Math.cos(b), y = Math.cos(e) * Math.sin(b), z = Math.sin(e), t;
+    const cr = Math.cos(v[2] * R), sr = Math.sin(v[2] * R), cp = Math.cos(v[1] * R), sp = Math.sin(v[1] * R);
+    t = y * cr - z * sr; z = y * sr + z * cr; y = t; t = x * cp + z * sp; z = -x * sp + z * cp; x = t;
+    const bl = Math.atan2(y, x), s = g.W / g.sw, k = 2 * v[4] * s; if (Math.abs(bl) > 1.55) return null;
+    return [g.W / 2 + k * bl, g.H / 2 + v[3] * s - k * Math.cos(bl) * z / Math.hypot(x, y)];
+  };
+  C.sunAt = (dec, h, lat) => {
+    const d = dec * R, H = h * R, f = lat * R, el = Math.asin(Math.sin(f) * Math.sin(d) + Math.cos(f) * Math.cos(d) * Math.cos(H)) / R;
+    return [Math.atan2(Math.cos(d) * Math.sin(H), Math.sin(f) * Math.cos(d) * Math.cos(H) - Math.cos(f) * Math.sin(d)) / R, el + (el > -1 ? 1.02 / Math.tan((el + 10.3 / (el + 5.11)) * R) / 60 : 0)];
+  };
+  const kern = s => { const n = Math.ceil(3.5 * s), k = []; let t = 0; for (let i = -n; i <= n; i++) { const a = Math.exp(-0.5 * (i / s) ** 2); k.push(a); t += a; } return k.map(a => a / t); };
+  function blur(a, w, h, s, cols, rows) {   // separable Gaussian, edges mirrored
+    const k = kern(s), n = (k.length - 1) / 2, m = (i, N) => { while (i < 0 || i >= N) i = i < 0 ? -i - 1 : 2 * N - 1 - i; return i; }; let src = a;
+    if (cols) { const o = new Float32Array(w * h); for (let x = 0; x < w; x++) for (let y = 0; y < h; y++) { let t = 0; const inside = y >= n && y < h - n; for (let j = -n; j <= n; j++) t += k[j + n] * src[(inside ? y + j : m(y + j, h)) * w + x]; o[y * w + x] = t; } src = o; }
+    if (rows) { const o = new Float32Array(w * h); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { let t = 0; const inside = x >= n && x < w - n; for (let j = -n; j <= n; j++) t += k[j + n] * src[y * w + (inside ? x + j : m(x + j, w))]; o[y * w + x] = t; } src = o; }
+    return src;
+  }
+  // Streak detail of the scan: two scales, evened out so strong and faint streaks count alike;
+  // S = {W,H,sw,lat,lon,w,h,gray,masks (one per period),curl,...}. Pixels are at half scale of W x H.
+  C.prepare = (S, pi) => {
+    const { w, h, gray } = S, mask = S.masks[pi], idx = []; for (let i = 0; i < w * h; i++) if (mask[i]) idx.push(i);
+    const D = [[2.5, 9], [1.2, 6]].map(([a, b]) => {
+      const p = blur(gray, w, h, a, 1, 1), q = blur(gray, w, h, b, 1, 1), d = p.map((x, i) => x - q[i]), e = blur(d.map(x => x * x), w, h, 12, 1, 1);
+      let m = 0; for (const i of idx) m += d[i] * d[i]; m = 1e-3 * m / idx.length + 1e-9;
+      const o = new Float32Array(idx.length); let t = 0; idx.forEach((i, j) => { o[j] = d[i] / Math.sqrt(e[i] + m); t += o[j]; }); t /= idx.length; return o.map(x => x - t);
+    });
+    const x = new Float32Array(idx.length), y = new Float32Array(idx.length), W = new Float32Array(idx.length);
+    idx.forEach((i, j) => { x[j] = (i % w + 0.5) * S.W / w; y[j] = (Math.floor(i / w) + 0.5) * S.H / h; const X = x[j] / S.W * 2 - 1, Y = y[j] / S.H * 2 - 1; W[j] = 1 / (1 + S.curl * (Math.sqrt((X * X * 1.3 + Y * Y * 0.7) / 2) / 0.6) ** 6); });
+    return { D, x, y, w: W, n: idx.length };
+  };
+  // One period of the exposure: its declination range and, with sunshine data, the expected
+  // streak pattern by declination (0.1 deg rows) and hour angle (1 deg columns).
+  C.period = (S, d0, d1) => {
+    const dn = C.noonDecs(d0, d1, S.lon), g = { W: S.W, H: S.H, sw: S.sw, lat: S.lat, dn, lo: Math.min(...dn) - 0.4, hi: Math.max(...dn) + 0.4, sg: Math.sign(dn[0] - dn[dn.length - 1]) || 1, T: null };
+    if (!S.sunT) return g;
+    const T = new Float32Array(480 * 360), a = C.dayJd(d0, S.lon); let n = 0;
+    for (let i = 0; i < S.sunT.length; i++) for (let j = 0; j < 5; j++) {
+      const jd = S.sunT[i] + (j * 2 + 1) / 1440, k = Math.round(jd - a); if (k < 0 || k >= dn.length) continue;
+      const H = (((sun(jd).gha + S.lon + 180) % 360) + 360) % 360; T[Math.floor((dn[k] + 24) * 10) * 360 + Math.floor(H)] += S.sunV[i] / 5 * 2.4; n++;
+    }
+    if (n < 500) return g;
+    const b = blur(T, 360, 480, 2, 1, 0).map(x => 1 - Math.exp(-4 * x));
+    g.T = [[5, 20], [2.5, 12]].map(([p, q]) => { const A = blur(b, 360, 480, p, 1, 0), B = blur(b, 360, 480, q, 1, 0), d = A.map((x, i) => x - B[i]), sq = d.map(x => x * x), e = blur(sq, 360, 480, 25, 1, 0); let m = 0; for (const x of sq) m += x; m = 1e-3 * m / sq.length + 1e-9; return d.map((x, i) => x / Math.sqrt(e[i] + m)); });
+    return g;
+  };
+  // streak: how much of the scan's detail is shared along single days' paths (no dates needed);
+  // sun: correlation with the measured sunshine
+  const n_ = new Float64Array(330), a_ = new Float64Array(330), b_ = new Float64Array(330);
+  C.score = (v, P, g, st) => {
+    n_.fill(0); a_.fill(0); b_.fill(0); let ja = 0, jb = 0, ta = 0, tb = 0, ca = 0, cb = 0, sd = 0, sw = 0; const [A, B] = P.D, T = g.T;
+    for (let i = st >> 1; i < P.n; i += st) {
+      const w = P.w[i], p = A[i], q = B[i]; ja += p * p * w; jb += q * q * w; const o = inv(v, P.x[i], P.y[i], g), d = o[0]; sd += d * w; sw += w;
+      if (!(d > g.lo && d < g.hi && o[2] > 0)) continue;
+      const k = Math.floor((d + 24) / 0.15); n_[k] += w; a_[k] += p * w; b_[k] += q * w;
+      if (T) { const j = Math.floor((d + 24) * 10) * 360 + Math.floor(o[1] + 180) % 360, s = T[0][j], t = T[1][j]; ca += s * p * w; cb += t * q * w; ta += s * s * w; tb += t * t * w; }
+    }
+    let sa = 0, sb = 0; for (let k = 0; k < 330; k++) if (n_[k]) { sa += a_[k] ** 2 / (n_[k] + 30 / st); sb += b_[k] ** 2 / (n_[k] + 30 / st); }
+    return { streak: [sa / ja, sb / jb], sun: T ? [ca / Math.sqrt((ta + 1e-9) * ja), cb / Math.sqrt((tb + 1e-9) * jb)] : null, dec: sd / sw };
+  };
+  C.penalty = (v, S, g, per) => {
+    let p = 0.02 * Math.max(0, Math.abs(v[4] - S.rad) - 1.5) ** 2 + 0.0008 * S.lev * v[2] ** 2 + 0.0001 * S.lev * v[1] ** 2 + 0.00002 * v[3] ** 2;
+    if (S.face !== null) { const d = ((v[0] - S.face + 540) % 360 + 360) % 360 - 180; p += 0.001 * Math.max(0, Math.abs(d) - 25) ** 2; }
+    if (Math.abs(v[1]) > 60 || Math.abs(v[2]) > 45) p += 1;
+    const E = (pts, dec) => { if (!pts.length) return; let t = 0; for (const [x, y] of pts) t += Math.min(((inv(v, x, y, g)[0] - dec) / 0.6) ** 2, 36); p += 0.04 * t / pts.length; };
+    if (per.first) E(S.eFirst, g.dn[0]); if (per.last) E(S.eLast, g.dn[g.dn.length - 1]);
+    for (const l of S.lands) { inv(v, l.x, l.y, g); const d = ((180 + O[3] - l.az + 540) % 360 + 360) % 360 - 180; p += 0.05 * Math.min(d * d, 64) / S.lands.length; }
+    if (per.near) { const k = [0.004, 0.004, 0.003, per.dent ? 0.003 : 0.3, per.dent ? 0.01 : 1]; for (let i = 0; i < 5; i++) p += k[i] * (v[i] - per.near[i]) ** 2 * (i < 3 ? 0.25 : 1); }
+    return p;
+  };
+  C.minimise = (f, x0, st, it) => {   // Nelder-Mead
+    const n = x0.length; let X = [[f(x0), x0]]; for (let i = 0; i < n; i++) { const x = x0.slice(); x[i] += st[i]; X.push([f(x), x]); }
+    for (; it > 0; it--) {
+      X.sort((a, b) => a[0] - b[0]); if (X[n][0] - X[0][0] < 1e-5) break;
+      const c = x0.map((_, i) => { let t = 0; for (let j = 0; j < n; j++) t += X[j][1][i]; return t / n; }), at = k => c.map((q, i) => q + k * (q - X[n][1][i])), a = at(1), fa = f(a);
+      if (fa < X[0][0]) { const e = at(2), fe = f(e); X[n] = fe < fa ? [fe, e] : [fa, a]; }
+      else if (fa < X[n - 1][0]) X[n] = [fa, a];
+      else { const k = at(fa < X[n][0] ? 0.5 : -0.5), fk = f(k); if (fk < Math.min(fa, X[n][0])) X[n] = [fk, k]; else for (let j = 1; j <= n; j++) { const y = X[j][1].map((q, i) => (q + X[0][1][i]) / 2); X[j] = [f(y), y]; } }
+    }
+    X.sort((a, b) => a[0] - b[0]); return { v: X[0][1], f: X[0][0] };
+  };
+  C.solver = (S, P, per) => {
+    const g = C.period(S, per.d0, per.d1), s1 = Math.max(1, Math.floor(P.n / 6000)), s2 = Math.max(1, Math.floor(P.n / 14000));
+    const f1 = v => { const s = C.score(v, P, g, s1); return -s.streak[0] - (s.sun ? s.sun[0] : 0) + C.penalty(v, S, g, per); };
+    const f2 = v => { const s = C.score(v, P, g, s2); return -s.streak[0] - s.streak[1] - (s.sun ? s.sun[0] + s.sun[1] : 0) + C.penalty(v, S, g, per); };
+    return { g, f1, f2,
+      seeds(seed, count, keep) {
+        let q = seed * 7919 + 17; const u = (a, b) => { q = (q * 16807) % 2147483647; return a + (b - a) * q / 2147483647; }, L = [], n = per.near;
+        for (let i = 0; i < count; i++) { const y = S.face === null ? u(-180, 180) : S.face + u(-25, 25); const v = n ? [n[0] + u(-10, 10), n[1] + u(-8, 8), n[2] + u(-10, 10), n[3] + u(-1, 1) * (per.dent ? 8 : 0.5), n[4] + u(-1, 1) * (per.dent ? 2 : 0.2)] : [y, u(-5, 35), u(-9, 9), u(-10, 30), S.rad + u(-1.5, 1.5)]; L.push([f1(v), v]); }
+        L.sort((a, b) => a[0] - b[0]);
+        const M = L.slice(0, keep).map(l => C.minimise(f1, l[1], [5, 4, 2, 3, 0.7], 100)).sort((a, b) => a.f - b.f);
+        return M.slice(0, 2).map(m => C.minimise(f2, m.v, [2, 1.5, 1, 1, 0.4], 150));
+      },
+      hold(v0, dec) {   // best fit with the streaks' mean declination held (a calendar shift)
+        const h = v => f1(v) + 0.5 * (C.score(v, P, g, s1).dec - dec) ** 2, m = C.minimise(h, v0, [1, 2, 1, 4, 0.5], 130); return { v: m.v, f: f1(m.v), dec: C.score(m.v, P, g, s1).dec };
+      },
+      polish(v0) {
+        const m = C.minimise(f2, v0, [1.5, 1.2, 1, 1, 0.3], 220), s = C.score(m.v, P, g, 1), yaws = [];
+        for (const sgn of [-1, 1]) { let x = m.v; let lim = 14; for (let d = 2; d <= 14; d += 2) { const t = m.v[0] + sgn * d, r = C.minimise(u => f2([t, ...u]), x.slice(1), [1, 0.7, 0.7, 0.3], 60); x = [t, ...r.v]; if (r.f > m.f + 0.03) { lim = d; break; } } yaws.push(lim); }
+        return { v: m.v, f: m.f, streak: s.streak[1], sun: s.sun ? s.sun[1] : null, dec: s.dec, yawErr: yaws };
+      } };
+  };
+  return C;
+}
+const Core = autocalCore(), $ = id => document.getElementById(id);
+const WORKER = '(' + function (core) {
+  const C = core(), sol = {}, P = {}; let S;
+  onmessage = e => { const m = e.data; if (m.S) { S = m.S; return; }
+    try { const s = sol[m.per.key] || (sol[m.per.key] = C.solver(S, P[m.per.pi] || (P[m.per.pi] = C.prepare(S, m.per.pi)), m.per)); postMessage({ id: m.id, r: s[m.fn](...m.args) }); } catch (x) { postMessage({ id: m.id, err: String(x) }); } };
+} + ')(' + autocalCore + ')';
+
+// ─── State ───────────────────────────────────────────────────────────────────────────────────
+let img = null, IW = 1280, IH = 914, chmi = null, chmiName = '', galKey = '', mine = null, FL = null, PRE = null;
+let polys = [], draft = null, eFirst = [], eLast = [], lands = [], log = [], tool = 'area';
+let result = null, pick = 0, busy = false, view = { k: 1, x: 0, y: 0 };
+const cv = $('cv'), ctx = cv.getContext('2d');
+const HINT = { area: 'Streak area: click around the streaks, then click the first point (or Enter) to close. Several areas are fine. Leave out buildings and trees.',
+  excl: 'Exclude: outline tears, dents, reflections or branches inside the streak area.', first: 'First-day edge (optional): click a few points along the edge of the streaks left by the first day. This pins the date.',
+  last: 'Last-day edge (optional): click a few points along the edge of the streaks left by the last day.', land: 'Landmark (optional): click an object whose azimuth you know, for example from a map. This pins the yaw.', pan: 'Drag to move, scroll to zoom.' };
+const setTool = t => { if (draft && t !== draft.kind) draft = null; tool = t; document.querySelectorAll('[data-t]').forEach(b => b.classList.toggle('on', b.dataset.t === t)); $('hint').textContent = HINT[t]; cv.style.cursor = t === 'pan' ? 'grab' : 'crosshair'; draw(); };
+document.querySelectorAll('[data-t]').forEach(b => b.onclick = () => setTool(b.dataset.t));
+
+// ─── View and marks ──────────────────────────────────────────────────────────────────────────
+function fitView() { const r = $('wrap').getBoundingClientRect(), k = Math.min(r.width / IW, r.height / IH) * 0.98; view = { k, x: (r.width - IW * k) / 2, y: (r.height - IH * k) / 2 }; draw(); }
+const toImg = e => { const r = cv.getBoundingClientRect(); return [(e.clientX - r.left - view.x) / view.k, (e.clientY - r.top - view.y) / view.k]; };
+function closeDraft() { if (draft && draft.p.length > 2) { if (draft.kind === 'area') draft.per = +$('aper').value || 0; polys.push(draft); log.push('poly'); } draft = null; changed(); }
+let drag = null;
+cv.onpointerdown = e => {
+  if (!img) return; if (tool === 'pan' || e.button === 1) { drag = [e.clientX, e.clientY, view.x, view.y]; cv.setPointerCapture(e.pointerId); return; }
+  if (e.button) return; const p = toImg(e); if (p[0] < -5 || p[1] < -5 || p[0] > IW + 5 || p[1] > IH + 5) return;
+  if (tool === 'area' || tool === 'excl') { if (!draft) draft = { kind: tool, p: [p] }; else if (draft.p.length > 2 && Math.hypot(p[0] - draft.p[0][0], p[1] - draft.p[0][1]) * view.k < 12) return closeDraft(); else draft.p.push(p); draw(); }
+  else if (tool === 'land') { const a = prompt('Azimuth of this landmark in degrees (0 = north, 90 = east, 180 = south):'); if (a !== null && a.trim() !== '' && isFinite(+a)) { lands.push({ x: p[0], y: p[1], az: ((+a % 360) + 360) % 360 }); log.push('land'); changed(); } }
+  else { (tool === 'first' ? eFirst : eLast).push(p); log.push(tool); changed(); }
+};
+cv.onpointermove = e => { if (drag) { view.x = drag[2] + e.clientX - drag[0]; view.y = drag[3] + e.clientY - drag[1]; draw(); } };
+cv.onpointerup = cv.onpointercancel = () => { drag = null; };
+cv.addEventListener('wheel', e => { e.preventDefault(); const r = cv.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top, k = Math.min(12, Math.max(0.2, view.k * Math.exp(-e.deltaY * 0.0015))); view.x = x - (x - view.x) * k / view.k; view.y = y - (y - view.y) * k / view.k; view.k = k; draw(); }, { passive: false });
+addEventListener('keydown', e => { if (/INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) return; if (e.key === 'Enter' && draft) { e.preventDefault(); closeDraft(); } else if (e.key === 'Escape') { draft = null; draw(); } else if (e.key === 'Backspace' || (e.key === 'z' && (e.metaKey || e.ctrlKey))) { e.preventDefault(); undo(); } });
+function undo() { if (draft) { draft.p.pop(); if (!draft.p.length) draft = null; return draw(); } const l = log.pop(); ({ poly: polys, first: eFirst, last: eLast, land: lands }[l] || []).pop(); changed(); }
+$('undo').onclick = undo; $('fit').onclick = fitView;
+$('clear').onclick = () => { polys = []; draft = null; eFirst = []; eLast = []; lands = []; log = []; changed(); };
+new ResizeObserver(() => fitView()).observe($('wrap'));
+['sPaths', 'sMine', 'sHor', 'sMarks'].forEach(i => $(i).onchange = draw);
+
+const geo = () => ({ W: IW, H: IH, sw: +$('sw').value, lat: +$('lat').value });
+const lastDay = () => { const s = $('dStop').value; return s && s > $('d0').value && s <= $('d1').value ? shift(s, -1) : $('d1').value; };
+const shift = (iso, n) => new Date(Date.parse(iso + 'T00:00:00Z') + n * 86400000).toISOString().slice(0, 10);
+const fmt = iso => new Date(iso + 'T00:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+function pathOn(v, dec, g, col, dash, name) {
+  ctx.strokeStyle = col; ctx.setLineDash(dash ? [6, 5] : []); ctx.beginPath(); let prev = null, top = null;
+  for (let h = -180; h <= 180; h += 1) { const [b, el] = Core.sunAt(dec, h, g.lat), p = el > 0 ? Core.proj(v, b, el, g) : null; if (p) { const x = view.x + p[0] * view.k, y = view.y + p[1] * view.k; prev ? ctx.lineTo(x, y) : ctx.moveTo(x, y); if (p[0] > 0 && p[0] < IW && p[1] > 0 && (!top || y < top[1])) top = [x, y]; } prev = p; }
+  ctx.stroke(); ctx.setLineDash([]); if (name && top) { ctx.font = '12px "Share Tech Mono", monospace'; ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(0,0,0,.75)'; ctx.strokeText(name, top[0] - 18, top[1] - 5); ctx.fillStyle = col; ctx.fillText(name, top[0] - 18, top[1] - 5); ctx.lineWidth = 1.6; }
+}
+function overlay(v, d0, d1, dash) {
+  const g = geo(), dn = Core.noonDecs(d0, d1, +$('lon').value), n = dn.length - 1; ctx.lineWidth = 1.6;
+  if ($('sPaths').checked) [[0, '#ff5a4a'], [0.25, '#ffa030'], [0.5, '#ffe050'], [0.75, '#70f070'], [1, '#ff70f0']].forEach(([f, c]) => pathOn(v, dn[Math.round(f * n)], g, c, dash, dash ? '' : fmt(shift(d0, Math.round(f * n)))));
+  if ($('sHor').checked) { ctx.strokeStyle = '#88ccaa'; ctx.setLineDash(dash ? [6, 5] : []); ctx.beginPath(); let pr = null; for (let b = -180; b <= 180; b += 2) { const p = Core.proj(v, v[0] + b, 0, g); if (p) { const x = view.x + p[0] * view.k, y = view.y + p[1] * view.k; pr ? ctx.lineTo(x, y) : ctx.moveTo(x, y); } pr = p; } ctx.stroke(); ctx.setLineDash([]); }
+}
+function draw() {
+  const r = $('wrap').getBoundingClientRect(), q = devicePixelRatio || 1; if (cv.width !== Math.round(r.width * q) || cv.height !== Math.round(r.height * q)) { cv.width = Math.round(r.width * q); cv.height = Math.round(r.height * q); }
+  ctx.setTransform(q, 0, 0, q, 0, 0); ctx.clearRect(0, 0, r.width, r.height); if (!img) return;
+  ctx.imageSmoothingQuality = 'high'; ctx.drawImage(img, view.x, view.y, IW * view.k, IH * view.k); ctx.save(); ctx.beginPath(); ctx.rect(view.x, view.y, IW * view.k, IH * view.k); ctx.clip();
+  const c = result && result.cands[pick]; if ($('sMine').checked && mine && $('d0').value && $('d1').value) overlay(mine, $('d0').value, lastDay(), true);
+  if (c) c.periods.forEach(p => overlay(p.v, p.d0, p.d1, false)); ctx.restore();
+  if ($('sMarks').checked) {
+    const P = p => [view.x + p[0] * view.k, view.y + p[1] * view.k];
+    for (const s of draft ? [...polys, draft] : polys) { ctx.strokeStyle = s.kind === 'area' ? '#20a0e8' : '#e84040'; ctx.fillStyle = s.kind === 'area' ? 'rgba(32,160,232,.10)' : 'rgba(232,64,64,.25)'; ctx.lineWidth = 1.5; ctx.beginPath(); s.p.forEach((p, i) => ctx[i ? 'lineTo' : 'moveTo'](...P(p))); if (s !== draft) { ctx.closePath(); if (!c) ctx.fill(); } ctx.stroke(); if (s.per) { const [X, Y] = P(s.p[0]); ctx.fillStyle = '#fff'; ctx.font = '12px monospace'; ctx.fillText('period ' + s.per, X + 6, Y - 6); } if (s === draft) { ctx.fillStyle = '#fff'; s.p.forEach(p => { const [x, y] = P(p); ctx.fillRect(x - 3, y - 3, 6, 6); }); } }
+    const dot = (p, col, t) => { const [x, y] = P(p); ctx.beginPath(); ctx.arc(x, y, 5, 0, 7); ctx.fillStyle = col; ctx.fill(); ctx.strokeStyle = '#000'; ctx.lineWidth = 1; ctx.stroke(); if (t) { ctx.fillStyle = '#fff'; ctx.font = '12px monospace'; ctx.fillText(t, x + 8, y + 4); } };
+    eFirst.forEach(p => dot(p, '#ff5a4a')); eLast.forEach(p => dot(p, '#ff70f0')); lands.forEach(l => dot([l.x, l.y], '#fff', l.az + '°'));
+  }
+}
+
+// ─── Inputs ──────────────────────────────────────────────────────────────────────────────────
+function periodChoice() {   // shown only when the can was moved
+  const n = moves().length + 1, s = $('aper'), v = s.value; s.hidden = n < 2; if (s.options.length !== n + 1) { s.innerHTML = ''; s.add(new Option('streaks of any period', 0)); for (let i = 1; i <= n; i++) s.add(new Option(`streaks of period ${i}`, i)); s.value = +v <= n ? v || 0 : 0; }
+}
+function changed() { periodChoice(); if (result) { result = null; $('out').hidden = true; } check(); draw(); }
+function missing() {
+  if (!img) return 'Load an image.'; const a = $('d0').value, b = $('d1').value; if (!a || !b) return 'Fill in the first and last day.'; if (b <= a) return 'The last day must be after the first.';
+  if ((Date.parse(b) - Date.parse(a)) / 86400000 > 366) return 'Exposures longer than a year are not supported.';
+  if ($('lat').value === '' || $('lon').value === '') return 'Fill in the latitude and longitude.'; if (!polys.some(p => p.kind === 'area')) return 'Outline the streak area on the image.'; return '';
+}
+function check() { const m = missing(); $('run').disabled = busy || !!m; if (!busy) $('state').textContent = m || 'Ready.'; }
+function setImage(im) { img = im; IW = 1280; IH = Math.round(1280 * im.naturalHeight / im.naturalWidth); polys = []; eFirst = []; eLast = []; lands = []; log = []; draft = null; fitView(); setTool('area'); changed(); }
+const loadImg = src => new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => no(new Error('The image could not be read.')); i.src = src; });
+function setChmi(j, name) {
+  chmi = null; if (j) { if (j.element && j.element !== 'SSV10M') { $('chmiInfo').innerHTML = '<span class="warn">This file is not sunshine (SSV10M), so it is not used.</span>'; return; }
+    if (!Array.isArray(j.values)) { $('chmiInfo').innerHTML = '<span class="bad">No sunshine values in this file.</span>'; return; }
+    const t = [], v = []; for (const [a, b] of j.values) if (b > 0) { t.push(Date.parse(a) / 86400000 + 2440587.5); v.push(b / 600); } chmi = { t: Float64Array.from(t), v: Float32Array.from(v) }; chmiName = name; }
+  $('chmiInfo').textContent = chmi ? `Sunshine loaded: ${name}` : 'Optional: CHMI JSON, element SSV10M.'; changed();
+}
+$('fImg').onchange = async e => { const f = e.target.files[0]; if (!f) return; try { const i = await loadImg(URL.createObjectURL(f)); galKey = ''; mine = null; $('gal').value = ''; setChmi(null); setImage(i); } catch (x) { $('state').textContent = x.message; } };
+$('fChmi').onchange = async e => { const f = e.target.files[0]; if (!f) return; try { setChmi(JSON.parse(await f.text()), f.name); } catch { $('chmiInfo').innerHTML = '<span class="bad">This file is not valid JSON.</span>'; } };
+['d0', 'd1', 'lat', 'lon', 'tz', 'rad', 'sw', 'face', 'lev', 'curl', 'dStop'].forEach(i => $(i).addEventListener('change', changed));
+function addMove(date, kind) { const d = document.createElement('div'); d.className = 'mv'; d.innerHTML = '<input type="date" title="First day after it happened"><select><option value="moved">moved</option><option value="dent">dented</option></select><button title="Remove" aria-label="Remove">×</button>'; const [i, s, b] = d.children; i.value = date || ''; s.value = kind || 'moved'; i.onchange = s.onchange = changed; b.onclick = () => { d.remove(); changed(); }; $('moves').append(d); }
+$('addMove').onclick = () => addMove();
+const moves = () => [...document.querySelectorAll('.mv')].map(d => ({ from: d.children[0].value, kind: d.children[1].value })).filter(m => m.from > $('d0').value && m.from <= lastDay()).sort((a, b) => a.from < b.from ? -1 : 1);
+async function loadGallery() {
+  try { [FL, PRE] = await Promise.all(['filelist.json', 'presets.json'].map(u => fetch(u, { cache: 'no-cache' }).then(r => r.json()))); } catch { $('gal').disabled = true; $('gal').innerHTML = '<option value="">open over http to use it</option>'; return; }
+  for (const g of FL.generations) for (const i of g.images) if (i.layers.includes(1)) $('gal').add(new Option(`GEN-${g.id}_${i.index}`, `${g.id}_${i.index}`));
+}
+$('gal').onchange = async e => {
+  const k = e.target.value; if (!k) return; const [g, n] = k.split('_').map(Number), m = FL.generations.find(x => x.id === g).images.find(x => x.index === n).metadata || {}, q = PRE['GEN-' + k];
+  try { const im = await loadImg(`img/GEN-${k}_L1.jpg`); galKey = 'GEN-' + k; $('fImg').value = ''; $('fChmi').value = '';
+    $('d0').value = m.exposure_start || ''; $('d1').value = m.exposure_end || ''; $('dStop').value = m.unexposed ? m.unexposed.from : ''; $('notes').value = m.unexposed && m.unexposed.note || ''; $('moves').innerHTML = ''; $('face').value = ''; mine = null;
+    if (q) { $('lat').value = (q.hemisphere === 'S' ? -1 : 1) * q.latitude; $('lon').value = q.longitude; $('tz').value = q.time_zone; $('sw').value = q.scan_w_mm; mine = [q.yaw_deg, q.pitch_deg, q.roll_deg, q.horizon_mm, q.radius_mm]; for (const c of q.changes || []) { addMove(c.from, c.cause === 'dent' ? 'dent' : 'moved'); if (c.note) $('notes').value += ($('notes').value ? '\n' : '') + c.note; } }
+    setImage(im); let j = null; try { const r = await fetch(`chmi/GEN-${k}.json`); if (r.ok) j = await r.json(); } catch {} setChmi(j, `GEN-${k}.json`);
+  } catch (x) { $('state').textContent = x.message; }
+};
+
+// ─── Run ─────────────────────────────────────────────────────────────────────────────────────
+function pool(S) {
+  const n = Math.max(1, Math.min(6, (navigator.hardwareConcurrency || 4) - 2)), url = URL.createObjectURL(new Blob([WORKER], { type: 'text/javascript' })), W = [], wait = new Map(), Q = []; let id = 0, done = 0;
+  const feed = w => { const j = Q.shift(); w.job = j || null; if (j) w.postMessage({ id: j.id, per: j.per, fn: j.fn, args: j.args }); };
+  for (let i = 0; i < n; i++) { const w = new Worker(url); w.job = null; w.onmessage = e => { const p = wait.get(e.data.id); wait.delete(e.data.id); done++; feed(w); $('bar').firstChild.style.width = Math.min(100, 100 * done / api.total) + '%'; e.data.err ? p.no(new Error(e.data.err)) : p.ok(e.data.r); }; w.onerror = e => { for (const p of wait.values()) p.no(new Error(e.message || 'The calculation stopped.')); }; w.postMessage({ S }); W.push(w); }
+  const api = { n, total: 1, run: (per, fn, ...args) => new Promise((ok, no) => { const j = { id: ++id, per, fn, args }; wait.set(j.id, { ok, no }); Q.push(j); const w = W.find(w => !w.job); if (w) feed(w); }), end: () => { W.forEach(w => w.terminate()); URL.revokeObjectURL(url); } }; return api;
+}
+function periods() {
+  const mv = moves(), cuts = [$('d0').value, ...mv.map(m => m.from)];
+  return cuts.map((d, i) => ({ d0: d, d1: i + 1 < cuts.length ? shift(cuts[i + 1], -1) : lastDay(), kind: i ? mv[i - 1].kind : null })).filter(p => p.d1 > p.d0).map((p, pi) => ({ ...p, pi }));
+}
+const forPeriod = (p, pi, n) => p.kind === 'excl' || !p.per || p.per > n || p.per === pi + 1;   // an area's period: 0 = any
+function problem(pers) {
+  const w = IW / 2, h = Math.round(IH / 2), c = document.createElement('canvas'); c.width = w; c.height = h; const x = c.getContext('2d', { willReadFrequently: true }); x.imageSmoothingQuality = 'high'; x.drawImage(img, 0, 0, w, h);
+  const px = x.getImageData(0, 0, w, h).data, gray = new Float32Array(w * h); for (let i = 0; i < gray.length; i++) gray[i] = 0.299 * px[4 * i] + 0.587 * px[4 * i + 1] + 0.114 * px[4 * i + 2];
+  const masks = pers.map((_, pi) => {
+    x.globalCompositeOperation = 'source-over'; x.clearRect(0, 0, w, h);
+    for (const kind of ['area', 'excl']) { x.globalCompositeOperation = kind === 'area' ? 'source-over' : 'destination-out'; for (const p of polys.filter(p => p.kind === kind && forPeriod(p, pi, pers.length))) { x.beginPath(); p.p.forEach((q, i) => x[i ? 'lineTo' : 'moveTo'](q[0] / IW * w, q[1] / IH * h)); x.fill(); } }
+    const a = x.getImageData(0, 0, w, h).data, m = new Uint8Array(w * h); let n = 0; for (let i = 0; i < m.length; i++) if (a[4 * i + 3] > 127) { m[i] = 1; n++; }
+    if (n < 1500) throw new Error(pers.length > 1 ? `The streak area for the period from ${fmt(pers[pi].d0)} is too small or missing.` : 'The streak area is too small. Outline more of the streaks.'); return m;
+  });
+  return { W: IW, H: IH, sw: +$('sw').value, lat: +$('lat').value, lon: +$('lon').value, w, h, gray, masks, curl: +$('curl').value, rad: +$('rad').value, lev: +$('lev').value, face: $('face').value === '' ? null : +$('face').value, eFirst, eLast, lands, sunT: chmi && chmi.t, sunV: chmi && chmi.v };
+}
+async function calibrate() {
+  busy = true; result = null; $('out').hidden = true; check(); $('bar').firstChild.style.width = '0'; const t0 = performance.now(); let W;
+  try {
+    const pers = periods(), S = problem(pers);
+    // first the period pinned by edge marks, otherwise the longest; the others start from it
+    const len = p => Date.parse(p.d1) - Date.parse(p.d0), main = eFirst.length ? pers[0] : eLast.length ? pers[pers.length - 1] : pers.reduce((a, b) => len(b) > len(a) ? b : a), mk = (p, near, key) => ({ ...p, first: p === pers[0], last: p === pers[pers.length - 1], near, dent: p.kind === 'dent' || (near && main.kind === 'dent'), key });
+    W = pool(S); const nS = S.face === null ? 36 : 18, SH = []; for (let s = -15; s <= 15; s += 1.25) SH.push(s); W.total = nS + SH.length + 5 + (pers.length - 1) * 5 * 6;
+    $('state').textContent = 'Looking for the shape of the streaks…'; const per = mk(main, null, 'main');
+    let L = (await Promise.all(Array.from({ length: nS }, (_, i) => W.run(per, 'seeds', i + 1, 130, 4)))).flat().sort((a, b) => a.f - b.f); const best = L[0];
+    $('state').textContent = 'Trying other dates…'; const P0 = Core.prepare(S, main.pi), gMain = Core.period(S, main.d0, main.d1), mean = v => Core.score(v, P0, gMain, 4), dec0 = mean(best.v).dec;
+    const scan = (await Promise.all(SH.map(s => W.run(per, 'hold', best.v, dec0 + s)))).map((r, i) => ({ s: SH[i], ...r }));
+    // distinct candidates: the best fits and the peaks of the date scan
+    const start = [...L.slice(0, 12), ...scan.filter((r, i) => (!i || r.f <= scan[i - 1].f) && (i === scan.length - 1 || r.f <= scan[i + 1].f))];
+    const seen = [], uniq = []; for (const c of start) { const d = mean(c.v).dec; if (!seen.some(q => Math.abs(q.d - d) < 1.2 && Math.abs(q.y - c.v[0]) < 6)) { seen.push({ d, y: c.v[0] }); uniq.push(c); } }
+    W.total += Math.max(0, uniq.length - 5); $('state').textContent = 'Refining the candidates…';
+    const fin = (await Promise.all(uniq.slice(0, 14).map(c => W.run(per, 'polish', c.v)))).sort((a, b) => a.f - b.f), cands = [];
+    // yaw is as uncertain as the spread of the solutions that keep the same dates
+    for (const c of fin) c.yawSpan = Math.round(Math.max(...c.yawErr, ...fin.filter(q => Math.abs(q.dec - c.dec) < 1 && q.f < c.f + 0.12).map(q => Math.abs(((q.v[0] - c.v[0] + 540) % 360 + 360) % 360 - 180))));
+    for (const c of fin) if (cands.length < 5 && c.f < fin[0].f + 0.6 && !cands.some(q => Math.abs(q.main.dec - c.dec) < 1 && Math.abs(q.main.v[0] - c.v[0]) < 5)) cands.push({ main: c, periods: [{ ...main, v: c.v }] });
+    if (pers.length > 1) { $('state').textContent = 'Fitting the other periods…'; let id = 0;
+      await Promise.all(cands.map(async c => { c.periods = await Promise.all(pers.map(async p => { if (p === main) return { ...main, v: c.main.v, r: c.main }; const q = mk(p, c.main.v, 'p' + (++id)); const r = (await Promise.all([1, 2, 3, 4, 5].map(i => W.run(q, 'seeds', i, 90, 3)))).flat().sort((a, b) => a.f - b.f)[0]; return { ...p, v: r.v, r: await W.run(q, 'polish', r.v) }; })); c.periods.forEach(p => { p.v = p.r.v; }); })); }
+    const ref = cands[0].main.dec; cands.forEach(c => { c.shift = c.main.dec - ref; }); const mineS = mine ? Core.score(mine, P0, gMain, 1) : null;
+    result = { cands, scan, dec0, sun: !!gMain.T, mineS, secs: (performance.now() - t0) / 1000 }; pick = 0; $('sMine').disabled = !mine; show(); $('state').textContent = `Done in ${result.secs.toFixed(0)} s.`;
+  } catch (e) { $('state').innerHTML = ''; const s = document.createElement('span'); s.className = 'bad'; s.textContent = e.message; $('state').append(s); busy = false; if (W) W.end(); $('run').disabled = !!missing(); return; }
+  W.end(); busy = false; $('bar').firstChild.style.width = '100%'; $('run').disabled = false; draw();
+}
+$('run').onclick = calibrate;
+
+// ─── Result ──────────────────────────────────────────────────────────────────────────────────
+const STEP = [0.5, 0.5, 0.1, 0.5, 0.5], KEY = ['yaw_deg', 'pitch_deg', 'roll_deg', 'horizon_mm', 'radius_mm'], NAME = ['Yaw', 'Pitch', 'Roll', 'Horizon', 'Radius'];   // the viewer's slider steps
+const round = v => v.map((x, i) => { if (!i) x = ((x + 180) % 360 + 360) % 360 - 180; return Math.round(Math.round(x / STEP[i]) * STEP[i] * 10) / 10; });
+function preset(c) {
+  const lat = +$('lat').value, P = c.periods, b = round(P[0].v), o = {}; KEY.forEach((k, i) => { o[k] = b[i]; });
+  Object.assign(o, { scan_w_mm: +$('sw').value, latitude: Math.abs(lat), hemisphere: lat < 0 ? 'S' : 'N', longitude: +$('lon').value, time_zone: +$('tz').value });
+  if (P.length > 1) { let prev = b; o.changes = P.slice(1).map(p => { const r = round(p.v), e = { from: p.d0 }; if (p.kind === 'dent') e.cause = 'dent'; KEY.forEach((k, i) => { if (r[i] !== prev[i]) e[k] = r[i]; }); prev = r; return e; }); }
+  return o;
+}
+function show() {
+  $('out').hidden = false; const box = $('cands'); box.innerHTML = '';
+  result.cands.forEach((c, i) => { const b = document.createElement('button'), r = round(c.main.v); b.className = 'cand' + (i === pick ? ' on' : ''); b.innerHTML = `<b>${i + 1}</b> yaw ${r[0]}°, pitch ${r[1]}°, roll ${r[2]}°<br>streaks ${(c.main.streak * 100).toFixed(0)}${c.main.sun === null ? '' : `, sunshine ${(c.main.sun * 100).toFixed(0)}`}${Math.abs(c.shift) > 0.5 ? `, dates shifted ${Math.abs(c.shift).toFixed(1)}° in declination` : ''}`; b.onclick = () => { pick = i; show(); draw(); }; box.append(b); });
+  const c = result.cands[pick], cols = c.periods.map(p => round(p.v)), head = c.periods.length > 1 ? c.periods.map(p => 'from ' + fmt(p.d0)) : ['found'];
+  $('tab').innerHTML = `<tr><th></th>${head.map(h => `<th>${h}</th>`).join('')}${mine ? '<th>existing</th>' : ''}</tr>` + NAME.map((n, i) => `<tr><td>${n}</td>${cols.map(r => `<td>${r[i].toFixed(1)}${i < 3 ? '°' : ''}</td>`).join('')}${mine ? `<td>${mine[i].toFixed(1)}</td>` : ''}</tr>`).join('');
+  const V = [], m = c.main, e = m.yawSpan, rival = result.cands.filter((q, i) => i !== pick && q.main.f < result.cands[0].main.f + 0.25 && Math.abs(q.shift - c.shift) > 1).length;
+  V.push(m.streak > 0.2 ? '<span class="ok">The streaks fit clearly.</span>' : m.streak > 0.12 ? 'The streaks fit fairly well.' : '<span class="bad">The streaks fit poorly. Tighten the area or check the inputs.</span>');
+  if (rival) V.push(`<span class="warn">Date uncertain: ${rival} other candidate${rival > 1 ? 's fit' : ' fits'} nearly as well with different dates. Compare the edges, or mark a First-day or Last-day edge and run again.</span>`);
+  if (lands.length) V.push('Yaw is held by the landmark.'); else if (!result.sun) V.push('<span class="warn">Without sunshine data the yaw rests on the can standing upright. A landmark would pin it.</span>'); else V.push(`<span class="${e > 5 ? 'warn' : ''}">Yaw: about ±${e}${e >= 14 ? '° or worse' : '°'}.${e > 5 ? ' A landmark would pin it.' : ''}</span>`);
+  if (eFirst.length || eLast.length) { const g0 = Core.period({ ...geo(), lon: +$('lon').value, sunT: null }, c.periods[0].d0, c.periods[0].d1), last = c.periods[c.periods.length - 1], g1 = Core.period({ ...geo(), lon: +$('lon').value, sunT: null }, last.d0, last.d1), off = (P, v, g, d) => P.reduce((s, p) => s + Math.abs(Core.inv(v, p[0], p[1], g)[0] - d), 0) / P.length, x = Math.max(eFirst.length ? off(eFirst, c.periods[0].v, g0, g0.dn[0]) : 0, eLast.length ? off(eLast, last.v, g1, g1.dn[g1.dn.length - 1]) : 0); V.push(x > 1.5 ? `<span class="warn">Your edge points are ${x.toFixed(1)}° of declination off the fitted path. Check that they follow the first or last day.</span>` : 'Your edge points agree with the fit.'); }
+  if (c.periods.length > 1) V.push('The can changed during the exposure: check each period\'s paths by eye. Drawing a separate streak area for each period helps.');
+  if (result.mineS) V.push(`Existing preset${c.periods.length > 1 ? ' (its first calibration)' : ''}: streaks ${(result.mineS.streak[1] * 100).toFixed(0)}${result.mineS.sun ? `, sunshine ${(result.mineS.sun[1] * 100).toFixed(0)}` : ''}.`);
+  $('verdict').innerHTML = V.map(v => `<p style="margin:6px 0">${v}</p>`).join('');
+  const s = $('scan'), q = devicePixelRatio || 1, w = s.clientWidth, h = 90; s.width = w * q; s.height = h * q; const x = s.getContext('2d'); x.scale(q, q); const F = result.scan.map(r => -r.f), lo = Math.min(...F), hi = Math.max(...F), X = d => 8 + (d + 16) / 32 * (w - 16), Y = f => 72 - (f - lo) / (hi - lo + 1e-9) * 62;
+  x.strokeStyle = '#1e2530'; x.beginPath(); x.moveTo(0, 74); x.lineTo(w, 74); x.stroke(); x.strokeStyle = '#20a0e8'; x.lineWidth = 2; x.beginPath(); result.scan.forEach((r, i) => x[i ? 'lineTo' : 'moveTo'](X(Math.max(-16, Math.min(16, r.dec - result.dec0))), Y(F[i]))); x.stroke();
+  x.fillStyle = '#7d8d9d'; x.font = '10px monospace'; x.textAlign = 'center'; for (const d of [-10, 0, 10]) x.fillText((d > 0 ? '+' : '') + d + '°', X(d), 86); x.strokeStyle = '#e8a020'; const cx = X(Math.max(-16, Math.min(16, m.dec - result.dec0))); x.beginPath(); x.moveTo(cx, 6); x.lineTo(cx, 74); x.stroke();
+}
+function download(o, name) { const a = document.createElement('a'), u = URL.createObjectURL(new Blob([JSON.stringify(o, null, 2)], { type: 'application/json' })); a.href = u; a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(u), 1000); }
+const tag = () => galKey || 'solargraph';
+$('save').onclick = () => download(preset(result.cands[pick]), tag() + '_preset.json');
+$('copy').onclick = async () => { const t = JSON.stringify(preset(result.cands[pick]), null, 2); try { await navigator.clipboard.writeText(t); $('copy').textContent = 'Copied'; } catch { $('copy').textContent = 'Copying is blocked'; } setTimeout(() => { $('copy').textContent = 'Copy preset'; }, 1800); };
+$('report').onclick = () => download({ image: tag(), preset: preset(result.cands[pick]), candidates: result.cands.map(c => ({ preset: preset(c), streaks: +c.main.streak.toFixed(3), sunshine: c.main.sun === null ? null : +c.main.sun.toFixed(3), yaw_uncertainty_deg: c.main.yawSpan, declination_shift_deg: +c.shift.toFixed(2) })),
+  inputs: { exposure_start: $('d0').value, exposure_end: $('d1').value, stopped_exposing: $('dStop').value || null, events: moves(), sunshine_file: chmi ? chmiName : null, facing_deg_from_south: $('face').value || null, can_radius_mm: +$('rad').value, paper: $('curl').selectedOptions[0].text, upright: $('lev').selectedOptions[0].text, notes: $('notes').value },
+  marks: { areas: polys, first_day_edge: eFirst, last_day_edge: eLast, landmarks: lands } }, tag() + '_autocal_report.json');
+setTool('area'); loadGallery(); check();
+</script>
+</body>
+</html>
