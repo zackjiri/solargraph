@@ -206,7 +206,7 @@
   "GEN-3_5": {
     "yaw_deg": -80.5,
     "pitch_deg": 16.0,
-    "roll_deg": 5.3,
+    "roll_deg": -5.3,
     "horizon_mm": 27.0,
     "radius_mm": 33.0,
     "scan_w_mm": 178,
