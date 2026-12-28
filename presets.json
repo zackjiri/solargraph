@@ -204,11 +204,11 @@
     "time_zone": 1
   },
   "GEN-3_5": {
-    "yaw_deg": -80.5,
-    "pitch_deg": 16.0,
-    "roll_deg": -5.3,
-    "horizon_mm": 27.0,
-    "radius_mm": 33.0,
+    "yaw_deg": -82.5,
+    "pitch_deg": 16.5,
+    "roll_deg": -7.6,
+    "horizon_mm": 25.5,
+    "radius_mm": 32.5,
     "scan_w_mm": 178,
     "latitude": 49.2,
     "hemisphere": "N",
