@@ -2747,9 +2747,14 @@ function _skyDomePlanet3DDrawImage(ctx, layout) {
 //   GEN-1_3 + GEN-2_1: yaw -0.5 vs 6.5 deg but pitch 16.5 vs 34.5 deg - one above the other,
 //     GEN-2_1 reaching higher up the sky, so GEN-1_3's TOP edge fades, from 75% of its height
 //     counted from the bottom - the same 75% rule as the first pair, turned upward.
+//   GEN-3_10 + GEN-3_7: yaw 50 vs 139 deg - side by side, GEN-3_7 west of GEN-3_10, so GEN-3_10's
+//     RIGHT edge fades. Both show the same building across the overlap, so their presets come from
+//     one common fit (12 points of that building and the first-day edge of the streaks in both
+//     scans): changing one preset alone breaks the join.
 const SKY_DOME_PANOS = [
   { base: 'GEN-2_6', top: 'GEN-1_5', fade: { edge: 'right', start: 0.75 } },
   { base: 'GEN-2_1', top: 'GEN-1_3', fade: { edge: 'top',   start: 0.75 } },
+  { base: 'GEN-3_7', top: 'GEN-3_10', fade: { edge: 'right', start: 0.75 } },
 ];
 // The pair the active gallery image belongs to, or null (see _skyDomeUpdatePanoRowSplit).
 let _skyDomePanoActive = null;
