@@ -171,6 +171,18 @@
   }
   .field > select, .field > .pill { height: 27px; }
   .field > select { padding-top: 0; padding-bottom: 0; }
+  #sizeToggle button[data-size="custom"] { flex: 2; }
+  /* custom export size: width x height, linked by L1's aspect ratio */
+  #customSize { display: flex; align-items: center; gap: 6px; font-family: var(--mono); font-size: 12px; color: var(--dim); }
+  #customSize[hidden] { display: none; }
+  #customSize input {
+    flex: 1; min-width: 0; height: 27px; box-sizing: border-box; text-align: center; font: inherit; font-size: 13px;
+    color: var(--text); background: var(--control-fill); border: 1px solid var(--border); border-radius: var(--radius-sm);
+    appearance: textfield; -moz-appearance: textfield;
+  }
+  #customSize input::-webkit-inner-spin-button, #customSize input::-webkit-outer-spin-button { appearance: none; margin: 0; }
+  #customSize input:focus { outline: none; border-color: var(--accent); }
+  #customSize input.bad { border-color: var(--pin-a); }
   .file-line { font-family: var(--mono); font-size: 12px; color: var(--dim); word-break: break-all; }
   .file-line + .file-line { margin-top: 3px; }
   .file-line .warn { color: var(--accent); }
@@ -267,7 +279,7 @@
     width: 10px; height: 10px; border-radius: 50%;
     background: var(--thumb); border: 2px solid var(--panel); box-shadow: 0 0 0 1px var(--thumb);
   }
-  /* Smoothing: green (exact) -> orange -> red (loose); the thumb takes the colour under it */
+  /* Smoothing: green (close to the pins) -> orange -> red (loose); the thumb takes the colour under it */
   #rngSmooth { --track: linear-gradient(90deg, #50dc78, #e8a020 50%, #e84040); }
   /* inactive slider row (Off preview) */
   .slider.off { color: var(--dim); }
@@ -378,14 +390,14 @@
 
     <section class="sidebar-section">
       <div class="sidebar-title"><span><span class="step" style="--step:#e8a020">3</span>Warp L2</span><button class="section-toggle" title="Collapse / expand">&#9660;</button></div>
-      <div class="slider" title="0 = every blue pin lands exactly on its red twin. Higher values relax that for a smoother warp; the list then shows each pair's residual in L1 px">
-        <span>Smoothing</span><input type="range" id="rngSmooth" min="0" max="100" value="0"><output id="outSmooth">0</output>
+      <div class="slider" title="How stiff the warp is. Low: closer to the pins, more local bending. High: straighter lines, pins fit less exactly. The list shows each pair's residual in L1 px. Without the L1 preset, 0 puts every blue pin exactly on its red twin">
+        <span>Smoothing</span><input type="range" id="rngSmooth" min="0" max="100" value="50"><output id="outSmooth">50</output>
       </div>
       <label class="chk" id="lblFrame" title="Set the panorama's width yourself: two lines in L2 mark where L1's left and right edges fall; drag them. The L1 preset model then takes its horizontal scale from the lines and only the horizon row from the pins"><input type="checkbox" id="chkFrame"> Frame width (L1 edges in L2)</label>
-      <div class="toggle-row" title="On: the can calibration of L1 from presets.json (yaw, pitch, roll, horizon, radius) places L2 through a cylindrical panorama model fitted to the pins, and a local correction bends it onto the pins, fading out away from them. Off: the spline through the pins alone">
+      <div class="toggle-row" title="On: the can calibration of L1 from presets.json (yaw, pitch, roll, horizon, radius) places L2 through a cylindrical panorama model fitted to the pins, and one stiff surface shifts it towards the pins without bending straight lines into waves, fading out away from them. Off: the spline through the pins alone">
         <span>Use L1 preset</span>
         <div class="pill" id="modelToggle" role="group" aria-label="Use L1 preset">
-          <button data-model="on" class="on" title="L1 calibration plus a local correction at the pins">On</button>
+          <button data-model="on" class="on" title="L1 calibration plus a stiff correction towards the pins">On</button>
           <button data-model="off" title="Thin-plate spline only">Off</button>
         </div>
       </div>
@@ -430,8 +442,13 @@
           <div class="pill" id="sizeToggle" role="group" aria-label="Export resolution">
             <button data-size="L1" class="on" title="Export at the L1 size, pixel for pixel over the scan">L1</button>
             <button data-size="L2" title="Export in L1 geometry, scaled up to the pixel density of the L2 photo, so no detail of the photo is lost">L2</button>
+            <button data-size="custom" title="Export at your own width and height, in L1 geometry and aspect ratio">Custom</button>
           </div>
         </div>
+      </div>
+      <div id="customSize" hidden title="Type the width or the height; the other follows L1's aspect ratio, so the layer still fits over the scan">
+        <input type="number" id="inpExpW" min="16" step="1" inputmode="numeric" aria-label="Export width in px"> ×
+        <input type="number" id="inpExpH" min="16" step="1" inputmode="numeric" aria-label="Export height in px"> px
       </div>
       <div class="row"><button id="btnExport" disabled title="Download the warped L2 in the L1 geometry, named after the GEN-X_Y convention">Export warped L2</button></div>
       <div class="file-line" id="exportName"></div>
@@ -925,9 +942,15 @@ function centreOn(pr) {
 function updateButtons() {
   const n = completePairs().length;
   $('btnWarp').disabled = !(state.img.A && state.img.B && (n >= 3 || frameActive()));
-  $('btnExport').disabled = !state.warp;
+  const cust = customSizeUpdate();
+  $('btnExport').disabled = !state.warp || !!cust;
   $('btnAdd').disabled = !(state.img.A && state.img.B);
-  if (state.warp) { const z = exportSize(); $('exportName').textContent = `${exportName()} · ${z.w}×${z.h}`; }
+  if (state.warp && cust) $('exportName').textContent = cust;
+  else if (state.warp) {
+    const z = exportSize(), d = exportSize('L2');
+    $('exportName').textContent = `${exportName()} · ${z.w}×${z.h}`
+      + (state.exportSize === 'custom' && z.w > d.w ? ` · more than the photo's own detail (${d.w}×${d.h})` : '');
+  }
   else $('exportName').textContent = '';
   try { updateCalibNote(); updatePresetLine(); } catch (e) {}   // PRESETS is not declared yet during the first calls
 }
@@ -1106,44 +1129,104 @@ function tpsFit(P, Q, lambda) {
   return { P, wx, wy, n };
 }
 function U(dx, dy) { const r2 = dx * dx + dy * dy; return r2 === 0 ? 0 : r2 * Math.log(r2); }
-// Local correction under the pano model: Gaussian bumps at the pins with no affine part, so it
-// fades to zero away from the pins and the model alone sets the shape there (a spline's affine part
-// would undo any linear change of the model, such as Frame width). Width: 1.5 x the median nearest
-// neighbour distance between pins, within 0.08..0.4 of the larger L1 side. Exact when lambda = 0.
-function rbfFit(P, Q, lambda) {
-  const n = P.length;
-  if (!n) return { kind: 'rbf', P, wx: new Float64Array(0), wy: new Float64Array(0), n, s2: 1 };
-  const nn = P.map((p, i) => Math.min(...P.map((q, j) => i === j ? Infinity : Math.hypot(p[0] - q[0], p[1] - q[1]))));
-  nn.sort((a, b) => a - b);
-  const med = n > 1 ? nn[(n - 1) >> 1] : 0.4;
-  const sig = Math.min(0.4, Math.max(0.08, 1.5 * med)), s2 = sig * sig;
-  const A = Array.from({ length: n }, (_, i) => {
-    const r = new Float64Array(n + 2);
-    for (let j = 0; j < n; j++) r[j] = Math.exp(-((P[i][0] - P[j][0]) ** 2 + (P[i][1] - P[j][1]) ** 2) / s2) + (i === j ? lambda : 0);
-    r[n] = Q[i][0]; r[n + 1] = Q[i][1];
+// Correction under the pano model: one stiff surface over the whole of L1 (tensor cubic B-spline,
+// SURF_CELLS cells per unit), fitted to all pins at once, so neighbouring pins cannot pull the image
+// into waves. It minimises the pins' misses + mu * the surface's bending (second derivatives), with
+// bending along L1's vertical SURF_VERT times dearer: uprights in the scene stay straight. The pull to
+// zero (SURF_RIDGE) hands the shape back to the model away from the pins. A pin that disagrees with
+// the pins around it gets little weight (t.w): it is judged by its miss against the surface fitted
+// without it. floor: the miss in map units (about 3 L1 px) below which no pin is doubted.
+const SURF_CELLS = 14, SURF_VERT = 10, SURF_RIDGE = 1e4;
+function bsp(f, o, h) {   // the four cubic B-splines on a cell at fraction f, derivative of order o
+  const g = 1 - f;
+  if (o === 0) return [g * g * g / 6, (3 * f * f * f - 6 * f * f + 4) / 6, (-3 * f * f * f + 3 * f * f + 3 * f + 1) / 6, f * f * f / 6];
+  if (o === 1) return [-g * g / 2 / h, (9 * f * f - 12 * f) / 6 / h, (-9 * f * f + 6 * f + 3) / 6 / h, f * f / 2 / h];
+  return [g / h / h, (3 * f - 2) / h / h, (1 - 3 * f) / h / h, f / h / h];
+}
+function surfCell(x, n, L) {
+  const s = Math.max(0, Math.min(n - 1e-9, x / L * n)), i = Math.floor(s);
+  return { i, f: s - i };
+}
+function surfFit(P, Q, mu, Lx, Ly, floor) {
+  const nx = Math.max(4, Math.round(SURF_CELLS * Lx)), ny = Math.max(4, Math.round(SURF_CELLS * Ly));
+  const mx = nx + 3, my = ny + 3, N = mx * my, n = P.length;
+  const t = { kind: 'surf', nx, ny, my, Lx, Ly, cx: new Float64Array(N), cy: new Float64Array(N), w: new Float64Array(n).fill(1) };
+  if (!n) return t;
+  // integrals of products of the basis derivatives, one matrix per axis and order
+  const gram = (cells, L, o) => {
+    const m = cells + 3, G = Array.from({ length: m }, () => new Float64Array(m)), h = L / cells;
+    for (let c = 0; c < cells; c++) for (let q = 0; q < 4; q++) {
+      const b = bsp((q + 0.5) / 4, o, h);
+      for (let r = 0; r < 4; r++) for (let s = 0; s < 4; s++) G[c + r][c + s] += b[r] * b[s] * h / 4;
+    }
+    return G;
+  };
+  const X = [0, 1, 2].map(o => gram(nx, Lx, o)), Y = [0, 1, 2].map(o => gram(ny, Ly, o));
+  const ridge = Math.max(1, SURF_RIDGE * mu), xy = 2 * (1 + SURF_VERT / 5);
+  const K = Array.from({ length: N }, () => new Float64Array(N));
+  for (let a = 0; a < N; a++) for (let b = 0; b <= a; b++) {
+    const i = Math.floor(a / my), j = a % my, k = Math.floor(b / my), l = b % my;
+    if (Math.abs(i - k) > 3 || Math.abs(j - l) > 3) continue;
+    K[a][b] = mu * (X[2][i][k] * Y[0][j][l] + xy * X[1][i][k] * Y[1][j][l] + SURF_VERT * X[0][i][k] * Y[2][j][l]) + ridge * X[0][i][k] * Y[0][j][l];
+    if (a === b) K[a][b] += 1e-9;
+  }
+  const rows = P.map(p => {
+    const a = surfCell(p[0], nx, Lx), b = surfCell(p[1], ny, Ly), u = bsp(a.f, 0), v = bsp(b.f, 0), r = [];
+    for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) r.push([(a.i + i) * my + b.i + j, u[i] * v[j]]);
     return r;
   });
-  for (let c = 0; c < n; c++) {
-    let piv = c;
-    for (let r = c + 1; r < n; r++) if (Math.abs(A[r][c]) > Math.abs(A[piv][c])) piv = r;
-    if (Math.abs(A[piv][c]) < 1e-12) return null;
-    [A[c], A[piv]] = [A[piv], A[c]];
-    for (let r = 0; r < n; r++) {
-      if (r === c) continue;
-      const f = A[r][c] / A[c][c]; if (!f) continue;
-      for (let k = c; k < n + 2; k++) A[r][k] -= f * A[c][k];
+  const near = P.map((p, i) => P.map((q, j) => [Math.hypot(p[0] - q[0], p[1] - q[1]), j]).filter(d => d[1] !== i)
+    .sort((a, b) => a[0] - b[0]).slice(0, 8).map(d => d[1]));
+  const median = a => { const s = [...a].sort((p, q) => p - q), h = s.length >> 1; return s.length % 2 ? s[h] : (s[h - 1] + s[h]) / 2; };
+  for (let it = 0; it < 6; it++) {
+    // Cholesky factor of (weighted pins + penalty), then the two right-hand sides
+    const A = K.map(r => r.slice());
+    rows.forEach((r, i) => { for (const [a, va] of r) for (const [b, vb] of r) if (b <= a) A[a][b] += t.w[i] * va * vb; });
+    for (let c = 0; c < N; c++) {
+      const Ac = A[c];
+      for (let k = 0; k <= c; k++) {
+        const Ak = A[k];
+        let s = Ac[k];
+        for (let m = 0; m < k; m++) s -= Ac[m] * Ak[m];
+        if (k === c) { if (!(s > 0)) return null; Ac[c] = Math.sqrt(s); } else Ac[k] = s / Ak[k];
+      }
     }
+    const fwd = b => { for (let i = 0; i < N; i++) { let s = b[i]; for (let k = 0; k < i; k++) s -= A[i][k] * b[k]; b[i] = s / A[i][i]; } return b; };
+    const solve = c => {
+      const b = new Float64Array(N);
+      rows.forEach((r, i) => { for (const [a, v] of r) b[a] += t.w[i] * v * Q[i][c]; });
+      fwd(b);
+      for (let i = N - 1; i >= 0; i--) { let s = b[i]; for (let k = i + 1; k < N; k++) s -= A[k][i] * b[k]; b[i] = s / A[i][i]; }
+      return b;
+    };
+    t.cx = solve(0); t.cy = solve(1);
+    if (n < 8) break;   // too few pins to tell which one is off
+    const o = [0, 0];
+    const miss = rows.map((r, i) => {
+      const b = new Float64Array(N);
+      for (const [a, v] of r) b[a] = v;
+      fwd(b);
+      const lev = Math.min(0.98, t.w[i] * b.reduce((s, v) => s + v * v, 0));   // the pin's own pull on the surface
+      tpsEval(t, P[i][0], P[i][1], o);
+      return Math.hypot(o[0] - Q[i][0], o[1] - Q[i][1]) / (1 - lev);
+    });
+    const all = median(miss);
+    let ch = 0;
+    for (let i = 0; i < n; i++) {
+      const q = miss[i] / (5 * Math.max(median(near[i].map(j => miss[j])), all, floor)), w = q < 1 ? 1 : 1 / q ** 4;
+      ch = Math.max(ch, Math.abs(w - t.w[i])); t.w[i] = w;
+    }
+    if (ch < 0.01) break;
   }
-  const wx = new Float64Array(n), wy = new Float64Array(n);
-  for (let i = 0; i < n; i++) { wx[i] = A[i][n] / A[i][i]; wy[i] = A[i][n + 1] / A[i][i]; }
-  return { kind: 'rbf', P, wx, wy, n, s2 };
+  return t;
 }
 function tpsEval(t, x, y, out) {
-  if (t.kind === 'rbf') {
+  if (t.kind === 'surf') {
+    const a = surfCell(x, t.nx, t.Lx), b = surfCell(y, t.ny, t.Ly), u = bsp(a.f, 0), v = bsp(b.f, 0);
     let fx = 0, fy = 0;
-    for (let i = 0; i < t.n; i++) {
-      const g = Math.exp(-((x - t.P[i][0]) ** 2 + (y - t.P[i][1]) ** 2) / t.s2);
-      fx += t.wx[i] * g; fy += t.wy[i] * g;
+    for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) {
+      const k = (a.i + i) * t.my + b.i + j, g = u[i] * v[j];
+      fx += t.cx[k] * g; fy += t.cy[k] * g;
     }
     out[0] = fx; out[1] = fy; return;
   }
@@ -1380,7 +1463,7 @@ function modelAzEl(m, az, el, out) {
   out[1] = m.c - m.bv * Math.tan(el * D2R);
 }
 function modelAt(m, x, y, out) { const d = pixelDir(m.g, m.frame, x, y); modelAzEl(m, d.h, d.v, out); }
-// The full L1 -> L2 map of a warp: the spline alone, or the pano model plus the local correction on the residuals.
+// The full L1 -> L2 map of a warp: the spline alone, or the pano model plus the stiff surface on the residuals.
 function mapL1(fit, x, y, out) {
   tpsEval(fit.t, x / fit.norm, y / fit.norm, out);
   out[0] *= fit.norm; out[1] *= fit.norm;
@@ -1436,23 +1519,25 @@ async function warpIt() {
   // L1 to the remainder (pin's L2 position minus the model's prediction). Pins beyond the model's
   // elevation limit have no usable remainder and are left out of the spline.
   function splineFit(model) {
-    const o2 = [0, 0], src = [], dst = [];
+    const o2 = [0, 0], src = [], dst = [], used = [];
     let skipped = 0;
-    const add = (x, y, u, v, isPin) => {
+    const add = (x, y, u, v, p) => {
       if (model) {
         const d = pixelDir(model.g, model.frame, x, y);
         modelAzEl(model, d.h, d.v, o2);
-        if (Math.abs(d.v) > MODEL_MAX_EL || !isFinite(o2[0]) || !isFinite(o2[1])) { if (isPin) skipped++; return; }
+        if (Math.abs(d.v) > MODEL_MAX_EL || !isFinite(o2[0]) || !isFinite(o2[1])) { skipped++; return; }
         u -= o2[0]; v -= o2[1];
       }
-      src.push([x, y]); dst.push([u, v]);
+      src.push([x, y]); dst.push([u, v]); used.push(p);
     };
-    for (const p of pairs) add(p.a.x, p.a.y, p.b.x, p.b.y, true);
-    // under the model a local correction (any number of pins, none with the frame lines); alone the spline
+    for (const p of pairs) add(p.a.x, p.a.y, p.b.x, p.b.y, p);
+    // under the model a stiff surface (any number of pins, none with the frame lines); alone the spline
     if (model && (src.length || model.fromFrame)) {
-      const t = rbfFit(src.map(p => [p[0] / norm, p[1] / norm]), dst.map(p => [p[0] / norm, p[1] / norm]), lambda * 5);
-      const ok = t && [...t.wx, ...t.wy].every(isFinite);
-      return { t: ok ? t : null, src, skipped };
+      const g = model.g, floor = 3 * model.bh / (g.s * g.f) / norm;   // 3 L1 px in L2 px, normalised
+      const t = surfFit(src.map(p => [p[0] / norm, p[1] / norm]), dst.map(p => [p[0] / norm, p[1] / norm]),
+        1e-5 * 10 ** (sv * 2), A.width / norm, A.height / norm, floor);
+      const ok = t && [...t.cx, ...t.cy].every(isFinite);
+      return { t: ok ? t : null, src, skipped, off: ok ? used.filter((p, i) => t.w[i] < 0.3) : [] };
     }
     if (src.length < 3) return { t: null, src, skipped };
     const t = tpsFit(src.map(p => [p[0] / norm, p[1] / norm]), dst.map(p => [p[0] / norm, p[1] / norm]), lambda);
@@ -1468,6 +1553,7 @@ async function warpIt() {
   const t = sf.t, src = sf.src;
   if (!t) { setStatus('Degenerate pin layout (collinear or duplicate pins).', 'err'); return; }
   if (model && sf.skipped) modelNote = `${sf.skipped} pin pair${sf.skipped > 1 ? 's' : ''} more than ${MODEL_MAX_EL}° from the horizon left out of the model and the spline.`;
+  if (model && sf.off.length) modelNote += (modelNote ? '<br>' : '') + `Pair${sf.off.length > 1 ? 's' : ''} ${sf.off.map(p => '#' + p.id).join(', ')} disagree${sf.off.length > 1 ? '' : 's'} with the pins around, so the warp mostly ignores ${sf.off.length > 1 ? 'them' : 'it'}. Check the position.`;
 
   setStatus('Warping...');
   setTimeout(() => {
@@ -1506,7 +1592,7 @@ async function warpIt() {
     renderList(); redraw(); updateButtons();
     setStatus(`L2 warped to ${W}×${H} from ${src.length} pairs in ${Math.round(performance.now() - t0)} ms` +
       (model ? ' with the L1 preset' : state.panoModel ? ' with the plain spline, L1 preset not used' : '') +
-      (lambda > 0 ? ` · max residual ${maxRes.toFixed(1)} px (L1)` : ''), 'ok');
+      (lambda > 0 || model ? ` · max residual ${maxRes.toFixed(1)} px (L1)` : ''), 'ok');
   }, 20);
 }
 // Step 3 line after a warp: the panorama estimate and how far the pins sit from the model alone.
@@ -1517,7 +1603,7 @@ function showModelInfo(m, note) {
   const fromFrame = m.fromFrame ? `<br>width from frame lines · ${Math.abs(m.spanDeg).toFixed(0)}°${m.noPinsForC ? ' · no pins for the horizon, set to L2\'s middle' : ''}` : '';
   const vInfo = m.vOwn ? ` · <span title="The pins' heights give the panorama its own vertical scale, this many times the horizontal one">height ×${(m.bv / m.bh).toFixed(2)}</span>` : '';
   el.innerHTML = `pano ${Math.round(span)}° · ${pxDeg.toFixed(1)} px/° · ${m.frame === 'can' ? 'can horizon' : 'horizon'} y ${Math.round(m.c)} · ${m.frame === 'can' ? 'can' : 'level'} axis` + vInfo +
-    `<br><span class="dim" title="Distance of each blue pin from where the L1 preset model alone puts its red twin, in L2 px; the local correction takes up this remainder">model residual mean ${isFinite(m.resMean) ? m.resMean.toFixed(1) : '-'} · max ${isFinite(m.resMax) ? m.resMax.toFixed(1) : '-'} px (L2)</span>` +
+    `<br><span class="dim" title="Distance of each blue pin from where the L1 preset model alone puts its red twin, in L2 px; the correction takes up most of this remainder">model residual mean ${isFinite(m.resMean) ? m.resMean.toFixed(1) : '-'} · max ${isFinite(m.resMax) ? m.resMax.toFixed(1) : '-'} px (L2)</span>` +
     fromFrame + (note ? `<br><span class="dim">${note}</span>` : '');
 }
 // Resamples L2 into the L1 geometry at Wout×Hout output pixels (L1 size, or scaled up for export).
@@ -1723,9 +1809,10 @@ function drawModelGuides(v) {
   });
   ctx.restore();
 }
-function exportSize() {
+function exportSize(mode = state.exportSize) {
   const A = state.img.A;
-  if (state.exportSize !== 'L2' || !state.warpFit) return { w: A.width, h: A.height };
+  if (mode === 'custom' && state.custom) return customDims(A);
+  if (mode !== 'L2' || !state.warpFit) return { w: A.width, h: A.height };
   const k = state.warpFit.scale;
   return { w: Math.max(1, Math.round(A.width * k)), h: Math.max(1, Math.round(A.height * k)) };
 }
@@ -1821,19 +1908,65 @@ $('chkPinsOnPreview').addEventListener('change', () => views.A.draw());
 $('selFmt').addEventListener('change', updateButtons);
 setPreview('off');   // the page opens in Place pins, whose default preview is Off (Review warp defaults to Split)
 
+// Custom export size. state.custom = {side: 'w' | 'h', px}: the side typed last; the other one follows
+// L1's aspect ratio, also after another L1 is opened.
+const EXPORT_MIN = 16, EXPORT_MAX_SIDE = 16384, EXPORT_MAX_PX = 100e6;   // canvas limits of the browsers, memory
+function customDims(A) {
+  const { side, px } = state.custom;
+  return side === 'w' ? { w: px, h: Math.max(1, Math.round(px * A.height / A.width)) }
+                      : { w: Math.max(1, Math.round(px * A.width / A.height)), h: px };
+}
+// Shows the row and fills the side that follows. Returns why the size cannot be exported, or ''.
+function customSizeUpdate() {
+  const on = state.exportSize === 'custom', A = state.img.A;
+  $('customSize').hidden = !on;
+  if (!on || !A) return '';
+  const W = $('inpExpW'), H = $('inpExpH');
+  if (!state.custom) state.custom = { side: 'w', px: A.width };
+  const c = state.custom, typed = c.side === 'w' ? W : H, other = c.side === 'w' ? H : W;
+  const whole = Number.isInteger(c.px) && c.px > 0, z = whole ? customDims(A) : null;
+  let err = '';
+  if (!whole) err = 'Enter a whole number of pixels';
+  else if (Math.min(z.w, z.h) < EXPORT_MIN) err = `Too small: at least ${EXPORT_MIN} px a side`;
+  else if (Math.max(z.w, z.h) > EXPORT_MAX_SIDE || z.w * z.h > EXPORT_MAX_PX) err = `Too large: at most ${EXPORT_MAX_SIDE} px a side and ${EXPORT_MAX_PX / 1e6} Mpx`;
+  if (document.activeElement !== typed) typed.value = whole ? c.px : '';
+  other.value = z ? (c.side === 'w' ? z.h : z.w) : '';
+  typed.classList.toggle('bad', !!err); other.classList.remove('bad');
+  return err;
+}
+for (const [id, side] of [['inpExpW', 'w'], ['inpExpH', 'h']]) {
+  $(id).addEventListener('input', e => { state.custom = { side, px: e.target.value === '' ? NaN : Number(e.target.value) }; updateButtons(); });
+  $(id).addEventListener('keydown', e => { if (e.key === 'Enter' && !$('btnExport').disabled) $('btnExport').click(); });
+}
+// A custom size under the photo's own detail is rendered larger and reduced, so fine lines do not
+// turn jagged (renderWarp reads single points of L2).
+function renderCustom(z) {
+  const d = exportSize('L2');
+  let n = Math.max(1, Math.ceil(d.w / z.w));
+  while (n > 1 && (Math.max(z.w, z.h) * n > EXPORT_MAX_SIDE || z.w * z.h * n * n > EXPORT_MAX_PX)) n--;
+  let c = renderWarp(state.warpFit, z.w * n, z.h * n).canvas;
+  while (c.width > z.w) {   // by halves at most, each step averages the pixels it drops
+    const o = document.createElement('canvas');
+    o.width = Math.max(z.w, Math.ceil(c.width / 2)); o.height = Math.max(z.h, Math.ceil(c.height / 2));
+    const x = o.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(c, 0, 0, o.width, o.height);
+    c = o;
+  }
+  return c;
+}
 state.exportSize = 'L1';
 document.querySelectorAll('#sizeToggle button').forEach(b => b.addEventListener('click', () => {
   state.exportSize = b.dataset.size;
   document.querySelectorAll('#sizeToggle button').forEach(q => q.classList.toggle('on', q === b));
   updateButtons();
+  if (state.exportSize === 'custom') $('inpExpW').select();
 }));
 $('btnExport').addEventListener('click', () => {
   const z = exportSize();
   if (z.w === state.warp.width && z.h === state.warp.height) { exportCanvas(state.warp); return; }
-  // L2 density: render again at the export size from the same fit the preview shows
+  // L2 density or a custom size: render again at the export size from the same fit the preview shows
   setStatus(`Rendering ${z.w}×${z.h}...`);
   setTimeout(() => {
-    exportCanvas(renderWarp(state.warpFit, z.w, z.h).canvas);
+    exportCanvas(state.exportSize === 'custom' ? renderCustom(z) : renderWarp(state.warpFit, z.w, z.h).canvas);
     setStatus(`Exported ${exportName()} at ${z.w}×${z.h}`, 'ok');
   }, 20);
 });
