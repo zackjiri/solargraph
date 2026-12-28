@@ -474,14 +474,15 @@ document.getElementById('presetFileInput').addEventListener('change', (e) => {
   e.target.value = ''; // reset so same file can be re-imported
 });
 
-// Prepare L2: the Warp tool in a new tab, with the current Gallery image's L1 preloaded through
-// ?gen=&image= (warp_tool.html fetches img/GEN-X_Y_L1.jpg itself). A scan loaded by hand has no
-// project file to point at, so the tool then opens empty.
-document.getElementById('btnPrepareL2').addEventListener('click', () => {
+// Prepare L2 and Auto-calibration: a companion page in a new tab, with the current Gallery image's
+// L1 preloaded through ?gen=&image= (the page fetches img/GEN-X_Y_L1.jpg itself). A scan loaded by
+// hand has no project file to point at, so the page then opens empty.
+function _openImageTool(page) {
   const m = /^GEN-(\d+)_(\d+)$/.exec(imgGalleryKey || '');
-  const url = m ? `warp_tool.html?gen=${m[1]}&image=${m[2]}` : 'warp_tool.html';
-  window.open(url, '_blank', 'noopener');
-});
+  window.open(m ? `${page}?gen=${m[1]}&image=${m[2]}` : page, '_blank', 'noopener');
+}
+document.getElementById('btnPrepareL2').addEventListener('click', () => _openImageTool('warp_tool.html'));
+document.getElementById('btnAutoCal').addEventListener('click', () => _openImageTool('autocal_tool.html'));
 
 // ─── Location display format (DEC/DM) ──────────────────────────────────────
 // Originally an Eclipse-only refinement (js/render-eclipse.js, build 34_1-35_1) - promoted to a
