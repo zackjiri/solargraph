@@ -158,7 +158,7 @@ The two *in the arcs* entries come from drawing each day as one line at the day'
 
 ⛶ **Fullscreen** - the button at the right end of the top bar gives any view the whole screen, with only that bar above it.
 
-🔗 **Links** - the address names the view on screen (for example `#night-sky/visualization/orbit/sun` or `#eclipse/visualization/2027-08-02/map`), so a copied link opens the same view.
+🔗 **Links** - the address names the view on screen (for example `#analyzer/sky-dome/planetarium/gen-3/7`, `#night-sky/visualization/orbit/sun` or `#eclipse/visualization/2027-08-02/map`), so a copied link opens the same view, in Gallery and Analyzer with the same photo.
 
 🪡 **[Warp tool](https://zackjiri.github.io/solargraph/warp_tool.html)** - a companion page that prepares the real-scene layer for Split screen. A camera panorama is bent onto the can's projection: numbered pin pairs mark the same points on the scan and on the photo. With `Use L1 preset` the scan's calibration places the panorama as a cylinder turned around the can's axis or the vertical (`Pano L2 axis`), optionally with its width set by two lines (`Frame width`), and a local correction pulls it onto the pins; without it a thin-plate spline carries the image along. An edge comparison shows where the two still disagree. `Prepare L2` in the Analyzer opens it with the current scan already loaded, together with the camera panorama (`GEN-X_Y_pano`) and saved pins (`GEN-X_Y_warp.json`) when they are in the `img` folder.
 

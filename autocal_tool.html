@@ -340,7 +340,7 @@ function setChmi(j, name) {
     const t = [], v = []; for (const [a, b] of j.values) if (b > 0) { t.push(Date.parse(a) / 86400000 + 2440587.5); v.push(b / 600); } chmi = { t: Float64Array.from(t), v: Float32Array.from(v) }; chmiName = name; }
   $('chmiInfo').textContent = chmi ? `Sunshine loaded: ${name}` : 'Optional: CHMI JSON, element SSV10M.'; changed();
 }
-$('fImg').onchange = async e => { const f = e.target.files[0]; if (!f) return; try { const i = await loadImg(URL.createObjectURL(f)); galKey = ''; mine = null; $('gal').value = ''; setChmi(null); setImage(i); } catch (x) { $('state').textContent = x.message; } };
+$('fImg').onchange = async e => { const f = e.target.files[0]; if (!f) return; try { const i = await loadImg(URL.createObjectURL(f)); galKey = ''; addressImage(''); mine = null; $('gal').value = ''; setChmi(null); setImage(i); } catch (x) { $('state').textContent = x.message; } };
 $('fChmi').onchange = async e => { const f = e.target.files[0]; if (!f) return; try { setChmi(JSON.parse(await f.text()), f.name); } catch { $('chmiInfo').innerHTML = '<span class="bad">This file is not valid JSON.</span>'; } };
 ['d0', 'd1', 'lat', 'lon', 'tz', 'rad', 'sw', 'face', 'lev', 'curl', 'dStop'].forEach(i => $(i).addEventListener('change', changed));
 function addMove(date, kind) { const d = document.createElement('div'); d.className = 'mv'; d.innerHTML = '<input type="date" title="First day after it happened"><select><option value="moved">moved</option><option value="dent">dented</option></select><button title="Remove" aria-label="Remove">×</button>'; const [i, s, b] = d.children; i.value = date || ''; s.value = kind || 'moved'; i.onchange = s.onchange = changed; b.onclick = () => { d.remove(); changed(); }; $('moves').append(d); }
@@ -349,10 +349,18 @@ const moves = () => [...document.querySelectorAll('.mv')].map(d => ({ from: d.ch
 async function loadGallery() {
   try { [FL, PRE] = await Promise.all(['filelist.json', 'presets.json'].map(u => fetch(u, { cache: 'no-cache' }).then(r => r.json()))); } catch { $('gal').disabled = true; $('gal').innerHTML = '<option value="">open over http to use it</option>'; return; }
   for (const g of FL.generations) for (const i of g.images) if (i.layers.includes(1)) $('gal').add(new Option(`GEN-${g.id}_${i.index}`, `${g.id}_${i.index}`));
+  // ?gen=X&image=Y opens that image, as in the Warp tool
+  const q = new URLSearchParams(location.search), k = `${q.get('gen')}_${q.get('image')}`;
+  if ([...$('gal').options].some(o => o.value === k)) { $('gal').value = k; $('gal').onchange({ target: $('gal') }); }
+}
+// the address follows the picked image; an own file has none
+function addressImage(k) {
+  const q = new URLSearchParams(location.search); if (k) { const [g, n] = k.split('_'); q.set('gen', g); q.set('image', n); } else { q.delete('gen'); q.delete('image'); }
+  const s = q.toString(); try { history.replaceState(null, '', location.pathname + (s ? '?' + s : '')); } catch { /* opened from the folder */ }
 }
 $('gal').onchange = async e => {
   const k = e.target.value; if (!k) return; const [g, n] = k.split('_').map(Number), m = FL.generations.find(x => x.id === g).images.find(x => x.index === n).metadata || {}, q = PRE['GEN-' + k];
-  try { const im = await loadImg(`img/GEN-${k}_L1.jpg`); galKey = 'GEN-' + k; $('fImg').value = ''; $('fChmi').value = '';
+  try { const im = await loadImg(`img/GEN-${k}_L1.jpg`); galKey = 'GEN-' + k; addressImage(k); $('fImg').value = ''; $('fChmi').value = '';
     $('d0').value = m.exposure_start || ''; $('d1').value = m.exposure_end || ''; $('dStop').value = m.unexposed ? m.unexposed.from : ''; $('notes').value = m.unexposed && m.unexposed.note || ''; $('moves').innerHTML = ''; $('face').value = ''; mine = null;
     if (q) { $('lat').value = (q.hemisphere === 'S' ? -1 : 1) * q.latitude; $('lon').value = q.longitude; $('tz').value = q.time_zone; $('sw').value = q.scan_w_mm; mine = [q.yaw_deg, q.pitch_deg, q.roll_deg, q.horizon_mm, q.radius_mm]; for (const c of q.changes || []) { addMove(c.from, c.cause === 'dent' ? 'dent' : 'moved'); if (c.note) $('notes').value += ($('notes').value ? '\n' : '') + c.note; } }
     setImage(im); let j = null; try { const r = await fetch(`chmi/GEN-${k}.json`); if (r.ok) j = await r.json(); } catch {} setChmi(j, `GEN-${k}.json`);
