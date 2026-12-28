@@ -213,7 +213,15 @@
     "latitude": 49.2,
     "hemisphere": "N",
     "longitude": 16.7,
-    "time_zone": 1
+    "time_zone": 1,
+    "impact": {
+      "x": 0.915,
+      "y": 0.349,
+      "from": "2026-11-24",
+      "until": "2026-11-29",
+      "title": "Airsoft hit",
+      "note": "the shot pierced the can, tore the paper and snapped some of the straps. The can stayed hanging on the high-voltage pylon, over 3 m up, turned away from the Sun. The date is an estimate from the last trace and CHMI sunshine"
+    }
   },  
   "GEN-3_6": {
     "yaw_deg": 59.5,
