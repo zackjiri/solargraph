@@ -230,10 +230,10 @@ function _nsMetTick(ts) {
     else _nsMet.ts = null;
   }
 }
-// The radiants: a ring with short rays and the shower's name (Labels), the stronger the nearer the maximum
+// The radiants, with Labels on: a ring with short rays and the shower's name, the stronger the nearer the maximum
 function _nsMetDrawRadiants(ctx, layout) {
-  if (!_nsMetOn()) return;
-  const col = document.body.classList.contains('light') ? '#3a4a6a' : '#f2f6ff', names = _nightSkyLabelsWanted();
+  if (!_nsMetOn() || !_nightSkyLabelsWanted()) return;
+  const col = document.body.classList.contains('light') ? '#3a4a6a' : '#f2f6ff';
   ctx.save();
   ctx.strokeStyle = ctx.fillStyle = col; ctx.lineWidth = 1.2; ctx.lineCap = 'round';
   ctx.font = '10px Helvetica, Arial, sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
@@ -249,7 +249,7 @@ function _nsMetDrawRadiants(ctx, layout) {
       ctx.moveTo(c.x + 6 * Math.cos(a), c.y + 6 * Math.sin(a)); ctx.lineTo(c.x + r * Math.cos(a), c.y + r * Math.sin(a));
     }
     ctx.stroke();
-    if (names) ctx.fillText(q.s.name, c.x + 16, c.y);
+    ctx.fillText(q.s.name, c.x + 16, c.y);
   }
   ctx.restore();
 }

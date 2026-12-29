@@ -1,36 +1,27 @@
 // ─── Milky Way (Night Sky: Sky Map, Planetarium, Globe) ────────────────────────────────────────
-// Source: data/celestial/mw.json from D3-Celestial (see data/celestial/NOTICE.md), five nested
-// brightness outlines ol1 (faint outer edge) .. ol5 (bright core), each one MultiPolygon of [RA, Dec]
-// J2000 rings, RA in -180..180. The smaller rings of a level are its holes (the Great Rift, the Coal
-// Sack); the two largest rings of ol1 are the band's north and south edges and each runs once round
-// the whole sky.
+// Source: data/celestial/milkyway.webp, a brightness map of the whole sky made by
+// tools/milkyway-map.py from NASA's Deep Star Maps 2020 (see data/celestial/NOTICE.md): star clouds,
+// the dark dust lanes, the Magellanic Clouds. Greyscale, equirectangular J2000, RA 0..360 from left
+// to right, Dec +90 at the top.
 //
-// Drawn as a texture, not as polygons: at load each of the five levels is filled into its own
-// equirectangular RA/Dec map and softened by a blur of ~1°; the levels within Display "Mag ≤" are
-// summed into _mwTex, each adding a fifth. Each view then colours a small offscreen buffer per
-// pixel - pixel -> view direction -> J2000 RA/Dec -> texture - and draws it scaled up, the same way
-// Planetarium colours its sky (render-skydome.js).
-// The band is then cut at the horizon and the edge of the view by the projection itself, with no
-// clipping of its rings per view. Atmospheric refraction is left out: the band is diffuse and ~1°
-// soft, refraction at most 0.6° at the horizon.
-const MW_TEX_W = 1440, MW_TEX_H = 720;   // 0.25° per texel
-const MW_BLUR_R = 4;                      // box radius in texels, three passes: sigma ~1.1°
+// Each view colours a small offscreen buffer per pixel - pixel -> view direction -> J2000 RA/Dec ->
+// map - and draws it scaled up, the same way Planetarium colours its sky (render-skydome.js); in
+// Planetarium the graphics card does it (render-sky-gl.js).
+// The band is then cut at the horizon and the edge of the view by the projection itself. Atmospheric
+// refraction is left out: at most 0.6° at the horizon, in a diffuse band.
 const MW_BUF_PX = 3;                      // canvas px per buffer px
-let _mwLevels = null;                     // 5 x Uint8Array MW_TEX_W x MW_TEX_H: each level, blurred
-let _mwTex = null;                        // Float32Array, the levels summed by weight, 0..1, row 0 = Dec +90
-let _mwTexKey = '';                       // the weights _mwTex was summed with
-let _mwPerPixel = false;                  // this redraw: level weights per pixel (moonlight), not _mwTex
+let _mwMap = null;                        // { w, h, a: Uint8Array }, brightness 0..255
+let _mwPerPixel = false;                  // this redraw: level weights per pixel (moonlight), not _mwW
 
-// Display "Mag ≤" (render-nightsky.js) takes the levels away from the faint edge in, the way a
-// brighter sky washes the band out. Thresholds from Bortle's scale (naked-eye limit 6.1-6.5: the
-// Milky Way evident; 5.6-6.0: washed out; 5.1-5.5: seen only high up; 4.6-5.0: nearly invisible;
-// 4.5 and below: invisible) set against the levels' extent in the data, each nested wholly inside
-// the one before: ol1 covers 17 % of the sky, ol2 4 %, ol3 1.4 % (Cygnus, Sagittarius, Carina),
-// ol4 0.3 % (Sagittarius-Scutum, Carina-Crux), ol5 0.1 % (the Sagittarius star cloud). Level k
-// shows fully while the limit is at least MW_LEVEL_MAG[k] and fades out over the MW_LEVEL_FADE below
-// it: at the slider's steps all five at 6+, ol2-ol5 at 6.0, ol3-ol5 at 5.5, ol4-ol5 at 5.0, none at
-// 4.5 and below; with Atmosphere the levels come and go smoothly with the twilight, and with the
-// Moon up the limit (and so the weights) is taken per pixel.
+// Display "Mag ≤" (render-nightsky.js) takes the band away from its faint edge in, the way a brighter
+// sky washes it out. The brightness is five equal steps on top of each other, and step k shows fully
+// while the limit is at least MW_LEVEL_MAG[k], fading out over the MW_LEVEL_FADE below it. Thresholds
+// from Bortle's scale (naked-eye limit 6.1-6.5: the Milky Way evident; 5.6-6.0: washed out; 5.1-5.5:
+// seen only high up; 4.6-5.0: nearly invisible; 4.5 and below: invisible). Of the sky, the band
+// covers 18 % (brighter than 0.1), 12 % above the first step, 3 % above the second, 0.3 % above the
+// third. At the slider's steps: all of it at 6+, without the first step at 6.0, without two at 5.5,
+// only the brightest star clouds at 5.0, none at 4.5 and below; with Real world the steps come and go
+// smoothly with the twilight, and with the Moon up the limit is taken per pixel.
 const MW_LEVEL_MAG = [6.5, 6.0, 5.5, 5.0, 5.0];
 const MW_LEVEL_FADE = 0.5;
 function _mwLevelWeights(L, w) {
@@ -40,130 +31,45 @@ function _mwLevelWeights(L, w) {
   return w;
 }
 
-// Fills each level into its own map and blurs it. A ring is unwrapped across RA ±180 first; a ring
-// that then spans the full 360° (a band edge) is closed over the north pole, so with the even-odd
-// rule the two band edges leave exactly the band between them. Each ring is drawn at shifts of 360°
-// so the part past either edge of the map comes in from the other side.
-function _mwBuild(geo) {
-  const cv = document.createElement('canvas');
-  cv.width = MW_TEX_W; cv.height = MW_TEX_H;
-  const c = cv.getContext('2d', { willReadFrequently: true });
-  const X = (ra) => ra / 360 * MW_TEX_W, Y = (dec) => (90 - dec) / 180 * MW_TEX_H;
-  _mwLevels = geo.features.map(f => {
-    c.fillStyle = '#000'; c.fillRect(0, 0, MW_TEX_W, MW_TEX_H);
-    c.fillStyle = '#fff';
-    c.beginPath();
-    for (const poly of f.geometry.coordinates) for (const ring of poly) {
-      const ras = [], decs = [];
-      let off = 0, prev = null;
-      for (const [lon, lat] of ring) {
-        let ra = lon + off;
-        if (prev !== null) {
-          while (ra - prev > 180) { off -= 360; ra -= 360; }
-          while (ra - prev < -180) { off += 360; ra += 360; }
-        }
-        ras.push(ra); decs.push(lat); prev = ra;
-      }
-      const wraps = Math.abs(ras[ras.length - 1] - ras[0]) > 180;
-      for (const k of [-720, -360, 0, 360, 720]) {
-        c.moveTo(X(ras[0] + k), Y(decs[0]));
-        for (let i = 1; i < ras.length; i++) c.lineTo(X(ras[i] + k), Y(decs[i]));
-        if (wraps) { c.lineTo(X(ras[ras.length - 1] + k), Y(90)); c.lineTo(X(ras[0] + k), Y(90)); }
-        c.closePath();
-      }
-    }
-    c.fill('evenodd');
-    const px = c.getImageData(0, 0, MW_TEX_W, MW_TEX_H).data;
-    const a = new Float32Array(MW_TEX_W * MW_TEX_H);
-    for (let i = 0; i < a.length; i++) a[i] = px[i * 4];
-    _mwBlur(a);
-    return Uint8Array.from(a, v => Math.round(v));
-  });
-  _mwTex = new Float32Array(MW_TEX_W * MW_TEX_H);
-  _mwTexKey = '';
-  _mwTexSpare = { tex: null, key: '' };
+// The brightness left of b (0..1) by the steps' weights w
+function _mwTone(b, w) {
+  let s = 0;
+  for (let k = 0; k < 5 && 5 * b > k; k++) s += w[k] * Math.min(1, 5 * b - k);
+  return s / 5;
 }
-// Three passes of a box blur, along RA wrapping round and along Dec held at the poles.
-function _mwBlur(a) {
-  const b = new Float32Array(a.length), n = 2 * MW_BLUR_R + 1;
-  for (let pass = 0; pass < 3; pass++) {
-    for (let y = 0; y < MW_TEX_H; y++) {
-      const row = y * MW_TEX_W;
-      let s = 0;
-      for (let k = -MW_BLUR_R; k <= MW_BLUR_R; k++) s += a[row + (k + MW_TEX_W) % MW_TEX_W];
-      for (let x = 0; x < MW_TEX_W; x++) {
-        b[row + x] = s / n;
-        s += a[row + (x + MW_BLUR_R + 1) % MW_TEX_W] - a[row + (x - MW_BLUR_R + MW_TEX_W) % MW_TEX_W];
-      }
-    }
-    for (let x = 0; x < MW_TEX_W; x++) {
-      let s = 0;
-      for (let k = -MW_BLUR_R; k <= MW_BLUR_R; k++) s += b[Math.max(0, Math.min(MW_TEX_H - 1, k)) * MW_TEX_W + x];
-      for (let y = 0; y < MW_TEX_H; y++) {
-        a[y * MW_TEX_W + x] = s / n;
-        s += b[Math.min(MW_TEX_H - 1, y + MW_BLUR_R + 1) * MW_TEX_W + x] - b[Math.max(0, y - MW_BLUR_R) * MW_TEX_W + x];
-      }
-    }
-  }
-}
-// _mwTex as the levels summed by weight, each adding up to a fifth; rebuilt (~10 ms) only when the
-// weights change by more than 0.02. The texture before is kept as a spare (_mwTexSpare) and swapped
-// back when its weights return: Equipment's field (render-nightsky-equipment.js) draws the sky at a
-// second limit every frame.
-let _mwTexSpare = { tex: null, key: '' };
-function _mwUpdateTex(w) {
-  const key = w.map(v => Math.round(v * 50)).join(',');
-  if (key === _mwTexKey) return;
-  const old = { tex: _mwTex, key: _mwTexKey };
-  if (_mwTexSpare.key === key && _mwTexSpare.tex && _mwTexSpare.tex.length === _mwTex.length) {
-    _mwTex = _mwTexSpare.tex; _mwTexKey = key; _mwTexSpare = old;
-    return;
-  }
-  _mwTex = _mwTexSpare.tex && _mwTexSpare.tex.length === old.tex.length ? _mwTexSpare.tex : new Float32Array(old.tex.length);
-  _mwTexSpare = old;
-  _mwTex.fill(0);
-  for (let k = 0; k < _mwLevels.length; k++) {
-    if (w[k] <= 0) continue;
-    const l = _mwLevels[k], f = w[k] / (255 * 5);
-    for (let i = 0; i < l.length; i++) _mwTex[i] += l[i] * f;
-  }
-  _mwTexKey = key;
-}
-function _mwLoad() {
-  return fetch('data/celestial/mw.json').then(r => r.json()).then(_mwBuild)
-    .catch(err => console.warn('Milky Way data not loaded:', err));
+async function _mwLoad() {
+  try {
+    const img = new Image();
+    img.src = 'data/celestial/milkyway.webp';
+    await img.decode();
+    const w = img.naturalWidth, h = img.naturalHeight, cv = document.createElement('canvas');
+    cv.width = w; cv.height = h;
+    const c = cv.getContext('2d', { willReadFrequently: true });
+    c.drawImage(img, 0, 0);
+    const px = c.getImageData(0, 0, w, h).data, a = new Uint8Array(w * h);
+    for (let i = 0; i < a.length; i++) a[i] = px[4 * i];
+    _mwMap = { w, h, a };
+  } catch (err) { console.warn('Milky Way data not loaded:', err); }
 }
 
-// Brightness 0..1 for a J2000 unit vector, bilinear between texels.
-function _mwSample(x, y, z) {
+// Brightness 0..1 for a J2000 unit vector, bilinear between texels, by the weights w.
+function _mwSample(x, y, z, w) {
+  const W = _mwMap.w, H = _mwMap.h, t = _mwMap.a;
   let u = Math.atan2(y, x) / (2 * Math.PI);
   if (u < 0) u += 1;
   const v = 0.5 - Math.asin(Math.max(-1, Math.min(1, z))) / Math.PI;
-  const fx = u * MW_TEX_W - 0.5, fy = Math.max(0, Math.min(MW_TEX_H - 1.001, v * MW_TEX_H - 0.5));
+  const fx = u * W - 0.5, fy = Math.max(0, Math.min(H - 1.001, v * H - 0.5));
   const x0 = Math.floor(fx), y0 = Math.floor(fy), tx = fx - x0, ty = fy - y0;
-  const xa = (x0 + MW_TEX_W) % MW_TEX_W, xb = (x0 + 1) % MW_TEX_W;
-  const r0 = y0 * MW_TEX_W, r1 = r0 + MW_TEX_W;
-  const w00 = (1 - tx) * (1 - ty), w01 = tx * (1 - ty), w10 = (1 - tx) * ty, w11 = tx * ty;
-  if (!_mwPerPixel) {
-    const t = _mwTex;
-    return t[r0 + xa] * w00 + t[r0 + xb] * w01 + t[r1 + xa] * w10 + t[r1 + xb] * w11;
-  }
-  let sum = 0;   // per pixel: the levels by the weights in _mwPixW
-  for (let k = 0; k < _mwLevels.length; k++) {
-    const wk = _mwPixW[k];
-    if (wk <= 0) continue;
-    const t = _mwLevels[k];
-    sum += wk * (t[r0 + xa] * w00 + t[r0 + xb] * w01 + t[r1 + xa] * w10 + t[r1 + xb] * w11);
-  }
-  return sum / (255 * 5);
+  const xa = (x0 + W) % W, xb = (x0 + 1) % W, r0 = y0 * W, r1 = r0 + W;
+  return _mwTone(((t[r0 + xa] * (1 - tx) + t[r0 + xb] * tx) * (1 - ty) + (t[r1 + xa] * (1 - tx) + t[r1 + xb] * tx) * ty) / 255, w);
 }
 const _mwPixW = [0, 0, 0, 0, 0], _mwW = [0, 0, 0, 0, 0];
 
-// Whether to draw: the Display switch is on, the data is loaded and some level is within the limit
+// Whether to draw: the Display switch is on, the data is loaded and some step is within the limit
 // (the slider and the twilight; the Moon can only lower it). Without the Moon up _mwDraw takes these
 // weights (_mwW) for the whole sky; with it (Atmosphere on) they are taken per pixel.
 function _mwShown() {
-  if (!_mwLevels || !document.getElementById('chkNightSkyMilkyWay').checked) return false;
+  if (!_mwMap || !document.getElementById('chkNightSkyMilkyWay').checked) return false;
   _mwLevelWeights(_nightSkySkyLimit(), _mwW);   // render-nightsky.js
   if (!_mwW.some(v => v > 0)) return false;
   const atm = _nightSkyAtmState();
@@ -218,7 +124,6 @@ function _mwDraw(ctx, w, h, M, dirAt, horizon, fish, dirAll) {
     ctx.restore();
     return;
   }
-  if (!_mwPerPixel) _mwUpdateTex(_mwW);
   const bw = Math.ceil(w / MW_BUF_PX), bh = Math.ceil(h / MW_BUF_PX);
   if (!_mwBuf.canvas) { _mwBuf.canvas = document.createElement('canvas'); _mwBuf.ctx = _mwBuf.canvas.getContext('2d'); }
   if (_mwBuf.canvas.width !== bw || _mwBuf.canvas.height !== bh || !_mwBuf.img) {
@@ -238,7 +143,7 @@ function _mwDraw(ctx, w, h, M, dirAt, horizon, fish, dirAll) {
         const y = M[1][0] * out[0] + M[1][1] * out[1] + M[1][2] * out[2];
         const z = M[2][0] * out[0] + M[2][1] * out[1] + M[2][2] * out[2];
         const r = Math.hypot(x, y, z) || 1;
-        a = _mwSample(x / r, y / r, z / r) * wgt * strength;
+        a = _mwSample(x / r, y / r, z / r, _mwPerPixel ? _mwPixW : _mwW) * wgt * strength;
         if (ext) a *= ext[Math.round(Math.max(0, Math.min(1, out[2])) * MW_EXT_N)];
       }
       d[p] = cr; d[p + 1] = cg; d[p + 2] = cb; d[p + 3] = a;
@@ -255,7 +160,7 @@ function _mwDraw(ctx, w, h, M, dirAt, horizon, fish, dirAll) {
 // degrees), so it is worked out only on a grid every MW_GRID_PX buffer pixels (24 canvas px, ~2-3°
 // in a whole-sky Planetarium) and interpolated between its nodes. A node off the sky (below the
 // horizon, outside Sky Map's circle) is left out of the interpolation. "No limit" counts as 6.5,
-// where every level shows fully.
+// where every step shows fully.
 const MW_GRID_PX = 8;
 function _mwLimitGrid(bw, bh, dirAt) {
   const gw = Math.ceil(bw / MW_GRID_PX) + 1, gh = Math.ceil(bh / MW_GRID_PX) + 1;

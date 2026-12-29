@@ -89,6 +89,7 @@ function _planetsAboveHorizon() {
     .filter(q => q.el >= 0);
 }
 function _planetDrawDot(ctx, x, y, planet, alpha) {
+  if (_nsStarsReal()) return _nsStarsPlanet(ctx, x, y, planet, alpha);   // Real world: a point with four spikes
   const r = _planetDotRadius(planet.magnitude);
   ctx.globalAlpha = alpha;
   ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2);

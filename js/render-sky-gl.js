@@ -8,8 +8,8 @@
 //  - The colour: the table fixed to the sky (_glowBuildLut) and the Moon's share on its coarse grid
 //    (_glowMoonGrid), both made on the processor; the Moon's core and the Sun's aureole stay
 //    gradients on the 2D canvas.
-//  - The Milky Way: its five levels as textures, summed by their weights in each pixel (one set of
-//    weights, or from the limit's grid with the Moon up, _mwLimitGrid), so no summed map is made.
+//  - The Milky Way: its brightness map as a texture, its five steps weighted in each pixel (one set
+//    of weights, or from the limit's grid with the Moon up, _mwLimitGrid).
 // Without WebGL 2, or while its context is lost, _skyGlGlow and _skyGlMw return null and the
 // processor draws (also with _skyGl.off = true, for comparison).
 const SKGL_PX = 1;
@@ -48,7 +48,7 @@ void main() {
   o = vec4(clamp(c / 255.0, 0.0, 1.0), 1.0);
 }`;
 const _skyGlMwFS = () => _skyGlHead() + `
-uniform sampler2D tMw, tMw5, tExt, tLimit; uniform mat3 uM; uniform vec3 uRgb; uniform float uStrength, uSlider;
+uniform sampler2D tMw, tExt, tLimit; uniform mat3 uM; uniform vec3 uRgb; uniform float uStrength, uSlider;
 uniform float uW[5]; uniform int uPerPixel, uExt;
 void main() {
   o = vec4(0.0);
@@ -69,7 +69,7 @@ void main() {
     for (int i = 0; i < 5; i++) w[i] = clamp(1.0 + (L - mag[i]) / ${MW_LEVEL_FADE.toFixed(2)}, 0.0, 1.0);
   }
   vec3 v = uM * d;
-  const ivec2 N = ivec2(${MW_TEX_W}, ${MW_TEX_H});
+  ivec2 N = textureSize(tMw, 0);
   vec2 f = vec2(atan(v.y, v.x) / 6.283185307179586, 0.5 - atan(v.z, length(v.xy)) / 3.141592653589793);
   if (f.x < 0.0) f.x += 1.0;
   f = f * vec2(N) - 0.5; f.y = clamp(f.y, 0.0, float(N.y) - 1.001);
@@ -78,13 +78,17 @@ void main() {
   for (int i = 0; i < 4; i++) {
     ivec2 q = ivec2((c.x + (i & 1) + N.x) % N.x, c.y + (i >> 1));
     float b = ((i & 1) == 1 ? k.x : 1.0 - k.x) * ((i >> 1) == 1 ? k.y : 1.0 - k.y);
-    sum += b * (dot(texelFetch(tMw, q, 0), vec4(w[0], w[1], w[2], w[3])) + texelFetch(tMw5, q, 0).r * w[4]);
+    sum += b * texelFetch(tMw, q, 0).r;
   }
-  float a = sum / 5.0 * uStrength * (th <= INNER ? 1.0 : 1.0 - (th - INNER) / (OUTER - INNER));
+  float t = 0.0;   // the steps of brightness by their weights (_mwTone)
+  for (int i = 0; i < 5; i++) t += w[i] * clamp(5.0 * sum - float(i), 0.0, 1.0);
+  float a = t / 5.0 * uStrength * (th <= INNER ? 1.0 : 1.0 - (th - INNER) / (OUTER - INNER));
   if (uExt == 1) {
     float x = clamp(d.z, 0.0, 1.0) * ${MW_EXT_N.toFixed(1)}; int i = min(int(x), ${MW_EXT_N - 1});
     a *= mix(texelFetch(tExt, ivec2(i, 0), 0).r, texelFetch(tExt, ivec2(i + 1, 0), 0).r, x - float(i));
   }
+  // half a step of noise, so the faint parts fade without contours
+  if (a > 0.0) a += (fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5) / 255.0;
   a = clamp(a, 0.0, 1.0);
   o = vec4(uRgb * a, a);
 }`;
@@ -111,7 +115,7 @@ function _skyGlInit() {
       names.forEach((n, i) => gl.uniform1i(u[n], i));
       return { pr, u, names };
     };
-    S.progs = { glow: make(_skyGlGlowFS(), ['tLut', 'tMoon']), mw: make(_skyGlMwFS(), ['tMw', 'tMw5', 'tExt', 'tLimit']) };
+    S.progs = { glow: make(_skyGlGlowFS(), ['tLut', 'tMoon']), mw: make(_skyGlMwFS(), ['tMw', 'tExt', 'tLimit']) };
     gl.bindVertexArray(gl.createVertexArray());
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
     S.tex = {}; S.keys = {};
@@ -170,13 +174,7 @@ function _skyGlGlow(s, tkey, slot, w, h, fish, dirAt) {
 function _skyGlMw(w, h, fish, dirAt, M, rgb, strength, ext) {
   const S = _skyGl, gl = _skyGlInit();
   if (!gl) return null;
-  if (S.keys.mw !== _mwLevels) {
-    const n = MW_TEX_W * MW_TEX_H, a = new Uint8Array(4 * n);
-    for (let k = 0; k < 4; k++) { const l = _mwLevels[k]; for (let i = 0; i < n; i++) a[4 * i + k] = l[i]; }
-    _skyGlTex('tMw', gl.RGBA8, MW_TEX_W, MW_TEX_H, gl.RGBA, gl.UNSIGNED_BYTE, a);
-    _skyGlTex('tMw5', gl.R8, MW_TEX_W, MW_TEX_H, gl.RED, gl.UNSIGNED_BYTE, _mwLevels[4]);
-    S.keys.mw = _mwLevels;
-  }
+  if (S.keys.mw !== _mwMap) { _skyGlTex('tMw', gl.R8, _mwMap.w, _mwMap.h, gl.RED, gl.UNSIGNED_BYTE, _mwMap.a); S.keys.mw = _mwMap; }
   const E = ext || _mwExtinctionLUT();
   if (S.keys.ext !== E) { _skyGlTex('tExt', gl.R32F, MW_EXT_N + 1, 1, gl.RED, gl.FLOAT, E); S.keys.ext = E; }
   if (_mwPerPixel) {

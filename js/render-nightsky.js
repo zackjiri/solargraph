@@ -3789,13 +3789,17 @@ function _nightSkyQuickXY(layout) {
 function _nightSkyDrawPlanetStars(ctx, layout) {
   ctx.fillStyle = _nightSkyStarColor();
   const limit = _nightSkyMagLimit(), vq = _nightSkyVisPrep();
-  const star = (mag, p) => {
+  const real = _nsStarsReal();   // Real world: points of light, render-nightsky-stars.js
+  if (real) _nsStarsPass();
+  const star = (mag, p, s) => {
     if (p.el < 0) return;
     const proj = _nightSkyPlanetProject(layout, p.az, p.el);
     if (!proj.visible) return;
+    if (real && (proj.x < -90 || proj.y < -90 || proj.x > 2 * layout.cx + 90 || proj.y > 2 * layout.cy + 90)) return;
     const em = mag + _nightSkyExtinctionMag(p.el);   // dimmed near the horizon (Real world)
     const vis = _nightSkyVisWith(vq, em, p.az, p.el);
     if (!vis) return;
+    if (real) { _nsStarsAdd(ctx, s, s.id, s.bv, proj.x, proj.y, em, vis * proj.alpha, p.el); return; }
     const r = _nightSkyStarSize(em);
     ctx.globalAlpha = _nightSkyStarAlpha(em) * _nightSkyDeepDim(mag) * vis * proj.alpha;
     ctx.beginPath();
@@ -3814,7 +3818,7 @@ function _nightSkyDrawPlanetStars(ctx, layout) {
     if (s.mag > limit) continue;
     if (near && !near(s.v || (s.v = _skyDomeUnitVecRaDec({ ra: s.raDeg, dec: s.decDeg })))) continue;
     if (quick) { const q = quick(s.v || (s.v = _skyDomeUnitVecRaDec({ ra: s.raDeg, dec: s.decDeg }))); if (q && _nightSkyFieldSkip(q[0], q[1], reach)) continue; }
-    star(s.mag, _skyStarAzEl(s.raDeg, s.decDeg, Y, Mo, D, H));
+    star(s.mag, _skyStarAzEl(s.raDeg, s.decDeg, Y, Mo, D, H), s);
   }
   // The deep catalogue's stars (up to 36,367), placed from their horizon vector (the same apparent
   // place as _skyHorizonAzEl and _nightSkyPlanetProject, without the angles in between): culled
@@ -3850,6 +3854,7 @@ function _nightSkyDrawPlanetStars(ctx, layout) {
       const em = r[1] + _nightSkyExtinctionMag(el);
       const vis = vq.s ? _nightSkyVisWith(vq, em, (Math.atan2(u0, u1) * R2D + 360) % 360, el) : (em > vq.slider ? 0 : 1);
       if (!vis) continue;
+      if (real && _nightSkyFieldLimit === null) { _nsStarsAdd(ctx, r, r[0], r[2], x, y, em, vis * pa, el); continue; }   // in a field they stay dots
       const key = Math.round(em * 100);
       let L = look.get(key);
       if (!L) look.set(key, (L = { r: _nightSkyStarSize(em), a: _nightSkyStarAlpha(em) }));
@@ -4513,7 +4518,7 @@ function _nightSkyDrawPlanetarium(ctx, w, h, fieldPass) {
   if (!fieldPass) _nsMetDrawRadiants(ctx, layout);   // render-nightsky-meteors.js
   _nightSkyPickerDrawMarker(ctx, layout);
   _nightSkyDrawCatalogFrame(ctx, layout, overlay);
-  if (!fieldPass) _nightSkyUpdateFrameThumb(layout, w, h);
+  if (!fieldPass) { _nightSkyUpdateFrameThumb(layout, w, h); _nsStarsFinish(layout, w, h); }
 }
 
 // Drag-to-look-around (mouse + touch, via Pointer Events - same setPointerCapture pattern as the
@@ -4876,7 +4881,8 @@ function drawNightSky() {
   if (typeof _nsMetReadout === 'function') _nsMetReadout();   // render-nightsky-meteors.js
   _nightSkyBortleSyncIfChanged();   // a new Location or its map tile come in: the Bortle scale row follows
   _nsWaterSync();   // render-nightsky-water.js
-  if (nightSkySubmode === 'sungraph') { if (_nsSgActive()) _nsSgDraw(); if (typeof _nsEqChips === 'function') _nsEqChips(); return; }   // render-nightsky-sungraph.js
+  _nsStarsBegin();   // render-nightsky-stars.js
+  if (nightSkySubmode === 'sungraph') { if (_nsSgActive()) _nsSgDraw(); if (typeof _nsEqChips === 'function') _nsEqChips(); _nsStarsEnd(); return; }   // render-nightsky-sungraph.js
   const cv = document.getElementById('nightSkyCanvas');
   if (!cv) return;
   const ctx = cv.getContext('2d');
@@ -4903,6 +4909,7 @@ function drawNightSky() {
     // still loading - the locked point's readout doesn't depend on it.
     if (_nightSkyPicker.lock && !_nightSkyCursorOnSky) _nightSkyPickerShowLockReadout();
   }
+  _nsStarsEnd();   // the twinkling stars over the sky just drawn
   if (nightSkyTopView === 'visualization') _nightSkyUpdateStatusPanel();
   _nightSkyUpdateMagReadout();   // the twilight limit moves with the time
   if (typeof _nsEqChips === 'function') _nsEqChips();   // the locked object's chip (render-nightsky-equipment.js)
@@ -5053,6 +5060,7 @@ document.getElementById('btnNightSkyAtmosphere').addEventListener('click', () =>
   const btn = document.getElementById('btnNightSkyAtmosphere');
   btn.classList.toggle('on', nightSkyAtmosphereOn);
   btn.setAttribute('aria-checked', String(nightSkyAtmosphereOn));
+  if (nightSkyAtmosphereOn) _nsWater.on = true;   // Real world comes with its Water (render-nightsky-water.js)
   _nsAtmCache.key = null;
   _nightSkyMagSliderReset();
   _nightSkyBortleSyncUI();

@@ -531,7 +531,7 @@ function _nsAtollInit() {
   const S = _nsWater, gl = S.gl;
   if (S.progs.land) return true;
   try {
-    const names = ['tLut', 'tMoon', 'tMw', 'tMw5', 'tProf', 'tPalm', 'tSil', 'tIsle'], Q = { asea: _nsWaterProg(_nsWaterFS(true), ['tLut', 'tMoon', 'tMw', 'tMw5', 'tW0', 'tW1', 'tW2', 'tProf', 'tSil', 'tIsle']),
+    const names = ['tLut', 'tMoon', 'tMw', 'tProf', 'tPalm', 'tSil', 'tIsle'], Q = { asea: _nsWaterProg(_nsWaterFS(true), ['tLut', 'tMoon', 'tMw', 'tW0', 'tW1', 'tW2', 'tProf', 'tSil', 'tIsle']),
       land: _nsWaterProg(_nsLandFS(), names), land2: _nsWaterProg(_nsLandFS(1), names), land3: _nsWaterProg(_nsLandFS(2), [...names, 'tPpl', 'tPplS']),
       ppl: _nsWaterProg(_nsPplFS(), []), prof: _nsWaterProg(_nsProfFS(), []), isle: _nsWaterProg(_nsIsleFS(), []), palm: _nsWaterProg(_nsPalmFS(), ['tProf']), sil: _nsWaterProg(_nsSilFS(), ['tProf', 'tPalm']) };
     _nsWaterTiles(Q.asea);

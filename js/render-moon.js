@@ -237,10 +237,10 @@ function _nightSkyDiscAboveHorizon(el, semiDeg) {
 // matter, since the field there is narrow). While Equipment shows a setup (Visual or Imaging,
 // render-nightsky-equipment.js) or a Catalog photo is presented (any: framed, calibrated, all-sky)
 // the discs keep their true size, without the minimum, so they compare honestly with the
-// eyepiece's or the sensor's field and match the photo.
+// eyepiece's or the sensor's field and match the photo. With Real world on they are always true.
 function _nightSkyPlanetDiscRadiusPx(layout, semiDeg) {
   const truePx = _nightSkyPlanet3D.FOCAL * layout.scale * semiDeg * _MOON_D2R;
-  if (_nightSkyActiveFrame || (typeof _nsEq !== 'undefined' && _nsEq.shown.length)) return truePx;
+  if (_nightSkyAtmOn() || _nightSkyActiveFrame || (typeof _nsEq !== 'undefined' && _nsEq.shown.length)) return truePx;
   return Math.max(_nightSkyBodyMinR(), truePx);
 }
 const MOON_PATH_COLOR_OUTLINE = 'rgba(0,0,0,0.85)';
@@ -751,6 +751,7 @@ function _nightSkyDrawPlanetMoon(ctx, layout) {
       _nightSkyRefrFlattening(moon.el, semi), _nightSkyUpAngle(project, moon.az, moon.el));
   } else if (typeof _glowShown === 'function' && _glowShown()) _moonDrawReal(ctx, proj.x, proj.y, r, moon, sun, project, _moonShadowOnDisc(moon, r, project));
   else _moonDrawDisc(ctx, proj.x, proj.y, r, k, _moonBrightLimbAngle(moon, sun, project), _moonShadowOnDisc(moon, r, project));
+  if (!e && _nsStarsReal()) _nsStarsMoonGlare(ctx, proj.x, proj.y, r, moon, proj.alpha);   // render-nightsky-stars.js
   ctx.restore();
 }
 // Same horizon-crossing construction as _nightSkyPlanetBuildSunPathPts, with the Moon's position,

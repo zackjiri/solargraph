@@ -12,14 +12,14 @@
 //    through the water; before it the air's haze, up to the horizon 6 km away.
 // The waves move in real time while the time plays, at any speed of Play, and stand still otherwise.
 // With Atoll on (render-nightsky-atoll.js) islets stand on it.
+// Switched on with Real world, which starts off, so the switch is not remembered.
 // Only with Real world on in the dark theme (_glowShown); under a photo laid over the sky the ground
 // stays. Without WebGL 2 or float render targets the switch is greyed.
-const NS_WATER_KEY = 'solargraphyWater', NS_WATER_WAVES_KEY = 'solargraphyWaterWaves';
+const NS_WATER_WAVES_KEY = 'solargraphyWaterWaves';
 const NS_WATER_EYE = 3, NS_WATER_STARS = 24, NS_WATER_WIND = 0.7;
 const NS_WATER_TILES = [{ N: 128, L: 131, lo: 3.6, hi: 26, rot: 0.31 }, { N: 128, L: 17.3, lo: 0.52, hi: 3.6, rot: 1.13 }, { N: 256, L: 2.77, lo: 0.03, hi: 0.52, rot: 2.21 }];
 const _nsWater = { on: false, waves: 0.6, t: 50, last: null, failed: false, gl: null, cv: null, progs: null, tex: {}, fbo: {}, keys: {}, bright: null, drawn: false, shown: '', atoll: false, atollFailed: false };
 try {
-  _nsWater.on = localStorage.getItem(NS_WATER_KEY) === '1';
   const v = parseFloat(localStorage.getItem(NS_WATER_WAVES_KEY)); if (v >= 0 && v <= 1) _nsWater.waves = v;
 } catch (e) { /* blocked: the defaults */ }
 
@@ -33,7 +33,7 @@ function _nsWaterShown() {
 const _nsWaterFS = (atoll) => `#version 300 es
 precision highp float; precision highp sampler2D;
 uniform float uPx, uH, uKInv, uT, uMss, uEye; uniform vec2 uAt; uniform vec3 uRt, uUp, uFw;
-uniform sampler2D tLut, tMoon, tMw, tMw5; uniform mat3 uM; uniform float uMwS, uDaz; uniform vec2 uSun;
+uniform sampler2D tLut, tMoon, tMw; uniform mat3 uM; uniform float uMwS, uDaz; uniform vec2 uSun;
 uniform int uFull, uMoon; uniform float uW[5];
 uniform sampler2D tW0, tW1, tW2;                 // slopes and their squares, unit variance in all
 uniform vec3 uL, uRot;                           // the tiles' sizes (m) and turns
@@ -55,7 +55,8 @@ vec3 sky(vec3 r) {   // the Planetarium's own sky in the direction r
   c = clamp(c / 255.0, 0.0, 1.0);
   if (uMwS > 0.0) {
     vec3 v = uM * r; vec2 q = vec2(atan(v.y, v.x) / (2.0 * PI), 0.5 - asin(clamp(v.z, -1.0, 1.0)) / PI);
-    float m = (dot(textureLod(tMw, q, 2.0), vec4(uW[0], uW[1], uW[2], uW[3])) + textureLod(tMw5, q, 2.0).r * uW[4]) / 5.0;
+    float b = textureLod(tMw, q, 2.5).r, m = 0.0;
+    for (int i = 0; i < 5; i++) m += uW[i] * clamp(5.0 * b - float(i), 0.0, 1.0) / 5.0;   // _mwTone
     c = mix(c, vec3(0.60, 0.74, 0.96), clamp(m * uMwS * smoothstep(0.0, 0.35, r.z), 0.0, 1.0));
   }
   return lin(c);
@@ -213,7 +214,7 @@ function _nsWaterInit() {
     const full = !!gl.getExtension('EXT_color_buffer_float');
     if (!full && !gl.getExtension('EXT_color_buffer_half_float')) throw new Error('no float render targets');
     S.gl = gl;
-    S.progs = { sea: _nsWaterProg(_nsWaterFS(), ['tLut', 'tMoon', 'tMw', 'tMw5', 'tW0', 'tW1', 'tW2']),
+    S.progs = { sea: _nsWaterProg(_nsWaterFS(), ['tLut', 'tMoon', 'tMw', 'tW0', 'tW1', 'tW2']),
       wave: _nsWaterProg(NS_WATER_WAVE_FS, ['tIn']), fft: _nsWaterProg(NS_WATER_FFT_FS, ['tIn']), out: _nsWaterProg(NS_WATER_OUT_FS, ['tIn']) };
     _nsWaterTiles(S.progs.sea);
     gl.bindVertexArray(gl.createVertexArray());
@@ -228,7 +229,7 @@ function _nsWaterInit() {
       _nsWaterTarget('tW' + n);
     });
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    for (const n of ['tMoon', 'tMw', 'tMw5']) _nsWaterTex(n, gl.RGBA8, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
+    for (const n of ['tMoon', 'tMw']) _nsWaterTex(n, gl.RGBA8, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
   } catch (e) {
     console.warn('Planetarium: no water, ' + e.message);
     S.failed = true; S.gl = null;
@@ -313,12 +314,9 @@ function _nsWaterDraw(ctx, layout, w, h, land) {
   }
   const mw = _mwShown(), W5 = [0, 0, 0, 0, 0];
   if (mw) {
-    if (S.keys.mw !== _mwLevels) {
-      const n = MW_TEX_W * MW_TEX_H, a = new Uint8Array(4 * n);
-      for (let k = 0; k < 4; k++) { const l = _mwLevels[k]; for (let i = 0; i < n; i++) a[4 * i + k] = l[i]; }
-      _nsWaterTex('tMw', gl.RGBA8, MW_TEX_W, MW_TEX_H, gl.RGBA, gl.UNSIGNED_BYTE, a, gl.REPEAT); gl.generateMipmap(gl.TEXTURE_2D);
-      _nsWaterTex('tMw5', gl.R8, MW_TEX_W, MW_TEX_H, gl.RED, gl.UNSIGNED_BYTE, _mwLevels[4], gl.REPEAT); gl.generateMipmap(gl.TEXTURE_2D);
-      S.keys.mw = _mwLevels;
+    if (S.keys.mw !== _mwMap) {
+      _nsWaterTex('tMw', gl.R8, _mwMap.w, _mwMap.h, gl.RED, gl.UNSIGNED_BYTE, _mwMap.a, gl.REPEAT); gl.generateMipmap(gl.TEXTURE_2D);
+      S.keys.mw = _mwMap;
     }
     _mwLevelWeights(Math.min(_nightSkySkyLimit(), _nightSkyAtmLimitAt([0, 0, 1])), W5);
   }
@@ -401,7 +399,6 @@ function _nsWaterSync() {
 }
 document.getElementById('btnNightSkyWater').addEventListener('click', () => {
   _nsWater.on = !_nsWater.on;
-  try { localStorage.setItem(NS_WATER_KEY, _nsWater.on ? '1' : '0'); } catch (e) { /* blocked: this page only */ }
   _nsWaterSync();
   if (nightSkyActive) drawNightSky();
 });

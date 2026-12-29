@@ -248,7 +248,7 @@ function _nsEqInShape(sh, x, y) {
 // Inside the shapes the Planetarium is drawn a second time (_nsEqDraw) with _nightSkyFieldLimit
 // set: stars (the base catalogue and, within _nsEqFieldCap, data/celestial/stars.6-8.json, 36,367 stars of mag 6.01 to 8.0
 // sorted by Dec, tools/stars-deep.py, fetched the first time it is needed), deep sky, planets, the
-// Milky Way's levels, all by the slider alone, without the Atmosphere's limit (its colour and the
+// Milky Way's steps, all by the slider alone, without the Atmosphere's limit (its colour and the
 // dimming near the horizon stay).
 const _nsEqDeep = { state: 'idle', data: null, p: null };   // state: idle | loading | ready | failed
 const NS_EQ_DEEP_FILE = 'data/celestial/stars.6-8.json';
