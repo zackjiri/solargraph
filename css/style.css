@@ -517,6 +517,12 @@
 
   .canvas-container.hidden { display: none; }
 
+  /* Split screen: a finger's drag moves the divider. Without this a touch browser takes the drag for
+     its own gesture (scroll, back) and stops or thins out the moves. Where the page itself scrolls
+     (narrow window, full layout), up and down stays the page's. */
+  .canvas-container.split-on, .canvas-container.split-on #mainCanvas { touch-action: pan-y; }
+  body.compact .canvas-container.split-on, body.compact .canvas-container.split-on #mainCanvas { touch-action: none; }
+
   /* Split handle – vertical white line */
   #splitHandle {
     position: absolute;
@@ -562,6 +568,9 @@
     box-shadow: 0 2px 12px rgba(0,0,0,0.4);
     transition: background 0.15s, border-color 0.15s, color 0.15s;
   }
+
+  /* while the divider moves: the blur of a picture redrawn under it every frame can flicker */
+  .split-drag #btnSplitInvert { -webkit-backdrop-filter: none; backdrop-filter: none; }
 
   #btnSplitInvert:hover {
     background: rgba(32,160,232,0.32);
@@ -4070,6 +4079,8 @@
   }
   #locPickCenter svg { width: 18px; height: 18px; }
   #locPickCenter:hover { color: var(--accent2); border-color: var(--accent2); }
+  /* the Earth's disc (js/render-locpick-gl.js), under the canvas with everything else */
+  #locPickGl { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
   #locPickCanvas {
     position: absolute; inset: 0; width: 100%; height: 100%;
     touch-action: none;
