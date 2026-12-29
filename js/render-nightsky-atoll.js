@@ -1,0 +1,666 @@
+// ── Night Sky Planetarium: an atoll on the open water (Display "Atoll", under Water) ──────────────
+// A ring of low islets round a lagoon with the viewer inside it, 3 m above the water, at whatever
+// place Location holds: the ring 1.9 to 2.6 km from its centre AC, and a nearer islet 100 to 200 m
+// to the north with a beach, a spit and a tongue of sand. On the tongue a telescope and a deck chair,
+// on the spit a couple looking to azimuth 75.
+//  - The sea (render-nightsky-water.js) gets a bottom: its colour by the depth, coral, the light the
+//    waves gather on the sand, foam, a lower swell, and the islets in its mirror (NS_ATOLL_*).
+//  - The land is a pass of its own over the sky and its objects (_nsAtollDraw), a ray through the
+//    ground and the palms; the telescope with the chair and the couple each once more in a small window.
+//  - Shapes that do not move are worked out once, when the atoll is first drawn: the skyline round
+//    the horizon (tProf), the near islet's map (tIsle), the palms (tPalm) and their outline (tSil).
+//  - The couple is drawn large into a picture (tPpl), then only shrunk and lit; the telescope turns
+//    about its mount's two axes to what it looks at (_nsScopeTarget).
+// Nothing of it is prepared until Atoll is on. If the graphics card refuses it, the switch greys and
+// the open water stays.
+const NS_ATOLL_KEY = 'solargraphyAtoll';
+try { _nsWater.atoll = localStorage.getItem(NS_ATOLL_KEY) === '1'; } catch (e) { /* blocked: off */ }
+function _nsAtollOn() { return _nsWater.atoll && !_nsWater.atollFailed; }
+
+// The ground: the ring, the near islet, their sand and trees, metres (x east, y north)
+const NS_ATOLL_SHAPE = `const vec2 AC = vec2(980.0, -1040.0);
+float ah(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+float an(vec2 p) { vec2 i = floor(p), f = p - i; f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(ah(i), ah(i + vec2(1, 0)), f.x), mix(ah(i + vec2(0, 1)), ah(i + vec2(1, 1)), f.x), f.y); }
+vec2 ring(vec2 P) {   // from the rim's middle (+ outside), the land's half-width there
+  vec2 q = P - AC; float r = length(q); vec2 u = q / max(r, 1.0);
+  float R = 2200.0 + 420.0 * (an(u * 1.7 + 5.0) - 0.5) + 150.0 * (an(u * 6.0 + 9.0) - 0.5);
+  float m = 0.7 * an(u * 5.3 + 2.3) + 0.3 * an(u * 15.0 + 7.1);
+  return vec2(r - R, mix(-90.0, 125.0, smoothstep(0.34, 0.6, m)));
+}
+const vec2 BC = vec2(-22.0, 150.0);   // the near islet, its beach towards the viewer
+float isle(vec2 P) {
+  vec2 e = P - BC; float q = 62.0 * (1.0 - length(e / vec2(98.0, 66.0)));
+  vec2 s0 = vec2(-62.0, -26.0), s1 = vec2(-150.0, -34.0), sd = s1 - s0; float h = clamp(dot(e - s0, sd) / dot(sd, sd), 0.0, 1.0);   // a sandbar off its western end
+  float bar = mix(12.0, 5.0, h) - length(e - s0 - sd * h + vec2(0.0, 14.0 * h * h));
+  float k = clamp(0.5 + (q - bar) / 24.0, 0.0, 1.0); q = mix(bar, q, k) + 12.0 * k * (1.0 - k);
+  s0 = vec2(-4.0, 98.0); s1 = vec2(12.0, 41.0); sd = s1 - s0; h = clamp(dot(P - s0, sd) / dot(sd, sd), 0.0, 1.0);   // a tongue of sand from the beach towards the viewer
+  bar = mix(14.0, 4.5, pow(h, 0.7)) - length(P - s0 - sd * h + vec2(9.0 * sin(h * 3.1416), 0.0));
+  k = clamp(0.5 + (q - bar) / 20.0, 0.0, 1.0); q = mix(bar, q, k) + 10.0 * k * (1.0 - k);
+  return q + 9.0 * (an(P * 0.045 + 2.0) - 0.5) + 2.2 * (an(P * 0.21) - 0.5) - 300.0 * smoothstep(230.0, 370.0, length(P));
+}
+float inland(vec2 P) { if (dot(P, P) < 1.4e5) return isle(P); vec2 g = ring(P); return max(g.y - abs(g.x) + 16.0 * (an(P * 0.021) - 0.5) + 5.0 * (an(P * 0.09) - 0.5), -1e4); }
+float sand(float q) { return q <= 0.0 ? 0.0 : 1.9 * (1.0 - exp(-q * 0.055)); }
+float ground(vec2 P) {   // height of the sand, below 0 the bottom
+  float q = inland(P); if (q > 0.0) return sand(q);
+  float d = -q, z = 1.15 * (1.0 - exp(-d / 26.0));
+  if (dot(P, P) < 1.4e5) {   // the near islet's sand runs far out under the water, with bars on it, and ends in a slope
+    float e = d + 16.0 * (an(P * 0.028 + 6.0) - 0.5) + 7.0 * (an(P * 0.11 + 1.0) - 0.5), bar = an(vec2(P.x * 0.035 + 0.5 * an(P * 0.05), P.y * 0.13));
+    float sh = 0.24 * (1.0 - exp(-d / 1.6)) + (0.05 + 0.35 * smoothstep(3.0, 26.0, d)) * smoothstep(1.0, 8.0, d) * (0.35 + 1.2 * bar);
+    z = mix(sh + 1.9 * smoothstep(9.0, 44.0, e), z, smoothstep(110.0, 170.0, d));
+  }
+  if (d < 400.0 && dot(P, P) > 1.4e5 && ring(P).x > 0.0) return -(z + 45.0 * smoothstep(110.0, 230.0, d));
+  return -(z + smoothstep(50.0, 420.0, d) * (1.6 + 6.5 * smoothstep(0.36, 0.74, 0.7 * an(P * 0.0042 + 3.0) + 0.3 * an(P * 0.013))));
+}
+float trees(vec2 P, float q) {   // the canopy over the sand
+  float v = smoothstep(9.0, 20.0, q + 7.0 * (an(P * 0.13) - 0.5));
+  if (v <= 0.0) return 0.0;
+  float c = an(P * 0.17), f = an(P * 0.52 + 4.0);
+  float palm = smoothstep(0.62, 0.9, an(P * 0.11 + 31.0));   // palms over the bushes
+  if (dot(P, P) < 1.4e5) return v * (1.0 + 2.2 * an(P * 0.05 + 9.0) + 1.9 * c + 1.1 * f + 0.7 * an(P * 1.7) + 0.4 * an(P * 4.3 + 7.0));
+  return v * (2.2 + 4.0 * an(P * 0.017 + 9.0) + 2.4 * c + 1.2 * f + 1.6 * palm);
+}
+`;
+// ... with what is read from the maps made of it
+const NS_ATOLL_WORLD = NS_ATOLL_SHAPE + `uniform sampler2D tProf; uniform vec3 uAmb, uSunL, uMoonL;
+vec3 landTint() { return vec3(0.045, 0.075, 0.025) * (uAmb + 0.35 * uSunL + 0.35 * uMoonL); }
+// how far the islets hide the sky in the direction r, seen from R metres out towards them
+float hid1(vec4 p, float el, float R) {
+  if (p.y < 1.0 || R > p.y) return 0.0;
+  float top = max(p.x * p.y + 3.0, 0.05) / max(p.y - R, 25.0);
+  return 1.0 - smoothstep(top * 0.65, top * 1.2, el);
+}
+float hidRow(float x, float el, float R, int row) {
+  float i = floor(x);
+  return mix(hid1(texelFetch(tProf, ivec2(int(i) & 4095, row), 0), el, R), hid1(texelFetch(tProf, ivec2((int(i) + 1) & 4095, row), 0), el, R), x - i);
+}
+float drop(float t) { return t * t / 1.46e7; }
+// coconut palms: a ray at height a + b t over the distance t; row 0 the ring's, 1 the near islet's.
+// (crown 1, trunk 0, nut 0.5; distance; tone; 1 where one stands)
+uniform sampler2D tPalm, tSil, tIsle;
+vec4 isleT(vec2 P) { vec2 q = (P - vec2(-210.0, -60.0)) / vec2(360.0, 300.0); return any(greaterThan(abs(q - 0.5), vec2(0.498))) ? vec4(-1e4, 0.0, 0.0, 0.0) : textureLod(tIsle, q, 0.0); }
+float groundT(vec2 P) { vec4 m = isleT(P); return m.x > -999.0 ? m.a : ground(P); }
+vec4 palms(vec2 er, float a, float b, float px, int row) {
+  bool nr = row == 1; float N = nr ? 130.0 : 900.0, x = fract(atan(er.x, er.y) / (2.0 * PI)) * N; int side = nr ? 2 : 1, nf = nr ? 19 : 12, i0 = int(floor(x)), Ni = int(N);
+  for (int dp = 0; dp < (nr ? 5 : 2); dp++) {
+    vec4 best = vec4(0.0); float key = -1e3;
+    for (int j = -side; j <= side; j++) {
+      int i = (i0 + j + Ni) % Ni, line = i + Ni * dp + (nr ? 0 : 650);
+      vec4 A = texelFetch(tPalm, ivec2(0, line), 0); if (A.y < 1.0) continue;   // offset in its cell, distance, height, lean
+      float t = A.y, da = x - float(i) - A.x; da -= N * floor(da / N + 0.5);
+      vec2 q = vec2(da / N * 2.0 * PI * t, a + t * b - drop(t)); float H = A.z;
+      if (abs(q.x - 0.5 * A.w) > 5.6 + 0.5 * abs(A.w)) continue;
+      vec4 B = texelFetch(tPalm, ivec2(1, line), 0); q.y -= B.z;   // two numbers of its own, the ground
+      if (q.y < 0.0 || q.y > H + 5.0) continue;
+      float lean = A.w + 0.12 * sin(uT * 0.9 + B.x * 40.0), fat = 0.3 * t * px;
+      float y = q.y / H, cx0 = lean * y * y, tw = 0.13 + 0.10 * (1.0 - y) + 0.12 * exp(-q.y * 2.5) + fat * 0.4;
+      if (y < 1.0 && abs(q.x - cx0) < tw && key < -0.2) { best = vec4(0.0, t, clamp(0.5 + 0.4 * (q.x - cx0) / tw + 0.25 * sin(q.y * 26.0) * exp(-t * px * 25.0) + 0.3 * (B.x - 0.5), 0.0, 1.0), 1.0); key = -0.2; }
+      vec2 e = q - vec2(lean, H); if (dot(e, e) > 34.0) continue;
+      vec2 cn = vec2(abs(e.x + 0.05) - 0.17, e.y + 0.32); if (dot(cn, cn) < 0.025 && key < 0.1) { best = vec4(0.5, t, B.y, 1.0); key = 0.1; }
+      for (int f = 0; f < nf; f++) {
+        vec4 F = texelFetch(tPalm, ivec2(2 + f, line), 0);   // reach, rise, droop, towards the viewer
+        float u = e.x / F.x; if (u < 0.0 || u > 1.0 || F.w < key) continue;
+        float dy = e.y - F.y * u + F.z * u * u, w = 0.85 * sin(3.1416 * min(u * 0.83 + 0.13, 1.0)) + 0.03;
+        if (dy > 0.22 * w + fat || dy < -w - fat) continue;
+        float hf = fract(F.x * 9.7), v = abs(dy) / w, s = abs(fract((u * 4.1 - 0.45 * dy) * 6.5 + hf) - 0.5) * 2.0;   // the leaflets, apart towards their ends
+        if (abs(dy) > 0.035 && s > mix(1.0 - 0.72 * v, 1.0, smoothstep(0.03, 0.11, t * px))) continue;
+        best = vec4(1.0, t, clamp(0.42 + 0.3 * hf + 0.085 * F.y + 0.3 * dy + (abs(dy) < 0.035 ? 0.25 : 0.0), 0.0, 1.0), 1.0); key = F.w;
+      }
+    }
+    if (best.a > 0.0) return best;
+  }
+  return vec4(0.0);
+}
+float hid(vec3 r, float R) {
+  if (r.z < -0.02 || r.z > 0.5) return 0.0;   // below the horizon (no Moon) or far above the trees
+  float hl = max(length(r.xy), 1e-4), x = fract(atan(r.x, r.y) / (2.0 * PI)) * 4096.0 - 0.5, el = r.z / hl;
+  float h = max(hidRow(x, el, R, 0), hidRow(x, el, R, 1));
+  float tn = texelFetch(tProf, ivec2(int(x + 0.5) & 4095, 1), 0).z;
+  if (R < 150.0) h = max(h, textureLod(tSil, vec2((x + 0.5) / 4096.0, clamp((max(tn, 95.0) + 8.0 - R) * el / 20.0, 0.004, 0.996)), 0.0).r);
+  return h;
+}
+`;
+// In the sea's own shader: the bottom, and the foam
+const NS_ATOLL_BED = `  // the light coming up through the water: from the sandy bottom through its depth, and from the water itself
+  float tilt = dot(sl, vec2(0.8, 0.6)) / sqrt(uMss + 1e-5), gr = groundT(P), Dp = max(-gr, 0.02);
+  float st = sqrt(max(1.0 - V.z * V.z, 0.0)) / 1.33, ct = sqrt(1.0 - st * st), foot = px * sl2 / uEye;
+  vec2 Pb = P + er * Dp * st / ct - sl * Dp * 0.4;
+  float D2 = max(-groundT(Pb), 0.02), near = exp(-foot * 1.5), nite = smoothstep(0.0, 0.01, uMoonL.g);
+  float co = 0.5 * an(Pb * 0.075 + 11.0) + 0.5 * an(Pb * 0.24 + 3.0) + 0.25 * (an(Pb * 1.3) - 0.5) * near;
+  co = smoothstep(0.62, 0.76, co) * smoothstep(0.36, 0.6, an(Pb * 0.011 + 21.0)) * smoothstep(0.7, 1.6, D2) * (1.0 - smoothstep(14.0, 25.0, D2));   // coral heads
+  vec3 alb = mix(mix(vec3(0.88, 0.76, 0.56), vec3(0.76, 0.72, 0.63), smoothstep(0.3, 1.2, D2)) * (0.88 + 0.24 * an(Pb * 0.35)), vec3(0.20, 0.17, 0.09) * (0.6 + 0.9 * an(Pb * 2.1)), 0.9 * co);
+  vec2 cp = Pb * 2.3; float ca = 0.0;   // the light gathered by the waves on the bottom
+  if (near > 0.02) { vec2 w1 = vec2(an(cp + uT * 0.35), an(cp + 17.0 - uT * 0.3)) * 1.6;
+    float a1 = 1.0 - abs(2.0 * an(cp * 1.1 + w1 + uT * 0.22) - 1.0), a2 = 1.0 - abs(2.0 * an(cp.yx * 1.4 - w1 - uT * 0.27) - 1.0); ca = (pow(a1 * a2, 4.0) * 1.7 - 0.18) * near * exp(-D2 * 0.2) * (1.0 - 0.7 * nite); }
+  vec3 Tr = exp(-vec3(0.36, 0.046, 0.021) * D2 * (1.0 + 1.0 / ct));
+  vec3 body = 0.8 * alb * (uAmb + (uSunL * max(uSunV.z, 0.0) + uMoonL * max(uMoonV.z, 0.0)) * (1.0 + ca)) * Tr;
+  body += uBody * (0.72 + 0.56 * g) * exp(0.2 * tilt * smoothstep(0.0, 0.002, uMss)) * (1.0 - Tr);
+  body = mix(body, dot(body, vec3(0.3, 0.5, 0.2)) * vec3(0.72, 0.95, 1.25), 0.8 * nite);   // colours fade to the eye at night
+  vec3 lt = landTint();
+`;
+const NS_ATOLL_FOAM = `  // foam: the ocean breaking on the outer reef, a thin line on the beaches
+  vec2 rg = ring(P); float od = abs(rg.x) - rg.y;
+  float fo = rg.x > 0.0 ? smoothstep(95.0, 130.0, od) * (1.0 - smoothstep(160.0, 215.0, od)) * smoothstep(0.42, 0.62, an(vec2(dot(P, vec2(0.02, 0.013)), od * 0.05 + uT * 0.12)) * 0.6 + 0.4 * an(P * 0.11 + uT * 0.2)) : 0.0;
+  fo = max(fo, 0.6 * (1.0 - smoothstep(0.03, 0.16, Dp + 0.05 * sin(uT * 0.8 + an(P * 0.05) * 9.0))));
+  c = mix(c, vec3(0.8) * (uAmb + (0.06 + 0.74 * smoothstep(0.0, 0.45, uSunV.z)) * uSunL + uMoonL), fo * 0.85);
+`;
+// The islets: a ray through the ring's band against the canopy; drawn over the sky, the Sun and the stars
+// things: 1 with the telescope and the chair, 2 with the couple
+const _nsLandFS = (things) => { const f = _nsWaterFS(true).replace('es', 'es' + (things ? '\n#define THINGS' : '') + (things === 2 ? '\n#define PEOPLE' : '')); return f.slice(0, f.indexOf('// the glitter of a light from L')) + `
+float top(vec2 P, float q) { return sand(q) + trees(P, q); }
+float marchN(vec2 er, float sp, float ta, float tb) {
+  float t = ta, dt = (tb - ta) / 120.0, z; bool hit = false;
+  for (int i = 0; i < 120; i++, t += dt) { z = uEye + t * sp; if (z > 9.0 && sp > 0.0) break; bool end = z < 0.0; if (end) { dt -= t + uEye / sp; t = -uEye / sp; z = 0.0; } vec4 m = isleT(er * t); if (m.x > 0.0 && z < m.y) { hit = true; break; } if (end) break; }
+  if (!hit) return -1.0;
+  float a = t - dt, e = t;
+  for (int i = 0; i < 7; i++) { float m = 0.5 * (a + e); vec4 k = isleT(er * m); if (k.x > 0.0 && uEye + m * sp < k.y) e = m; else a = m; }
+  return e;
+}
+float march(vec2 er, float sp, float ta, float tb, int n) {
+  float t = ta, dt = (tb - ta) / float(n), z; bool hit = false;
+  for (int i = 0; i < n; i++, t += dt) {
+    z = uEye + t * sp - drop(t); if (z < 0.0) break; if (z > 13.0) { if (sp > 0.0) break; continue; }
+    float q = inland(er * t); if (q > 0.0 && z < top(er * t, q)) { hit = true; break; }
+  }
+  if (!hit) return -1.0;
+  float a = t - dt, e = t;
+  for (int i = 0; i < 7; i++) { float m = 0.5 * (a + e), q = inland(er * m); if (q > 0.0 && uEye + m * sp - drop(m) < top(er * m, q)) e = m; else a = m; }
+  return e;
+}
+#ifdef THINGS
+// at the tip of the sand, in their real size: a refractor on an equatorial mount set to the latitude, and a wooden beach chair
+uniform vec3 uScA, uScD, uScT, uScE;   // the mount's polar and declination axes, the tube, its eyepiece
+#ifdef PEOPLE
+const vec2 OS = vec2(58.74, 120.44), OC = OS, CF = vec2(0.4384, 0.8988);   // a couple on the farther spit, at azimuth 26; CF: the way we look at them
+const vec2 PF = vec2(0.96593, 0.25882);   // the way they look: azimuth 75
+uniform vec2 uVD;   // the way their picture is taken; for the shadow the Sun's azimuth
+const float TA = 132.0, TB = 136.5;
+#else
+const vec2 OS = vec2(6.4, 49.0), OC = vec2(4.7, 48.4), CF = vec2(-0.9, -0.436);   // where they stand, where the chair looks
+const float TA = 46.8, TB = 51.0;
+#endif
+float bx(vec3 p, vec3 b) { vec3 q = abs(p) - b; return length(max(q, 0.0)) + min(max(q.x, max(q.y, q.z)), 0.0); }
+float cp(vec3 p, vec3 a, vec3 b, float r) { vec3 d = b - a; p -= a; return length(p - d * clamp(dot(p, d) / dot(d, d), 0.0, 1.0)) - r; }
+float cy(vec3 p, vec3 a, vec3 b, float r) { vec3 d = b - a; float l = length(d); d /= l; p -= a; float h = dot(p, d); vec2 q = vec2(length(p - d * h) - r, abs(h - 0.5 * l) - 0.5 * l); return min(max(q.x, q.y), 0.0) + length(max(q, 0.0)); }
+vec2 mn(vec2 a, float d, float m) { return d < a.x ? vec2(d, m) : a; }
+vec2 scope(vec3 p) {   // (distance, 1 white, 2 black, 3 steel)
+  vec2 h = vec2(1e3, 0.0); vec3 C = vec3(0.0, 0.0, 1.10), J = C + uScA * 0.24, T = J + uScD * 0.225, e = uScE;
+  for (int i = 0; i < 3; i++) { float a = 0.4 + 2.0944 * float(i); vec2 f = vec2(cos(a), sin(a)); h = mn(h, cp(p, vec3(f * 0.06, 0.93), vec3(f * 0.50, 0.0), 0.021), 3.0); }
+  h = mn(h, cy(p, vec3(0, 0, 0.47), vec3(0, 0, 0.485), 0.19), 2.0);
+  h = mn(h, cy(p, vec3(0, 0, 0.90), vec3(0, 0, 1.05), 0.06), 2.0);
+  h = mn(h, cy(p, C - uScA * 0.12, C + uScA * 0.205, 0.052), 1.0);
+  h = mn(h, cy(p, J - uScD * 0.10, J + uScD * 0.13, 0.044), 1.0);
+  h = mn(h, cp(p, J - uScD * 0.10, J - uScD * 0.46, 0.010), 3.0);
+  h = mn(h, cy(p, J - uScD * 0.29, J - uScD * 0.35, 0.062), 2.0); h = mn(h, cy(p, J - uScD * 0.37, J - uScD * 0.43, 0.062), 2.0);
+  h = mn(h, cy(p, T - uScT * 0.15 - uScD * 0.075, T + uScT * 0.15 - uScD * 0.075, 0.018), 2.0);
+  h = mn(h, cy(p, T - uScT * 0.42, T + uScT * 0.36, 0.055), 1.0);
+  h = mn(h, cy(p, T + uScT * 0.33, T + uScT * 0.56, 0.068), dot(p - T, uScT) > 0.552 && length(p - T - uScT * dot(p - T, uScT)) < 0.058 ? (uSunV.z > 0.0 && dot(uSunV, uScT) > 0.9990 ? 6.0 : 2.0) : 1.0);   // on the Sun with a filter before the lens
+  h = mn(h, cy(p, T - uScT * 0.13, T - uScT * 0.10, 0.066), 2.0); h = mn(h, cy(p, T + uScT * 0.10, T + uScT * 0.13, 0.066), 2.0);
+  h = mn(h, cy(p, T - uScT * 0.42, T - uScT * 0.56, 0.032), 2.0);
+  h = mn(h, cy(p, T - uScT * 0.58 - e * 0.02, T - uScT * 0.58 + e * 0.10, 0.021), 2.0);
+  h = mn(h, cy(p, T - uScT * 0.34 + e * 0.095, T - uScT * 0.14 + e * 0.095, 0.017), 2.0);
+  return h;
+}
+float rail(vec3 m, float x, vec2 a, vec2 b) { vec2 d = b - a, q = m.yz - a; float l = length(d); d /= l; return bx(vec3(m.x - x, dot(q, d) - 0.5 * l, dot(q, vec2(-d.y, d.x))), vec3(0.012, 0.5 * l + 0.012, 0.022)) - 0.003; }
+vec2 chair(vec3 p) {   // a deck chair: x across, y forward, z up; two crossed frames and a prop, the canvas hung loosely between them (4 wood, 5 canvas)
+  vec3 m = vec3(abs(p.x), p.yz); const vec2 T = vec2(-0.56, 0.96), F = vec2(0.44, 0.02), G = vec2(0.50, 0.43), B = vec2(-0.54, 0.02);
+  float h = min(rail(m, 0.300, F, T), rail(m, 0.268, B, G));
+  h = min(h, rail(m, 0.330, vec2(-0.21, 0.63), vec2(-0.50, 0.05)));
+  h = min(h, bx(vec3(p.x, p.yz - T), vec3(0.30, 0.013, 0.013)) - 0.004); h = min(h, bx(vec3(p.x, p.yz - G), vec3(0.27, 0.013, 0.013)) - 0.004);
+  h = min(h, bx(vec3(p.x, p.yz - mix(F, T, 0.07)), vec3(0.30, 0.010, 0.016))); h = min(h, bx(vec3(p.x, p.yz - mix(B, G, 0.05)), vec3(0.33, 0.010, 0.016)));
+  h = min(h, bx(vec3(m.x - 0.32, p.yz - vec2(-0.21, 0.63)), vec3(0.030, 0.008, 0.008)));   // the prop turns on a bolt at each side, nothing across the back
+  float k = m.x / 0.235; vec2 q = p.yz + vec2(0.0, 0.022 * (1.0 - min(k * k, 1.0)) * smoothstep(1.0, 0.5, p.z)), a = T; float c = 1e3;   // the canvas also gives a little in its middle
+  for (int i = 1; i <= 10; i++) { float s = float(i) / 10.0; vec2 b = mix(mix(T, vec2(-0.10, -0.20), s), mix(vec2(-0.10, -0.20), G, s), s), d = b - a, w = q - a; c = min(c, length(w - d * clamp(dot(w, d) / dot(d, d), 0.0, 1.0))); a = b; }
+  vec2 e = vec2(c - 0.003, m.x - 0.235);
+  return mn(vec2(h, 4.0), 0.92 * (min(max(e.x, e.y), 0.0) + length(max(e, 0.0))), 5.0);
+}
+#ifdef PEOPLE
+float cn(vec3 p, vec3 a, vec3 b, float ra, float rb) { vec3 d = b - a; p -= a; float h = clamp(dot(p, d) / dot(d, d), 0.0, 1.0); return length(p - d * h) - mix(ra, rb, h); }
+float sm(float a, float b, float k) { float h = max(k - abs(a - b), 0.0) / k; return min(a, b) - h * h * k * 0.25; }
+float el3(vec3 p, vec3 c, vec3 e) { p -= c; float k = length(p / e); return k < 1e-3 ? -min(e.x, min(e.y, e.z)) : k * (k - 1.0) / length(p / (e * e)); }
+// x to the right, y the way they look, z up, the feet a little under the sand
+// 10 his skin, 11 her skin, 12 blue shirt, 13 black top, 14 navy shorts, 15 her swim bottoms, 16 hair, 17 black gear, 18 lenses, 19 stubble, 20 grey metal, 21 red ring
+float fold(vec2 q) { return an(q) - 0.5 + 0.5 * (an(q * 2.3 + 7.0) - 0.5); }
+float fing(vec3 p, vec3 a, vec3 b, float r, float s) { float d = 1e3; for (int i = 0; i < 4; i++) { vec3 o = vec3(0.0, s * float(i), 0.0); d = min(d, cp(p, a + o, b + o, r)); } return d; }
+float arm(vec3 p, vec3 S, vec3 E, vec3 W, float k) {   // upper arm, forearm with its muscle, the elbow
+  float d = sm(cn(p, S, E, 0.050 * k, 0.040 * k), cn(p, E, W, 0.040 * k, 0.026 * k), 0.02);
+  d = sm(d, el3(p, mix(S, E, 0.55) + vec3(0.0, -0.010, 0.0), vec3(0.046, 0.052, 0.10) * k), 0.03);
+  return sm(d, el3(p, mix(E, W, 0.27), vec3(0.043, 0.046, 0.088) * k), 0.03);
+}
+float leg(vec3 m, float x, float zk, float k) {   // below the hip: thigh, the hollow of the knee, the two heads of the calf, tendon, heel
+  float d = cn(m, vec3(0.9 * x, 0.0, zk + 0.38), vec3(x, 0.012, zk), 0.086 * k, 0.054 * k);
+  d = sm(d, cn(m, vec3(x, 0.0, zk), vec3(x + 0.004, -0.012, 0.09), 0.052 * k, 0.030 * k), 0.03);
+  d = sm(d, el3(m, vec3(x - 0.018, -0.026, zk - 0.13), vec3(0.036, 0.044, 0.105) * k), 0.025);
+  d = sm(d, el3(m, vec3(x + 0.017, -0.024, zk - 0.115), vec3(0.034, 0.042, 0.095) * k), 0.025);
+  d = sm(d, cp(m, vec3(x + 0.003, -0.036, 0.20), vec3(x + 0.004, -0.050, 0.05), 0.011 * k), 0.025);
+  d = sm(d, el3(m, vec3(x + 0.004, -0.044, 0.040), vec3(0.033, 0.038, 0.042) * k), 0.02);
+  d = sm(d, el3(m, vec3(x + 0.034 * k, -0.004, 0.085), vec3(0.012)), 0.02);
+  return sm(d, cn(m, vec3(x + 0.004, -0.02, 0.045), vec3(x + 0.024, 0.15, 0.012), 0.036 * k, 0.030 * k), 0.02);
+}
+float shades(vec3 m, vec3 c) {   // sunglasses
+  float d = el3(m, c, vec3(0.029, 0.012, 0.022)); d = min(d, cp(m, vec3(0.0, c.y + 0.012, c.z + 0.010), c + vec3(-0.02, 0.006, 0.010), 0.0035));
+  return min(d, cp(m, c + vec3(0.026, -0.004, 0.010), vec3(0.079, 0.020, c.z + 0.008), 0.0035));
+}
+vec2 man(vec3 p) {
+  vec3 m = vec3(abs(p.x), p.yz), q = vec3(p.x, p.y * 1.45, p.z); vec2 h;
+  vec3 HL = vec3(-0.312, 0.05, 0.835), HR = vec3(0.350, 0.14, 0.822);
+  float d = max(leg(m, 0.116, 0.50, 1.04), p.z - 0.80), bk = smoothstep(0.02, -0.06, p.y);
+  d = min(d, sm(cn(p, vec3(0.0, 0.0, 1.44), vec3(0.0, 0.015, 1.64), 0.064, 0.057), cn(m, vec3(0.02, -0.015, 1.52), vec3(0.11, -0.005, 1.455), 0.040, 0.030), 0.04));
+  d = min(d, arm(p, vec3(-0.215, 0.0, 1.40), vec3(-0.282, -0.032, 1.125), HL + vec3(0.0, -0.01, 0.065), 1.05));
+  d = min(d, arm(p, vec3(0.215, 0.0, 1.40), vec3(0.285, -0.032, 1.125), HR + vec3(-0.012, -0.01, 0.060), 1.05));
+  d = min(d, sm(el3(p, HL, vec3(0.022, 0.040, 0.048)), fing(p, HL + vec3(-0.004, -0.028, -0.025), HL + vec3(0.016, -0.024, -0.072), 0.0092, 0.0185), 0.012));
+  d = min(d, sm(el3(p, HR, vec3(0.021, 0.040, 0.046)), fing(p, HR + vec3(0.006, -0.030, -0.018), HR + vec3(0.050, -0.026, -0.042), 0.0090, 0.0190), 0.010));
+  h = vec2(d, 10.0);
+  float hd = sm(el3(p, vec3(0.0, 0.012, 1.725), vec3(0.076, 0.094, 0.103)), el3(p, vec3(0.0, 0.035, 1.665), vec3(0.064, 0.072, 0.072)), 0.03);
+  hd = sm(hd, cn(p, vec3(0.0, 0.100, 1.722), vec3(0.0, 0.122, 1.684), 0.009, 0.013), 0.022); hd = sm(hd, el3(p, vec3(0.0, 0.082, 1.612), vec3(0.028, 0.026, 0.022)), 0.03); hd = sm(hd, cp(p, vec3(-0.032, 0.092, 1.737), vec3(0.032, 0.092, 1.737), 0.009), 0.02);   // nose, chin, brow
+  hd += 0.0022 * bk * (exp(-pow((p.z - 1.648) / 0.006, 2.0)) + exp(-pow((p.z - 1.622) / 0.006, 2.0)));   // the folds of the nape
+  float ear = max(el3(m, vec3(0.081, 0.006, 1.700), vec3(0.013, 0.021, 0.034)), -el3(m, vec3(0.092, -0.002, 1.702), vec3(0.008, 0.012, 0.022)));
+  h = mn(h, hd, 19.0); h = mn(h, ear, 10.0); h = mn(h, shades(m, vec3(0.034, 0.102, 1.712)), 17.0);
+  float s = cn(q, vec3(0.0, 0.0, 0.94), vec3(0.0, 0.0, 1.31), 0.182, 0.196) * 0.75;
+  s = sm(s, cn(p, vec3(-0.160, 0.0, 1.420), vec3(0.160, 0.0, 1.420), 0.064, 0.064), 0.10);
+  s = sm(s, el3(m, vec3(0.085, -0.092, 1.315), vec3(0.062, 0.040, 0.095)), 0.05); s = sm(s, el3(m, vec3(0.080, 0.098, 1.305), vec3(0.075, 0.038, 0.065)), 0.05);
+  s = sm(s, max(cn(m, vec3(0.205, -0.004, 1.392), vec3(0.274, -0.030, 1.17), 0.073, 0.078), 1.205 - p.z + 0.35 * (m.x - 0.26)), 0.03);
+  s += 0.007 * bk * exp(-pow(p.x / 0.022, 2.0)) * smoothstep(1.0, 1.15, p.z);   // the spine
+  s += 0.013 * fold(vec2(p.x * 5.0 + 1.3 * m.x * 6.0, p.z * 9.0 + m.x * 14.0)) * smoothstep(1.35, 1.02, p.z) + 0.006 * fold(p.xz * vec2(16.0, 7.0) + 3.0);
+  s = max(s, 0.880 - p.z + 0.003 * sin(p.x * 17.0)); s = max(s, -(length(vec2(p.x, p.y * 1.1) - vec2(0.0, 0.012)) - 0.066 + 0.35 * (1.50 - p.z)));
+  h = mn(h, s, 12.0);
+  float b = min(cn(m, vec3(0.090, 0.0, 0.88), vec3(0.120, 0.008, 0.55), 0.108, 0.100), cn(q, vec3(0.0, 0.0, 0.86), vec3(0.0, 0.0, 0.95), 0.172, 0.158) * 0.75);
+  b = sm(b, el3(m, vec3(0.072, -0.060, 0.865), vec3(0.078, 0.066, 0.080)), 0.05);
+  b += 0.014 * fold(vec2(p.x * 13.0, p.z * 6.0 + m.x * 9.0)) + 0.003 * exp(-pow((p.z - 0.555) / 0.004, 2.0));
+  h = mn(h, max(b, max(0.535 - p.z, p.z - 0.888)), 14.0);
+  h = mn(h, min(cp(m, vec3(0.004, 0.128, 0.872), vec3(0.016, 0.128, 0.800), 0.0035), 1e3), 22.0);   // the string of the shorts
+  vec3 w = p - HL - vec3(0.0, -0.008, 0.062); h = mn(h, max(abs(length(w.xy) - 0.031) - 0.004, abs(w.z) - 0.007), 17.0);   // a wrist band
+  vec3 g = p - HL - vec3(0.010, 0.0, -0.115);   // swimming goggles by their strap
+  h = mn(h, max(abs(length(g.yz * vec2(1.7, 1.0)) - 0.062) - 0.003, abs(g.x) - 0.005) * 0.6, 17.0);
+  vec3 e = vec3(g.x, abs(g.y) - 0.036, g.z + 0.066); h = mn(h, el3(e, vec3(0.0), vec3(0.019, 0.031, 0.021)), 17.0); h = mn(h, el3(e, vec3(0.0), vec3(0.022, 0.025, 0.015)), 18.0);
+  return h;
+}
+vec2 woman(vec3 p) {
+  vec3 m = vec3(abs(p.x), p.yz), q = vec3(p.x, p.y * 1.35, p.z); vec2 h;
+  vec3 HL = vec3(-0.327, -0.10, 0.807), HR = vec3(0.285, 0.07, 0.84);
+  float d = sm(leg(m, 0.090, 0.47, 0.935), el3(m, vec3(0.089, 0.006, 0.645), vec3(0.071, 0.073, 0.170)), 0.03), bk = smoothstep(0.02, -0.06, p.y);
+  d = sm(d, cn(q, vec3(0.0, -0.004, 0.87), vec3(0.0, 0.0, 1.05), 0.162, 0.121) * 0.78, 0.05);
+  d += 0.004 * bk * exp(-pow(p.x / 0.014, 2.0)) * smoothstep(0.95, 1.0, p.z);
+  d = min(d, sm(cn(p, vec3(0.0, 0.0, 1.34), vec3(0.0, 0.014, 1.51), 0.044, 0.040), cn(m, vec3(0.01, -0.01, 1.40), vec3(0.08, 0.0, 1.35), 0.030, 0.026), 0.04));
+  d = min(d, arm(p, vec3(-0.165, 0.0, 1.30), vec3(-0.245, -0.032, 1.055), HL + vec3(0.012, -0.01, 0.052), 0.875));
+  d = min(d, arm(p, vec3(0.165, 0.0, 1.30), vec3(0.250, -0.042, 1.050), HR + vec3(-0.004, -0.02, 0.050), 0.875));
+  d = min(d, sm(el3(p, HL, vec3(0.018, 0.034, 0.040)), fing(p, HL + vec3(-0.005, -0.017, -0.012), HL + vec3(-0.046, -0.014, -0.034), 0.0076, 0.0180), 0.010));
+  d = min(d, sm(el3(p, HR, vec3(0.019, 0.034, 0.040)), fing(p, HR + vec3(0.004, -0.024, -0.020), HR + vec3(0.034, -0.018, -0.052), 0.0078, 0.0160), 0.010));
+  h = vec2(d, abs(p.x) < 0.22 && p.z < 0.900 + 0.16 * m.x && p.z > 0.770 + 0.86 * max(m.x - 0.025, 0.0) ? 15.0 : 11.0);
+  { float f = el3(p, vec3(0.0, 0.032, 1.572), vec3(0.066, 0.080, 0.100)); f = sm(f, cn(p, vec3(0.0, 0.106, 1.580), vec3(0.0, 0.122, 1.552), 0.007, 0.010), 0.018); f = sm(f, el3(p, vec3(0.0, 0.082, 1.488), vec3(0.021, 0.021, 0.018)), 0.03);
+    h = mn(h, f, 11.0); h = mn(h, shades(m, vec3(0.032, 0.104, 1.577)), 17.0); } h = mn(h, el3(m, vec3(0.072, 0.012, 1.560), vec3(0.009, 0.016, 0.027)), 11.0);
+  float s = cn(q, vec3(0.0, 0.0, 1.01), vec3(0.0, 0.0, 1.23), 0.130, 0.156) * 0.78;
+  s = sm(s, cn(p, vec3(-0.122, 0.0, 1.318), vec3(0.122, 0.0, 1.318), 0.050, 0.050), 0.08);
+  s = sm(s, el3(m, vec3(0.066, -0.076, 1.235), vec3(0.046, 0.030, 0.075)), 0.04); s = sm(s, el3(m, vec3(0.062, 0.088, 1.205), vec3(0.062, 0.050, 0.060)), 0.06);
+  s = sm(s, max(cn(m, vec3(0.160, -0.003, 1.296), vec3(0.234, -0.028, 1.12), 0.061, 0.066), 1.165 - p.z + 0.35 * (m.x - 0.21)), 0.03);
+  s += 0.005 * bk * exp(-pow(p.x / 0.018, 2.0)) + 0.012 * fold(vec2(p.x * 7.0 + m.x * 5.0, p.z * 13.0 + m.x * 12.0)) * smoothstep(1.32, 1.05, p.z);
+  s = max(s, 1.012 - p.z); s = max(s, -(length(p.xy - vec2(0.0, 0.01)) - 0.075 + 0.6 * (1.385 - p.z)));
+  h = mn(h, s, 13.0);
+  h = mn(h, cp(m, vec3(0.0, -0.045, 1.418), vec3(0.052, -0.006, 1.385), 0.0045), 13.0);
+  float a = atan(p.x, -p.y - 0.01), k = el3(p, vec3(0.0, 0.010, 1.592), vec3(0.077, 0.088, 0.100)) + 0.0022 * sin(a * 34.0 + p.z * 24.0) + 0.002 * sin(a * 13.0);   // combed up into a bun
+  vec3 u = p - vec3(0.004, -0.028, 1.718); float bun = el3(u, vec3(0.0), vec3(0.054, 0.050, 0.044)) + 0.0045 * sin(4.0 * atan(u.x, u.z) + 95.0 * length(u.xz)) + 0.004 * fold(u.xz * 45.0);
+  k = sm(k, bun, 0.012);
+  k = min(k, min(cp(p, vec3(0.030, -0.052, 1.520), vec3(0.034, -0.050, 1.475), 0.0020), cp(p, vec3(-0.038, -0.046, 1.520), vec3(-0.041, -0.044, 1.485), 0.0018)));
+  k = min(k, min(cp(p, vec3(0.045, -0.03, 1.74), vec3(0.064, -0.03, 1.735), 0.0016), cp(p, vec3(-0.04, -0.03, 1.745), vec3(-0.056, -0.03, 1.748), 0.0016)));
+  h = mn(h, k * 0.8, 16.0);
+  vec3 w = p - HL - vec3(0.010, -0.008, 0.050); h = mn(h, max(abs(length(w.xy) - 0.024) - 0.003, abs(w.z) - 0.005), 17.0);
+  vec3 c = p - HR - vec3(0.035, 0.02, -0.075); c.xy = vec2(0.5 * c.x - 0.866 * c.y, 0.866 * c.x + 0.5 * c.y); c /= 0.84; vec3 c0 = c; c.yz = vec2(0.866 * c.y - 0.5 * c.z, 0.5 * c.y + 0.866 * c.z);   // a large camera with a tele lens, held by its grip
+  float cb = length(c - vec3(0.0, 0.08, 0.0)) - 0.24;
+  if (cb > 0.05) h = mn(h, cb * 0.84, 17.0); else {
+    h.x /= 0.84;
+    h = mn(h, bx(c, vec3(0.066, 0.028, 0.046)) - 0.008, 17.0); h = mn(h, bx(c - vec3(-0.056, 0.022, -0.004), vec3(0.012, 0.022, 0.040)) - 0.008, 17.0);
+    h = mn(h, bx(c - vec3(0.0, 0.004, 0.064), vec3(0.022, 0.026, 0.014)) - 0.006, 17.0); h = mn(h, cy(c, vec3(0.045, 0.0, 0.050), vec3(0.045, 0.0, 0.066), 0.012), 20.0);
+    h = mn(h, bx(c - vec3(0.0, -0.036, -0.004), vec3(0.036, 0.002, 0.026)), 18.0);
+    h = mn(h, cy(c, vec3(0.0, 0.03, 0.0), vec3(0.0, 0.165, 0.0), 0.038) + 0.0015 * smoothstep(0.0, 0.6, sin(c.y * 420.0)) * step(0.09, c.y) * step(c.y, 0.140), 17.0);
+    h = mn(h, cy(c, vec3(0.0, 0.055, 0.0), vec3(0.0, 0.068, 0.0), 0.040), 20.0); h = mn(h, cy(c, vec3(0.0, 0.152, 0.0), vec3(0.0, 0.157, 0.0), 0.0395), 21.0);
+    h = mn(h, max(cy(c, vec3(0.0, 0.162, 0.0), vec3(0.0, 0.205, 0.0), 0.047), 0.044 - length(c.xz) - 10.0 * step(c.y, 0.180)), 17.0);
+    vec3 st = c0 - vec3(0.0, -0.01, -0.085); h = mn(h, max(abs(length(st.xz * vec2(1.0, 0.8)) - 0.068) - 0.003, abs(st.y) - 0.008) * 0.8, 17.0);   // its strap
+    h.x *= 0.84;
+  }
+  return h;
+}
+vec2 things(vec3 p, vec2 g) {
+  vec3 b = p - vec3(OS, g.x - 0.03); b = vec3(dot(b.xy, vec2(PF.y, -PF.x)), dot(b.xy, PF), b.z);
+  float db = length(b - vec3(0, 0, 0.9)) - 1.15; if (db > 0.25) return vec2(db, 10.0);
+  float dm = length(b.xy + vec2(0.36, 0.12)) - 0.43, dw = length(b.xy - vec2(0.42, 0.18)) - 0.56;
+  vec2 h = dm > 0.08 ? vec2(dm, 10.0) : man(b + vec3(0.37, 0.12, 0)), w = dw > 0.08 ? vec2(dw, 11.0) : woman(b - vec3(0.345, 0.12, 0))   /* a step ahead */; h = mn(h, w.x, w.y); return vec2(h.x * 0.8, h.y);
+}
+vec3 pplCol(float m, vec3 p, vec2 g) {
+  vec3 b = vec3(dot(p.xy - OS, vec2(PF.y, -PF.x)), dot(p.xy - OS, PF), p.z - g.x + 0.03), a = b + vec3(0.37, 0.12, 0), w = b - vec3(0.345, 0.12, 0);
+  if (m > 21.5) return vec3(0.75); if (m > 20.5) return vec3(0.45, 0.02, 0.02); if (m > 19.5) return vec3(0.20);
+  if (m > 18.5) return mix(vec3(0.72, 0.46, 0.34), vec3(0.42, 0.29, 0.23), (0.45 + 0.25 * an(a.xz * 260.0)) * smoothstep(1.785, 1.735, a.z) * smoothstep(1.615, 1.645, a.z) * smoothstep(0.045, 0.015, a.y))
+    * (1.0 - vec3(0.10, 0.22, 0.24) * smoothstep(1.665, 1.645, a.z) * step(0.02, a.y)) * (1.0 - vec3(0.25, 0.55, 0.5) * smoothstep(0.024, 0.018, abs(a.x)) * smoothstep(0.007, 0.004, abs(a.z - 1.648)) * step(0.05, a.y));
+  if (m > 17.5) return vec3(0.04, 0.14, 0.22); if (m > 16.5) return vec3(0.018);
+  if (m > 15.5) { float s = an(vec2(atan(w.x, -w.y - 0.01) * 26.0 + w.z * 14.0, w.z * 9.0)); return mix(vec3(0.075, 0.035, 0.016), vec3(0.33, 0.18, 0.085), s * s); }
+  if (m > 14.5) { float e = w.z - 0.770 - 0.86 * max(abs(w.x) - 0.025, 0.0); return vec3(0.62, 0.022, 0.030) * (0.72 + 0.28 * smoothstep(0.004, 0.009, min(e, 0.900 + 0.16 * abs(w.x) - w.z))); }
+  if (m > 13.5) { float k = max(abs(abs(a.x) - 0.100) - 0.045, abs(a.z - 0.775) - 0.050); return vec3(0.016, 0.024, 0.075) * (1.0 - 0.45 * exp(-pow(k / 0.0025, 2.0)) - 0.4 * exp(-pow(a.x / 0.003, 2.0)) - 0.4 * exp(-pow((a.z - 0.560) / 0.003, 2.0))) + vec3(0.10) * smoothstep(0.009, 0.006, abs(a.y - 0.004)) * step(0.15, abs(a.x)); }
+  if (m > 12.5) return vec3(0.022, 0.018, 0.022) * (1.0 + 0.6 * smoothstep(0.004, 0.0, abs(w.z - 1.030)));
+  if (m > 11.5) return vec3(0.018, 0.17, 0.52) * (0.94 + 0.12 * an(a.xz * 220.0)) * (1.0 - 0.3 * smoothstep(0.004, 0.0, abs(a.z - 0.905)) - 0.25 * smoothstep(0.016, 0.012, length(a.xy * vec2(1.0, 1.1) - vec2(0.0, 0.012)) - 0.062) * step(1.44, a.z));
+  // skin, a little redder at the elbows and heels, with tattoos on their arms
+  vec3 c = m > 10.5 ? vec3(0.74, 0.47, 0.34) : vec3(0.70, 0.44, 0.31), q = m > 10.5 ? w : a; float ink;
+  if (m > 10.5) c *= 1.0 - vec3(0.10, 0.62, 0.55) * smoothstep(0.022, 0.017, abs(q.x)) * smoothstep(0.008, 0.005, abs(q.z - 1.522)) * step(0.06, q.y);   // lips
+  c = mix(c, c * vec3(1.02, 0.84, 0.80), exp(-pow((q.z - (m > 10.5 ? 1.05 : 1.12)) / 0.03, 2.0)) * step(0.2, abs(q.x)) + smoothstep(0.10, 0.03, q.z));
+  ink = m > 10.5 ? step(q.x, -0.19) * smoothstep(1.075, 1.095, q.z) * smoothstep(1.175, 1.155, q.z) + step(0.2, q.x) * smoothstep(0.91, 0.925, q.z) * smoothstep(0.985, 0.97, q.z) : step(0.2, q.x) * smoothstep(1.03, 1.05, q.z) * smoothstep(1.175, 1.155, q.z) + step(q.x, -0.2) * smoothstep(1.06, 1.07, q.z) * smoothstep(1.12, 1.11, q.z);
+  return mix(c, vec3(0.13, 0.12, 0.13), 0.75 * ink * smoothstep(0.42, 0.58, an(q.xz * 75.0 + q.y * 60.0)));
+}
+#else
+vec2 things(vec3 p, vec2 g) {   // g: the ground under the two
+  vec2 h = vec2(1e3, 0.0); vec3 a = p - vec3(OS, g.x), b = p - vec3(OC, g.y);
+  float da = length(a - vec3(0, 0, 0.9)) - 1.15, db = length(b - vec3(0, 0, 0.5)) - 0.9;
+  h = da > 0.25 ? vec2(da, 0.0) : scope(a);
+  vec2 c = db > 0.25 ? vec2(db, 4.0) : chair(vec3(dot(b.xy, vec2(-CF.y, CF.x)), dot(b.xy, CF), b.z)); return mn(h, c.x, c.y);
+}
+#endif
+vec2 thingsG() { return vec2(isleT(OS).y, isleT(OC).y) - 0.02; }
+#ifdef PEOPLE
+// The couple is drawn once, large (_nsPplFS), into tPpl: left the colour and the cover, right the normal and the shade between
+// the parts; here only shrunk and lit. The picture stands at OS across our look; tPplS is
+// their outline as the Sun sees it, for the shadow.
+uniform sampler2D tPpl, tPplS;
+vec4 pplTx(sampler2D T, vec2 q, float lod, float half_) { vec2 u = vec2((q.x + 1.05) / 2.1, q.y / 2.1); return min(u.x, u.y) < 0.004 || max(u.x, u.y) > 0.996 ? vec4(0.0) : textureLod(T, vec2(0.5 * (u.x + half_), u.y), min(lod, 6.0)); }
+float thingsSh(vec3 p, vec3 l, vec2 g) {
+  vec2 R = vec2(uVD.y, -uVD.x), a = vec2(dot(p.xy - OS, R), dot(p.xy - OS, uVD)); float z = p.z - g.x + 0.03, ly = dot(l.xy, uVD), s = 0.0; ly = (ly < 0.0 ? -1.0 : 1.0) * max(abs(ly), 0.10);
+  for (int i = -1; i < 2; i++) { float k = (0.07 * float(i) - a.y) / ly; if (k > 0.0) s = max(s, pplTx(tPplS, vec2(a.x + k * dot(l.xy, R), z + k * l.z), log2(1.0 + k * 2.2), 0.0).a); }
+  return 1.0 - s;
+}
+vec4 ppl(vec2 er, float sp, float px, out float t) {
+  vec2 R = vec2(CF.y, -CF.x), g = thingsG(); t = dot(OS, CF) / dot(er, CF); vec2 q = vec2(dot(er * t - OS, R), uEye + t * sp - g.x + 0.03);
+  float lod = max(0.0, log2(px * TA * 0.5 * float(textureSize(tPpl, 0).y) / 2.1)); vec4 A = pplTx(tPpl, q, lod, 0.0); if (A.a < 0.004) return vec4(0.0);
+  vec4 N = pplTx(tPpl, q, lod, 1.0) / A.a; vec3 c = A.rgb / A.a, n = normalize(N.xyz * 2.0 - 1.0), dn = normalize(vec3(er, sp)); c *= c; float ao = N.w, day = smoothstep(-0.02, 0.03, uSunV.z);
+  vec3 am = uAmb * (0.62 + 0.38 * n.z) + vec3(0.40, 0.34, 0.24) * (uSunL * max(uSunV.z, 0.0) * 0.9 + 0.35 * uAmb + 0.3 * uMoonL) * (0.62 - 0.38 * n.z);
+  float rim = pow(1.0 - max(-dot(n, dn), 0.0), 2.5) * max(dot(dn, uSunV), 0.0) * day;   // the light round their edges against the sun
+  return vec4(c * (am * ao + uSunL * (max(dot(n, uSunV), 0.0) * day * mix(1.0, ao, 0.5) + 0.35 * rim) + uMoonL * max(dot(n, uMoonV), 0.0)), A.a);
+}
+#else
+float thingsSh(vec3 p, vec3 l, vec2 g) {   // the light a point gets past them
+  vec3 A = vec3(OS, g.x + 0.9) - p, B = vec3(OC, g.y + 0.5) - p; float ta = max(dot(A, l), 0.0), tb = max(dot(B, l), 0.0);
+  if (length(A - l * ta) > 1.2 && length(B - l * tb) > 0.95) return 1.0;   // passes by both
+  float t = 0.04, r = 1.0; for (int i = 0; i < 40; i++) { float h = things(p + l * t, g).x; r = min(r, 0.5 + 0.5 * h / (0.006 + 0.006 * t)); if (r <= 0.0 || t > 14.0) break; t += clamp(h, 0.012, 1.5); }
+  return smoothstep(0.0, 1.0, max(r, 0.0));
+}
+vec4 thingsHit(vec2 er, float sp, float px) {   // colour, distance (0: none)
+  float t = TA, eps = max(0.0015, 0.32 * px * TA); vec2 g = thingsG(), h;
+  vec3 dn = normalize(vec3(er, sp)), A = vec3(OS, g.x + 0.9 - uEye), B = vec3(OC, g.y + 0.5 - uEye);
+  if (length(cross(dn, A)) > 1.2 && length(cross(dn, B)) > 0.95) return vec4(0.0);
+  for (int i = 0; i < 70; i++) { h = things(vec3(er * t, uEye + t * sp), g); if (h.x < eps) break; t += h.x * 0.9; if (t > TB) return vec4(0.0); }
+  if (h.x >= eps) return vec4(0.0);
+  vec3 p = vec3(er * t, uEye + t * sp), n = vec3(0.0); float ep = max(0.003, eps * 0.7);
+  for (int i = 0; i < 4; i++) { vec3 e = 0.5773 * (2.0 * vec3(((i + 3) >> 1) & 1, (i >> 1) & 1, i & 1) - 1.0); n += e * things(p + e * ep, g).x; }
+  n = normalize(n);
+  vec2 cq = p.xy - OC; float gr = an(vec2(dot(cq, vec2(-CF.y, CF.x)) * 60.0, (p.z - g.y) * 5.0 + dot(cq, CF) * 4.0));
+  float sx = dot(cq, vec2(-CF.y, CF.x)), st = smoothstep(-0.12, 0.12, abs(fract(sx / 0.094) - 0.5) - 0.25);
+  vec3 c = h.y > 5.5 ? vec3(0.72, 0.70, 0.62) : h.y > 4.5 ? mix(vec3(0.80, 0.74, 0.62), vec3(0.07, 0.20, 0.34), st) : h.y > 3.5 ? mix(vec3(0.30, 0.17, 0.08), vec3(0.52, 0.33, 0.17), gr) : h.y > 2.5 ? vec3(0.34, 0.35, 0.37) : h.y > 1.5 ? vec3(0.025) : vec3(0.80, 0.80, 0.78);
+  float day = smoothstep(-0.02, 0.03, uSunV.z), dl = max(dot(n, uSunV), 0.0) * day; if (dl > 0.0) dl *= thingsSh(p + n * (0.012 + eps), uSunV, g);
+  float gl = h.y > 3.5 ? 0.0 : 0.25 * pow(max(dot(reflect(vec3(er, sp), n), uSunV), 0.0), 40.0) * day;
+  return vec4(c * (uAmb * (0.62 + 0.38 * n.z) + vec3(0.40, 0.34, 0.24) * (uSunL * max(uSunV.z, 0.0) * 0.9 + 0.35 * uAmb + 0.3 * uMoonL) * (0.62 - 0.38 * n.z) + uSunL * dl + uMoonL * max(dot(n, uMoonV), 0.0) + (h.y > 4.5 && h.y < 5.5 ? 0.22 * max(-dot(n, uSunV), 0.0) * day * uSunL : vec3(0.0))) + gl * uSunL, t);   // the sun glows through the canvas
+}
+#endif
+#endif
+vec3 landCol(vec2 er, float sp, float t, float px) {
+  float z = uEye + t * sp - drop(t); vec2 P = er * t; bool nr = t < 370.0;
+  vec4 m0 = nr ? isleT(P) : vec4(0.0); float q = nr ? m0.x : inland(P), gd = sand(q), tr = nr ? m0.z : trees(P, q), ep = max(nr ? 0.17 : 0.9, t * px * 0.7), h0 = gd + tr;
+  float hx, hy; if (nr) { hx = isleT(P + vec2(ep, 0)).y; hy = isleT(P + vec2(0, ep)).y; } else { hx = top(P + vec2(ep, 0), inland(P + vec2(ep, 0))); hy = top(P + vec2(0, ep), inland(P + vec2(0, ep))); }
+  vec3 n = normalize(vec3(h0 - hx, h0 - hy, ep * 1.2));
+  float veg = smoothstep(0.12, 0.5, tr), up = clamp((z - gd) / max(tr, 0.6), 0.0, 1.0), sx = dot(P, vec2(er.y, -er.x)), fine = exp(-t * px * 5.0);
+  float hue = 0.45 * an(P * 0.06 + 2.0) + 0.3 * an(P * 0.6 + z * 0.9) + 0.25 * mix(0.5, an(vec2(sx * 5.0, z * 5.0)), fine);
+  vec3 s = vec3(0.96, 0.83, 0.61) * (0.93 + 0.10 * an(P * 0.4) + 0.10 * (an(P * vec2(3.0, 7.0)) - 0.5) * fine);
+  s *= mix(0.62, 1.0, smoothstep(0.04, 0.26, gd + 0.05 * sin(uT * 0.8 + an(P * 0.05) * 9.0)));   // wet by the last waves
+  s = mix(s, vec3(0.17, 0.12, 0.07), 0.55 * smoothstep(0.52, 0.72, an(P * 1.6)) * exp(-pow((q - 7.5 - 2.5 * an(P * 0.12)) / 0.6, 2.0)));   // weed along the tide line
+  s *= mix(1.0, 0.55 + 0.45 * smoothstep(0.35, 0.6, an(P * 0.55 + 40.0)), smoothstep(7.0, 12.0, q));   // the trees' shade
+  vec3 g = mix(vec3(0.028, 0.058, 0.016), vec3(0.125, 0.165, 0.045), hue);
+  float sh = mix(1.0, mix(0.25, 1.0, smoothstep(0.0, 0.8, up)) * (0.6 + 0.8 * (0.6 * an(vec2(sx * 0.45, z * 0.7)) + 0.4 * an(vec2(sx * 1.3, z * 1.9 + 5.0)))) * mix(1.0, 0.55 + 0.9 * an(vec2(sx * 3.4 + 0.6 * sin(z * 3.0), z * 3.6)), 0.8 * fine), veg);
+  float dl = max(dot(n, uSunV), 0.0) * smoothstep(-0.02, 0.03, uSunV.z) + 0.25 * veg * max(dot(er, uSunV.xy), 0.0) * smoothstep(0.7, 1.0, up);
+#ifdef THINGS
+  if (nr && length(P - OS) < 8.0) {   // the two things' shadows
+    vec2 tg = thingsG(); if (dl > 0.0) dl *= mix(1.0, thingsSh(vec3(P, gd + 0.01), uSunV, tg), smoothstep(7.8, 5.5, length(P - OS)));
+    sh *= 1.0 - 0.35 * exp(-dot(P - OC, P - OC) * 5.0) - 0.2 * exp(-dot(P - OS, P - OS) * 5.0);
+  }
+#endif
+  return mix(s, g, veg) * sh * (uAmb * (0.65 + 0.35 * n.z) + uSunL * dl + uMoonL * max(dot(n, uMoonV), 0.0));
+}
+vec3 palmCol(vec2 er, vec4 pm) {
+  vec3 c = pm.x > 0.9 ? mix(vec3(0.028, 0.060, 0.016), vec3(0.135, 0.205, 0.05), pm.z) : pm.x > 0.4 ? mix(vec3(0.09, 0.12, 0.03), vec3(0.20, 0.12, 0.05), pm.z) : mix(vec3(0.07, 0.055, 0.04), vec3(0.27, 0.23, 0.18), pm.z);
+  float day = smoothstep(-0.02, 0.03, uSunV.z), fr = -dot(er, uSunV.xy);
+  return c * (0.75 * uAmb + uSunL * day * (0.28 + 0.4 * max(fr, 0.0) + 0.35 * uSunV.z + (pm.x > 0.9 ? 0.25 * max(-fr, 0.0) * pm.z : 0.0)) + 0.4 * uMoonL);
+}
+void main() {
+  vec2 p0 = vec2(gl_FragCoord.x, uH - gl_FragCoord.y) * uPx; o = vec4(0.0);
+  float px = uKInv * uPx; int nx = px > 4e-4 ? 2 : 1, ny = px > 1.2e-3 ? 3 : px > 4e-4 ? 2 : 1;
+#ifdef THINGS
+  { vec2 s = vec2(p0.x - uAt.x, uAt.y - p0.y) * uKInv; float th = length(s); vec3 d = normalize((th > 1e-6 ? sin(th) / th : 1.0) * (s.x * uRt + s.y * uUp) + cos(th) * uFw);
+    if (px < 1.5e-3 && dot(d, normalize(vec3(mix(OS, OC, 0.5), -1.9))) > (TA > 100.0 ? 0.99985 : 0.9986)) { nx = max(nx, 2); ny = max(ny, px < 2e-4 ? 2 : 3); } }   // finer about the telescope
+#endif
+  vec4 sum = vec4(0.0); float t0 = -1.0; vec3 c0 = vec3(0.0);
+  for (int k = 0; k < nx * ny; k++) {
+    vec2 p = p0 + (vec2((float(k % nx) + 0.5) / float(nx), (float(k / nx) + 0.5) / float(ny)) - 0.5) * uPx;
+    vec2 s = vec2(p.x - uAt.x, uAt.y - p.y) * uKInv; float th = length(s);
+    if (th > 2.96) return;
+    vec2 l = s * (th > 1e-6 ? sin(th) / th : 1.0);
+    vec3 d = l.x * uRt + l.y * uUp + cos(th) * uFw; float hl = length(d.xy), sp = d.z / max(hl, 1e-4);
+    if (sp > 0.32 || sp < -0.12) continue;
+    vec2 er = d.xy / hl; int xi = int(fract(atan(er.x, er.y) / (2.0 * PI)) * 4096.0);
+    vec4 pn = texelFetch(tProf, ivec2(xi, 1), 0), pf = texelFetch(tProf, ivec2(xi, 0), 0);
+    float t = -1.0; vec4 pm = vec4(0.0);
+    // the near islet
+    {
+      if (t0 > 0.0) t = t0; else if (pn.y > 1.0 && sp < pn.x + 0.02) t = marchN(er, sp, max(pn.w - 3.0, 22.0), pn.w + 170.0);
+      if (textureLod(tSil, vec2(atan(er.x, er.y) / (2.0 * PI), (sp + 0.055) / 0.375), 0.0).g > 0.0) pm = palms(er, uEye, sp, px, 1);   // only where one can stand
+    }
+    // the ring behind it
+    if (t < 0.0 && pm.a < 0.5 && sp < 0.035 && sp > -0.008 && (pf.y > 1.0 || px < 4e-4)) {
+      if (pf.y > 1.0 && sp < pf.x + 0.0025) {
+        float b = dot(er, AC), cc = dot(AC, AC), ta = max(b + sqrt(b * b - cc + 1870.0 * 1870.0), pf.z - 45.0), tb = min(b + sqrt(b * b - cc + 2630.0 * 2630.0), ta + 520.0);
+        t = march(er, sp, ta, tb, 110);
+      }
+      pm = palms(er, uEye, sp, px, 0);
+    }
+    float wg = 1.0;
+#ifdef PEOPLE
+    if (sp < 0.01 && sp > -0.04 && dot(er, OS) > 133.0) { float tp; vec4 a = ppl(er, sp, px, tp); if (a.a > 0.0 && (t < 0.0 || tp < t)) { sum += vec4(a.rgb * a.a, a.a); wg = 1.0 - a.a; } }
+#elif defined(THINGS)
+    if (sp < 0.01 && sp > -0.075 && dot(er, OS) > 0.0 && min(abs(er.x * OS.y - er.y * OS.x), abs(er.x * OC.y - er.y * OC.x)) < 1.2) {
+      vec4 th = thingsHit(er, sp, px); if (th.a > 0.0 && (t < 0.0 || th.a < t)) { sum += vec4(th.rgb, 1.0); continue; }
+    }
+#endif
+    vec3 c; bool nl = t > 0.0 && t < 370.0;
+    if (nl && t0 < 0.0 && sp < pn.x - 4.0 * px) { t0 = t; c0 = landCol(er, sp, t, px); }   // away from the skyline one look at the ground is enough for the pixel
+    if (pm.a > 0.5 && (t < 0.0 || pm.y < t + 3.0)) { c = palmCol(er, pm); t = pm.y; } else if (nl && t0 > 0.0) c = c0; else if (t > 0.0) c = landCol(er, sp, t, px); else continue;
+    sum += wg * vec4(mix(c, sky(vec3(er, 0.004)), 1.0 - exp(-t / 13000.0)), 1.0);
+  }
+  if (sum.a <= 0.0) return;
+  vec3 c = sum.rgb / sum.a; float al = sum.a / float(nx * ny);
+  c = c / (1.0 + 0.18 * max(max(c.r, c.g), c.b));
+  o = vec4(pow(clamp(c, 0.0, 1.0), vec3(1.0 / 2.2)) * al, al);
+}`; };
+// Once: the near islet's map, its and the ring's palms, and the near palms' outline for the reflections
+const _nsIsleFS = () => `#version 300 es
+precision highp float; out vec4 o;
+${NS_ATOLL_SHAPE}
+void main() { vec2 P = vec2(-210.0, -60.0) + gl_FragCoord.xy / vec2(2048.0, 1536.0) * vec2(360.0, 300.0); float q = isle(P), g = sand(q), v = q > 0.0 ? trees(P, q) : 0.0; o = vec4(q, g + v, v, ground(P)); }`;
+const _nsPalmFS = () => `#version 300 es
+precision highp float; precision highp sampler2D; out vec4 o; uniform sampler2D tProf;
+${NS_ATOLL_SHAPE}
+void main() {
+  int c = int(gl_FragCoord.x), l = int(gl_FragCoord.y); bool nr = l < 650; if (!nr) l -= 650;
+  float N = nr ? 130.0 : 900.0, i = float(l % int(N)), dp = float(l / int(N)), k = i + 1000.0 * dp + (nr ? 77.0 : 0.0), h1 = ah(vec2(k, 3.0)), h2 = ah(vec2(k, 8.0)), h3 = ah(vec2(k, 15.0));
+  o = vec4(0.0);
+  if (h1 < (nr ? 0.38 + 0.03 * dp : 0.30 + 0.45 * an(vec2(i * 0.07, 4.0)))) return;   // in groups
+  float of = 0.15 + 0.7 * h2, a = (i + of) / N, t = texelFetch(tProf, ivec2(int(a * 4096.0) & 4095, nr ? 1 : 0), 0).z; if (t < 1.0) return;
+  t += nr ? h3 * 9.0 - 5.0 + 11.0 * dp : h3 * 14.0 - 4.0 + 14.0 * dp;
+  float g = nr ? isle(vec2(sin(a * 6.283185307), cos(a * 6.283185307)) * t) : 14.0; if (g < 7.0) return;
+  if (c == 0) { o = vec4(of, t, 7.5 + 7.0 * h3, (h2 - 0.5) * 7.0); return; }
+  if (c == 1) { o = vec4(h1, h2, sand(g) - 0.1, 1.0); return; }
+  float f = float(c - 2), nf = nr ? 19.0 : 12.0, hf = ah(vec2(k, 30.0 + f)), hg = ah(vec2(k, 60.0 + f)), az = 2.4 * f + 0.8 * hf, el = mix(1.25, -0.5, (f + hg) / nf), L = 3.5 + 1.2 * hf, cx = sin(az) * cos(el) * L;
+  if (abs(cx) < 0.7) cx = cx < 0.0 ? -0.7 : 0.7;
+  o = vec4(cx, sin(el) * L, (0.45 + 0.3 * hg) * L, -cos(az) * cos(el));
+}`;
+// The couple as they stand now, 2 mm a texel (_nsPplSync)
+const _nsPplFS = () => { const f = _nsLandFS(2); return f.slice(0, f.lastIndexOf('void main() {')) + `
+uniform float uPW; uniform int uN;   // texels across one half, looks into each
+void main() {
+  bool nm = gl_FragCoord.x > uPW; vec4 sum = vec4(0.0);
+  for (int k = 0; k < uN; k++) {
+    vec2 q = (gl_FragCoord.xy - vec2(nm ? uPW : 0.0, 0.0) + (uN > 1 ? vec2(float(k & 1), float(k >> 1)) * 0.5 - 0.25 : vec2(0.0))) / uPW * 2.1 - vec2(1.05, 0.03);
+    vec3 a = vec3(OS + vec2(uVD.y, -uVD.x) * q.x, q.y), p; vec2 h; float y = -1.05;
+    for (int i = 0; i < 170; i++) { p = a + vec3(uVD * y, 0.0); h = things(p, vec2(0.0)); if (h.x < 0.0006 || y > 1.05) break; y += h.x * 0.85; }
+    if (h.x > 0.003 || y > 1.05) continue;
+    vec3 n = vec3(0.0); for (int i = 0; i < 4; i++) { vec3 e = 0.5773 * (2.0 * vec3(((i + 3) >> 1) & 1, (i >> 1) & 1, i & 1) - 1.0); n += e * things(p + e * 0.0018, vec2(0.0)).x; }
+    n = normalize(n); if (!nm) { sum += vec4(sqrt(pplCol(h.y, p, vec2(0.0))), 1.0); continue; }
+    float ao = 1.0; for (int i = 1; i <= 3; i++) { float s = 0.018 * float(i * i); ao -= (s - min(things(p + n * s, vec2(0.0)).x / 0.8, s)) * (i == 1 ? 9.0 : i == 2 ? 3.2 : 1.2); }   // darker where parts meet
+    sum += vec4(n * 0.5 + 0.5, clamp(ao, 0.25, 1.0));
+  }
+  o = sum / float(uN);
+}`; };
+const _nsSilFS = () => { const f = _nsLandFS(); return f.slice(0, f.lastIndexOf('void main() {')) + `
+void main() { float a = gl_FragCoord.x / 4096.0 * 2.0 * PI; o = vec4(palms(vec2(sin(a), cos(a)), gl_FragCoord.y / 128.0 * 20.0, 0.0, 0.003, 1).a, palms(vec2(sin(a), cos(a)), 3.0, gl_FragCoord.y / 128.0 * 0.375 - 0.055, 0.014, 1).a, 0.0, 1.0); }`; };
+// Once: how high the islets stand round the horizon (the slope to their tops) and how far
+const _nsProfFS = () => `#version 300 es
+precision highp float; out vec4 o;
+${NS_ATOLL_SHAPE}
+void main() {
+  float a = gl_FragCoord.x / 4096.0 * 6.283185307; vec2 er = vec2(sin(a), cos(a));
+  float b = dot(er, AC), cc = dot(AC, AC), ta = b + sqrt(b * b - cc + 1870.0 * 1870.0), tb = b + sqrt(b * b - cc + 2630.0 * 2630.0), best = -1.0, at = 0.0, fr = 0.0, sr = 0.0;
+  if (gl_FragCoord.y > 1.0) { ta = 22.0; tb = 330.0; }
+  for (int i = 0; i < 600; i++) { float t = mix(ta, tb, float(i) / 600.0), q = inland(er * t); if (q <= 0.0) continue;
+    if (sr == 0.0) sr = t; if (fr == 0.0 && q > 13.0) fr = t;
+    float s = (sand(q) + trees(er * t, q) - 3.0 - t * t / 1.46e7) / t; if (s > best) { best = s; at = t; } }
+  o = vec4(best, at, fr, sr);
+}`;
+
+function _nsAtollInit() {
+  const S = _nsWater, gl = S.gl;
+  if (S.progs.land) return true;
+  try {
+    const names = ['tLut', 'tMoon', 'tMw', 'tMw5', 'tProf', 'tPalm', 'tSil', 'tIsle'], Q = { asea: _nsWaterProg(_nsWaterFS(true), ['tLut', 'tMoon', 'tMw', 'tMw5', 'tW0', 'tW1', 'tW2', 'tProf', 'tSil', 'tIsle']),
+      land: _nsWaterProg(_nsLandFS(), names), land2: _nsWaterProg(_nsLandFS(1), names), land3: _nsWaterProg(_nsLandFS(2), [...names, 'tPpl', 'tPplS']),
+      ppl: _nsWaterProg(_nsPplFS(), []), prof: _nsWaterProg(_nsProfFS(), []), isle: _nsWaterProg(_nsIsleFS(), []), palm: _nsWaterProg(_nsPalmFS(), ['tProf']), sil: _nsWaterProg(_nsSilFS(), ['tProf', 'tPalm']) };
+    _nsWaterTiles(Q.asea);
+    _nsWaterTex('tProf', gl.RGBA16F, 4096, 2, gl.RGBA, gl.FLOAT, null, gl.REPEAT); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); _nsWaterTarget('tProf');
+    gl.viewport(0, 0, 4096, 2); gl.useProgram(Q.prof.pr); gl.drawArrays(gl.TRIANGLES, 0, 3);
+    const bake = (name, P, W, H, fmt, filter) => {
+      _nsWaterTex(name, fmt, W, H, gl.RGBA, fmt === gl.RGBA8 ? gl.UNSIGNED_BYTE : gl.FLOAT, null, name === 'tSil' ? gl.REPEAT : undefined); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, filter); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filter); _nsWaterTarget(name);
+      gl.viewport(0, 0, W, H); gl.useProgram(P.pr); P.names.forEach((n, i) => { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, S.tex[n]); }); gl.drawArrays(gl.TRIANGLES, 0, 3); gl.activeTexture(gl.TEXTURE0);
+    };
+    bake('tIsle', Q.isle, 2048, 1536, gl.RGBA16F, gl.LINEAR);
+    bake('tPalm', Q.palm, 21, 2450, gl.RGBA16F, gl.NEAREST);
+    bake('tSil', Q.sil, 4096, 128, gl.RGBA8, gl.LINEAR);
+    bake('tPpl', Q.ppl, 256, 128, gl.RGBA8, gl.LINEAR);
+    bake('tPplS', Q.ppl, 1024, 512, gl.RGBA8, gl.LINEAR);
+    bake('tPplB', Q.ppl, 256, 128, gl.RGBA8, gl.LINEAR);
+    S.ppl = { sun: 0, shadow: 180, job: false }; S.pplW = { tPpl: 128, tPplB: 128, tPplS: 512 };
+    S.progs.ppl = Q.ppl; _nsPplBake('tPpl', 128, 26, 4, 0, 128);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    Object.assign(S.progs, Q);
+    return true;
+  } catch (e) {
+    console.warn('Planetarium: no atoll, ' + e.message);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    S.atollFailed = true;
+    return false;
+  }
+}
+// What the telescope looks at: the object picked last (or found by the search) until it sets; else
+// the Sun by day and the brightest object above the horizon by night. Its unit vector.
+function _nsScopeTarget(s) {
+  const S = _nsWater, now = [nightSkyYear, nightSkyMonth, nightSkyDay, nightSkyHourUT];
+  if (S.pick) {
+    const p = S.pick.at ? S.pick.at(...now) : _skyStarAzEl(S.pick.ra, S.pick.dec, ...now);
+    if (p.el >= 0) return { ...p, name: S.pick.label || 'picked point' };
+    S.pick = null;
+  }
+  if (s.sun.el > -0.3) return { ..._nightSkySunAzEl(...now), name: 'Sun' };
+  let best = null, bm = 99;
+  const add = (mag, p, name) => { if (p.el < 1) return; const m = mag + _nightSkyExtinctionMag(p.el); if (m < bm) { bm = m; best = { az: p.az, el: p.el, name }; } };
+  const i = Math.acos(Math.max(-1, Math.min(1, 2 * _moonPhase(_moonJDE(...now)).k - 1))) * 180 / Math.PI;   // the phase angle
+  add(-12.73 + 0.026 * i + 4e-9 * i ** 4, _moonAzEl(...now), 'Moon');
+  for (const q of _planetsAboveHorizon()) add(q.p.magnitude, q, q.p.name);
+  if (!S.bright && _skyDataLoaded) S.bright = _skyStars.filter(q => q.mag < 1.6);
+  for (const q of S.bright || []) if (q.mag < bm) add(q.mag, _skyStarAzEl(q.raDeg, q.decDeg, ...now), 'HIP ' + q.id);
+  return best;
+}
+// Its German equatorial mount: a the polar axis, d the declination axis, t the tube. th turns d about
+// a, de the tube about d. A new target is taken with the counterweight below; it is then followed
+// across the meridian without turning the tube over (the head stands clear of the tripod for it).
+// In view the mount slews to a new target in real time, else it is there at once.
+// Rows y0 to y1 of a picture 2 W by W texels, n looks into each; closed with its smaller copies.
+function _nsPplBake(name, W, az, n, y0, y1) {
+  const S = _nsWater, gl = S.gl, P = S.progs.ppl, a = az * Math.PI / 180;
+  if (y0 === 0 && S.pplW[name] !== W) { _nsWaterTex(name, gl.RGBA8, 2 * W, W, gl.RGBA, gl.UNSIGNED_BYTE, null); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR); S.pplW[name] = W; }
+  gl.bindFramebuffer(gl.FRAMEBUFFER, S.fbo[name]); gl.viewport(0, 0, 2 * W, W); gl.useProgram(P.pr); gl.enable(gl.SCISSOR_TEST); gl.scissor(0, y0, 2 * W, y1 - y0);
+  gl.uniform2f(P.u.uVD, Math.sin(a), Math.cos(a)); gl.uniform1f(P.u.uPW, W); gl.uniform1i(P.u.uN, n); gl.drawArrays(gl.TRIANGLES, 0, 3);
+  gl.disable(gl.SCISSOR_TEST); gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  if (y1 === W) { gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, S.tex[name]); gl.generateMipmap(gl.TEXTURE_2D); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); }
+}
+// The couple's picture for their height H in pixels: drawn anew, larger, when the zoom asks for it, beside the one shown,
+// a strip a frame, and then it takes its place. Their outline for the shadow follows the Sun's azimuth.
+function _nsPplSync(H) {
+  const S = _nsWater, q = S.ppl, W = Math.max(128, Math.min(1024, 2 ** Math.ceil(Math.log2(2.4 * H))));
+  q.sun = _nightSkySunAzEl(nightSkyYear, nightSkyMonth, nightSkyDay, nightSkyHourUT).az;
+  if (Math.abs(((q.sun - q.shadow) % 360 + 540) % 360 - 180) > (_nightSkyAnimActive ? 2 : 0.3)) { _nsPplBake('tPplS', 256, q.sun, 1, 0, 256); q.shadow = q.sun; }
+  if (W <= S.pplW.tPpl || q.job) return;
+  let i = 0; const N = 24, step = () => {
+    if (!S.gl || S.ppl !== q) return;   // the card was lost meanwhile
+    _nsPplBake('tPplB', W, 26, 4, Math.round(W * i / N), Math.round(W * (i + 1) / N));
+    if (++i < N) { requestAnimationFrame(step); return; }
+    for (const o of [S.tex, S.fbo, S.pplW]) { const x = o.tPpl; o.tPpl = o.tPplB; o.tPplB = x; }
+    q.job = false; _nightSkyDrawSoon();
+  };
+  q.job = true; step();
+}
+function _nsScopeAxes(s, step) {
+  const S = _nsWater, la = LAT * Math.PI / 180, sg = hemisphere < 0 ? -1 : 1, a = [0, sg * Math.cos(la), Math.sin(la)], U = [0, -sg * Math.sin(la), Math.cos(la)];
+  if (step || !S.scope) {
+    const p = _nsScopeTarget(s), now = performance.now(), c = S.scope;
+    if (p) {
+      const v = _skyDomeUnitVec(p.az, Math.max(2, p.el)), dt = (x, y) => x[0] * y[0] + x[1] * y[1] + x[2] * y[2];
+      const h = Math.atan2(-v[0], dt(v, U)), D = Math.asin(Math.max(-1, Math.min(1, dt(v, a))));
+      const west = c && S.scopeSeen && c.name === p.name && c.lat === hemisphere * LAT ? c.west : h >= 0, T = 2 * Math.PI;
+      let th = west ? h : h + Math.PI; const de = west ? D : Math.PI - D;
+      if (c && S.scopeSeen) th += T * Math.round((c.th - th) / T);   // the short way round
+      const q = S.scope = { th, de, t: now, name: p.name, west, lat: hemisphere * LAT };
+      if (c && S.scopeSeen) {
+        const e = Math.min(0.1, (now - c.t) / 1000), go = (x, y) => { const g = y - x, m = Math.max(0.9 * e, Math.abs(g) * (1 - Math.exp(-2.5 * e))); return Math.abs(g) <= m ? y : x + Math.sign(g) * m; };
+        q.th = go(c.th, th); q.de = go(c.de, de);
+        if (q.th !== th || q.de !== de) _nightSkyDrawSoon();
+      }
+    } else S.scope = c ? { ...c, t: now } : { th: 0.75, de: 0.25, t: now, name: null, west: true };
+  }
+  const { th, de } = S.scope, C = Math.cos, N = Math.sin, d = [C(th), N(th) * U[1], N(th) * U[2]], n = [-N(th), C(th) * U[1], C(th) * U[2]];
+  return { a, d, t: n.map((x, i) => C(de) * x + N(de) * a[i]), e: n.map((x, i) => (C(de) < 0 ? -1 : 1) * (C(de) * a[i] - N(de) * x)) };   // e: where the eyepiece looks out
+}
+// The object picked last is the telescope's, also with the water out of view (at the top of every Planetarium draw)
+function _nsScopePick() {
+  const L = _nightSkyPicker.lock;
+  if (L && (L.at || L.ra !== undefined)) _nsWater.pick = L;
+}
+// Over the sky and its objects: the land, on the water drawn before
+function _nsAtollDraw(ctx, layout, w, h) {
+  if (_nsWater.drawn && _nsAtollOn() && _nsWaterShown()) _nsWaterDraw(ctx, layout, w, h, true);
+}
+// Once more about the telescope with the chair, and about the couple, with them in it: the window
+// each takes on the canvas of W x H px, from points round it (metres from the eye)
+const NS_ATOLL_THINGS = [[2, [[-1.8, 48.7, -4.2], [14.4, 48.7, -4.2], [6.4, 40.8, -3], [6.4, 57, -3], [-1.8, 48.7, 0.4], [14.4, 48.7, 0.4]]],
+  [3, [[50.7, 124.4, -3.6], [66.8, 116.5, -3.6], [55, 112.4, -3.3], [62.5, 128.5, -2.2], [50.7, 124.4, 0.4], [66.8, 116.5, 0.4]]]];
+function _nsAtollThings(ctx, layout, w, h, W, Hh, kInv) {
+  const S = _nsWater, gl = S.gl, C = _nightSkyPlanet3D;
+  for (const [k, pts] of NS_ATOLL_THINGS) {
+    let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
+    for (const [px, py, pz] of pts) {
+      const l = Math.hypot(px, py, pz), dt = (a) => (a[0] * px + a[1] * py + a[2] * pz) / l, a = dt(C.RIGHT), b = dt(C.UP), th = Math.acos(Math.max(-1, Math.min(1, dt(C.FWD)))), q = th / Math.max(1e-6, Math.sin(th)) / kInv / SKGL_PX;
+      if (th > 2) { x0 = 1e9; x1 = -1e9; break; }
+      const x = layout.cx / SKGL_PX + a * q, y = Hh - layout.cy / SKGL_PX + b * q;
+      x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
+    }
+    x0 = Math.max(0, Math.floor(x0) - 2); y0 = Math.max(0, Math.floor(y0) - 2); x1 = Math.min(W, Math.ceil(x1) + 2); y1 = Math.min(Hh, Math.ceil(y1) + 2);
+    const seen = x1 > x0 && y1 > y0; if (k === 2) S.scopeSeen = seen;
+    if (seen && k === 3) _nsPplSync(1.8 / 134 / kInv / SKGL_PX);
+    if (seen) { gl.scissor(x0, y0, x1 - x0, y1 - y0); _nsWaterDraw(ctx, layout, w, h, k); }
+  }
+}
+document.getElementById('btnNightSkyAtoll').addEventListener('click', () => {
+  _nsWater.atoll = !_nsWater.atoll;
+  try { localStorage.setItem(NS_ATOLL_KEY, _nsWater.atoll ? '1' : '0'); } catch (e) { /* blocked: this page only */ }
+  _nsWaterSync();
+  if (nightSkyActive) drawNightSky();
+});
+_nsWaterSync();

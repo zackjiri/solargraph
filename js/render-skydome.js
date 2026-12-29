@@ -959,20 +959,16 @@ function drawSkyMap3DAxes(ctx, W, H, pal) {
   _skyMap3DDrawFloorAndCompass(ctx, layout, pal, lt);
   _skyMap3DDrawShell(ctx, layout);
 
-  // Horizon ring (el=0) drawn unconditionally, outside the Az/Alt grid gating below - without it
-  // there's no reference at all for "level" once the rest of the grid is hidden, so it stays even
-  // with the checkbox off (same idea as the always-on floor/compass/shell above it).
-  {
+  // Horizon ring (el=0), with the Az/Alt grid like the rest of it; the floor, compass and shell above
+  // still show where level is.
+  if (typeof showGrid === 'undefined' || showGrid) {
     const pts = []; for (let az = 0; az <= 360; az += 5) pts.push(_skyMap3DProjectVec(layout, _skyDomeGridVec(az, 0)));
     ctx.lineWidth = 1.5; ctx.setLineDash([]);
     _skyMap3DStrokePolyline(ctx, pts, pal.rim);
   }
 
-  // Az/Alt grid checkbox (§Display) - meridians/rings plus their own cardinal/degree labels, same
-  // two-tier structure as Planetarium's own drawSkyDomePlanet3DAxes: the whole grid is gated on
-  // showGrid, and within that its labels separately on showLabels (nested, not independent -
-  // unchecking Az/Alt grid removes the labels too, since they'd otherwise float with nothing to
-  // anchor to). Floor/compass/shell/horizon above are NOT part of this - those are their own
+  // Az/Alt grid checkbox (§Display) - meridians/rings gated on showGrid; their degree labels need it
+  // too, the compass letters only showLabels (below). Floor/compass/shell above are NOT part of this - those are their own
   // always-on elements (compass rose has its own legend entry), unaffected by this checkbox.
   if (typeof showGrid === 'undefined' || showGrid) {
     // ── Azimuth meridians (every 10°, cardinals bold, every 30° medium, rest fine dashed) ────────
@@ -992,38 +988,40 @@ function drawSkyMap3DAxes(ctx, W, H, pal) {
     }
     ctx.setLineDash([]);
 
-    // ── Elevation rings (every 10°, 10-90°; 0°/horizon is drawn unconditionally above) ────────────
+    // ── Elevation rings (every 10°, 10-90°; 0°/horizon is drawn above) ────────────
     ctx.lineWidth = 1; ctx.setLineDash([4, 4]);
     for (let el = 10; el <= 90; el += 10) {
       const pts = []; for (let az = 0; az <= 360; az += 5) pts.push(_skyMap3DProjectVec(layout, _skyDomeGridVec(az, el)));
       _skyMap3DStrokePolyline(ctx, pts, pal.ring);
     }
     ctx.setLineDash([]);
+  }
 
-    if (typeof showLabels === 'undefined' || showLabels) {
-      // ── Azimuth labels at the horizon, nudged outward along the screen-space radial direction ──
-      const CARD = { 0: 'N', 90: 'E', 180: 'S', 270: 'W' };
-      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      for (let az = 0; az < 360; az += 10) {
-        const p = _skyMap3DProjectVec(layout, _skyDomeGridVec(az, 0));
-        if (p.visible === false) continue;
-        const dx = p.x - cx0, dy = p.y - cy0, len = Math.hypot(dx, dy) || 1;
-        const lx = p.x + dx / len * 14, ly = p.y + dy / len * 14;
-        const isCardinal = az in CARD;
-        ctx.font = isCardinal ? "bold 13px 'Share Tech Mono', monospace" : "10px 'Share Tech Mono', monospace";
-        ctx.fillStyle = isCardinal ? (az === 0 ? pal.north : pal.text) : pal.text;
-        ctx.fillText(isCardinal ? CARD[az] : String(az), lx, ly);
-      }
+  // Labels: the compass letters by themselves, the degrees only on the grid they belong to
+  if (typeof showLabels === 'undefined' || showLabels) {
+    const gridOn = typeof showGrid === 'undefined' || showGrid;
+    // ── Azimuth labels at the horizon, nudged outward along the screen-space radial direction ──
+    const CARD = { 0: 'N', 90: 'E', 180: 'S', 270: 'W' };
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    for (let az = 0; az < 360; az += gridOn ? 10 : 90) {
+      const p = _skyMap3DProjectVec(layout, _skyDomeGridVec(az, 0));
+      if (p.visible === false) continue;
+      const dx = p.x - cx0, dy = p.y - cy0, len = Math.hypot(dx, dy) || 1;
+      const lx = p.x + dx / len * 14, ly = p.y + dy / len * 14;
+      const isCardinal = az in CARD;
+      ctx.font = isCardinal ? "bold 13px 'Share Tech Mono', monospace" : "10px 'Share Tech Mono', monospace";
+      ctx.fillStyle = isCardinal ? (az === 0 ? pal.north : pal.text) : pal.text;
+      ctx.fillText(isCardinal ? CARD[az] : String(az), lx, ly);
+    }
 
-      // ── Elevation labels along the north meridian ───────────────────────────────────────────────
-      ctx.font = "10px 'Share Tech Mono', monospace";
-      ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
-      ctx.fillStyle = pal.text;
-      for (let el = 10; el <= 90; el += 10) {
-        const p = _skyMap3DProjectVec(layout, _skyDomeGridVec(0, el));
-        if (p.visible === false) continue;
-        ctx.fillText(el + '°', p.x + 5, p.y);
-      }
+    // ── Elevation labels along the north meridian ───────────────────────────────────────────────
+    ctx.font = "10px 'Share Tech Mono', monospace";
+    ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+    ctx.fillStyle = pal.text;
+    for (let el = 10; gridOn && el <= 90; el += 10) {
+      const p = _skyMap3DProjectVec(layout, _skyDomeGridVec(0, el));
+      if (p.visible === false) continue;
+      ctx.fillText(el + '°', p.x + 5, p.y);
     }
   }
 
@@ -1108,16 +1106,16 @@ function drawSkyDomePolarAxes(ctx, W, H, pal) {
   ctx.beginPath(); ctx.arc(cx0, cy0, R, 0, Math.PI * 2);
   ctx.fillStyle = pal.plot; ctx.fill();
 
-  // Horizon ring (el=0, i.e. the disc's own rim) drawn unconditionally, outside the Az/Alt grid
-  // gating below - without it the disc has no visible boundary at all once the rest of the grid is
-  // hidden, so it stays even with the checkbox off (same idea as the always-on background above).
-  ctx.beginPath(); ctx.arc(cx0, cy0, R, 0, Math.PI * 2);
-  ctx.strokeStyle = pal.rim; ctx.lineWidth = 1.5; ctx.setLineDash([]);
-  ctx.stroke();
+  // Horizon ring (el=0, i.e. the disc's own rim), with the Az/Alt grid like the rest of it.
+  if (typeof showGrid === 'undefined' || showGrid) {
+    ctx.beginPath(); ctx.arc(cx0, cy0, R, 0, Math.PI * 2);
+    ctx.strokeStyle = pal.rim; ctx.lineWidth = 1.5; ctx.setLineDash([]);
+    ctx.stroke();
+  }
 
   // Az/Alt grid checkbox (§Display) - same two-tier structure as Sky Map 3D/Planetarium's own axes
-  // functions: the whole grid is gated on showGrid, and within that its labels separately on
-  // showLabels (unchecking Az/Alt grid removes the labels too, nothing left for them to anchor to).
+  // functions: the whole grid is gated on showGrid, its degree labels on showLabels as well, the
+  // compass letters on showLabels alone.
   if (typeof showGrid === 'undefined' || showGrid) {
     // ── Azimuth radials (every 10°, cardinals bold, every 30° medium, rest fine dashed) ──────────
     for (let az = 0; az < 360; az += 10) {
@@ -1139,7 +1137,7 @@ function drawSkyDomePolarAxes(ctx, W, H, pal) {
     }
     ctx.setLineDash([]);
 
-    // ── Elevation rings (every 10°, 10-80°; 0°/horizon = rim is drawn unconditionally above) ────
+    // ── Elevation rings (every 10°, 10-80°; 0°/horizon = rim is drawn above) ────
     for (let el = 10; el < 90; el += 10) {
       const r = R * (90 - el) / 90;
       if (r <= 0) continue;
@@ -1148,28 +1146,30 @@ function drawSkyDomePolarAxes(ctx, W, H, pal) {
       ctx.stroke();
     }
     ctx.setLineDash([]);
+  }
 
-    if (typeof showLabels === 'undefined' || showLabels) {
-      // ── Azimuth labels just outside the rim: cardinals as letters, others as "10°" every 10° ──
-      const CARD = { 0: 'N', 90: 'E', 180: 'S', 270: 'W' };
-      ctx.font = "10px 'Share Tech Mono', monospace";
-      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      for (let az = 0; az < 360; az += 10) {
-        const p = _skyDomePoint(cx0, cy0, R + 14, az, 0);
-        const isCardinal = az in CARD;
-        ctx.font = isCardinal ? "bold 13px 'Share Tech Mono', monospace" : "10px 'Share Tech Mono', monospace";
-        ctx.fillStyle = isCardinal ? (az === 0 ? pal.north : pal.text) : pal.text;
-        ctx.fillText(isCardinal ? CARD[az] : String(az), p.x, p.y);
-      }
+  // Labels: the compass letters by themselves, the degrees only on the grid they belong to
+  if (typeof showLabels === 'undefined' || showLabels) {
+    const gridOn = typeof showGrid === 'undefined' || showGrid;
+    // ── Azimuth labels just outside the rim: cardinals as letters, others as "10°" every 10° ──
+    const CARD = { 0: 'N', 90: 'E', 180: 'S', 270: 'W' };
+    ctx.font = "10px 'Share Tech Mono', monospace";
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    for (let az = 0; az < 360; az += gridOn ? 10 : 90) {
+      const p = _skyDomePoint(cx0, cy0, R + 14, az, 0);
+      const isCardinal = az in CARD;
+      ctx.font = isCardinal ? "bold 13px 'Share Tech Mono', monospace" : "10px 'Share Tech Mono', monospace";
+      ctx.fillStyle = isCardinal ? (az === 0 ? pal.north : pal.text) : pal.text;
+      ctx.fillText(isCardinal ? CARD[az] : String(az), p.x, p.y);
+    }
 
-      // ── Elevation labels along the north radius, offset slightly right of the line ─────────────
-      ctx.font = "10px 'Share Tech Mono', monospace";
-      ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
-      ctx.fillStyle = pal.text;
-      for (let el = 10; el <= 90; el += 10) {
-        const r = R * (90 - el) / 90;
-        ctx.fillText(el + '°', cx0 + 5, cy0 - r);
-      }
+    // ── Elevation labels along the north radius, offset slightly right of the line ─────────────
+    ctx.font = "10px 'Share Tech Mono', monospace";
+    ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+    ctx.fillStyle = pal.text;
+    for (let el = 10; gridOn && el <= 90; el += 10) {
+      const r = R * (90 - el) / 90;
+      ctx.fillText(el + '°', cx0 + 5, cy0 - r);
     }
   }
 
@@ -2907,10 +2907,8 @@ function drawSkyDomePlanet3DAxes(ctx, W, H, pal) {
   _skyDomePlanet3DDrawImage(ctx, layout);
   _skyDomePlanet3DDrawPano(ctx, layout);
 
-  // Az/Alt grid checkbox (§Display) - meridians/rings plus their own cardinal/degree labels,
-  // same two-tier structure as the main 2D view's drawGrid(): the whole grid is gated on showGrid,
-  // and within that its labels separately on showLabels (nested, not independent - unchecking
-  // Az/Alt grid removes the labels too, since they'd otherwise float with nothing to anchor to).
+  // Az/Alt grid checkbox (§Display) - meridians/rings gated on showGrid, their degree labels on
+  // showLabels as well, the compass letters on showLabels alone.
   if (typeof showGrid === 'undefined' || showGrid) {
     // Meridians/rings sample the same fixed (az,el) grid on every single frame - the underlying
     // world direction never changes, only the camera does - so the trig (_skyDomeUnitVec) is
@@ -2938,29 +2936,31 @@ function drawSkyDomePlanet3DAxes(ctx, W, H, pal) {
       _skyDomePlanet3DStrokePolyline(ctx, pts, color);
     }
     ctx.setLineDash([]);
+  }
 
-    if (typeof showLabels === 'undefined' || showLabels) {
-      const CARD = { 0: 'N', 90: 'E', 180: 'S', 270: 'W' };
-      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      for (let az = 0; az < 360; az += 10) {
-        const p = _skyDomePlanet3DProjectRaw(layout, _skyDomeGridVec(az, 0));
-        if (p.visible === false) continue;
-        const dx = p.x - cx0, dy = p.y - cy0, len = Math.hypot(dx, dy) || 1;
-        const lx = p.x + dx / len * 14, ly = p.y + dy / len * 14;
-        const isCardinal = az in CARD;
-        ctx.font = isCardinal ? "bold 13px 'Share Tech Mono', monospace" : "10px 'Share Tech Mono', monospace";
-        ctx.fillStyle = isCardinal ? (az === 0 ? pal.north : pal.text) : pal.text;
-        ctx.fillText(isCardinal ? CARD[az] : String(az), lx, ly);
-      }
+  // Labels: the compass letters by themselves, the degrees only on the grid they belong to
+  if (typeof showLabels === 'undefined' || showLabels) {
+    const gridOn = typeof showGrid === 'undefined' || showGrid;
+    const CARD = { 0: 'N', 90: 'E', 180: 'S', 270: 'W' };
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    for (let az = 0; az < 360; az += gridOn ? 10 : 90) {
+      const p = _skyDomePlanet3DProjectRaw(layout, _skyDomeGridVec(az, 0));
+      if (p.visible === false) continue;
+      const dx = p.x - cx0, dy = p.y - cy0, len = Math.hypot(dx, dy) || 1;
+      const lx = p.x + dx / len * 14, ly = p.y + dy / len * 14;
+      const isCardinal = az in CARD;
+      ctx.font = isCardinal ? "bold 13px 'Share Tech Mono', monospace" : "10px 'Share Tech Mono', monospace";
+      ctx.fillStyle = isCardinal ? (az === 0 ? pal.north : pal.text) : pal.text;
+      ctx.fillText(isCardinal ? CARD[az] : String(az), lx, ly);
+    }
 
-      ctx.font = "10px 'Share Tech Mono', monospace";
-      ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
-      ctx.fillStyle = pal.text;
-      for (let el = 10; el <= 90; el += 10) {
-        const p = _skyDomePlanet3DProjectRaw(layout, _skyDomeGridVec(0, el));
-        if (p.visible === false) continue;
-        ctx.fillText(el + '°', p.x + 5, p.y);
-      }
+    ctx.font = "10px 'Share Tech Mono', monospace";
+    ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+    ctx.fillStyle = pal.text;
+    for (let el = 10; gridOn && el <= 90; el += 10) {
+      const p = _skyDomePlanet3DProjectRaw(layout, _skyDomeGridVec(0, el));
+      if (p.visible === false) continue;
+      ctx.fillText(el + '°', p.x + 5, p.y);
     }
   }
 

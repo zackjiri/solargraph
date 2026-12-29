@@ -422,6 +422,7 @@ function _eclipseUpdateReadout(t) {
   const valDay = document.getElementById('valDay'), valTime = document.getElementById('valTime');
   const valDir = document.getElementById('valDir');
   if (!valAz) return;
+  if (_eclMapTime.t !== null) t = _eclMapTime.t;   // the open Eclipse map has its own time (render-eclipse-map.js)
   const { H: hAngle, deltaRad } = _eclipseSunGeom(t);
   const phi = LAT * hemisphere * Math.PI / 180;
   const s = sunPositionTrue(hAngle, deltaRad, phi);
@@ -1665,7 +1666,7 @@ _eclipseTypeFilterSync();
 // top-level "just clicked the Eclipse button" entry point, and always lands on Catalog).
 function _eclipseRefreshForLocationChange() {
   if (!eclipseActive) return;
-  if (eclipseSubView === 'visualization') enterEclipseVisualization();
+  if (eclipseSubView === 'visualization') { enterEclipseVisualization(); _eclMapTimeHead(); }   // the open Eclipse map keeps its time
   else if (eclipseSubView === 'sky') _eclSkyInvalidate();
   else _eclipseRenderCatalogGrid();
 }
@@ -2213,6 +2214,7 @@ function _eclipseRefreshDisplay() {
   _eclipseUpdateCircTable();
   _eclipseUpdateStartEndLabels(_eclipseCircumstances);   // also timezone-shifted (_eclipseFmtHM) - was missing here, so start/end stayed stale on a Time zone change
   drawEclipse(parseFloat(document.getElementById('rngEclipseTime').value));
+  _eclMapTimeHead();   // the open Eclipse map's clock
 }
 // Play/loop animation - same setup as the Analyzer's day animation (startSunAnim/advanceSunAnim,
 // render-3d.js): resumes from wherever the slider currently sits, sweeps to the end, holds there

@@ -1609,7 +1609,9 @@ function _nsSgShowers(year) {
   const jan1 = _skyToJulianDateUT(year, 1, 1, 0) - tz / 24, list = [], step = 1 / 6;   // 10 min
   const midnight = -(lonHemisphere * LONG / 15 - tz);   // mean solar midnight, clock hours
   for (const s of window.IMO_SHOWERS || []) {
-    const jd = _nsSgShowerPeakJD(year, s.lon), pk = (jd - jan1) * 24, n0 = Math.round((pk - midnight) / 24);
+    const burst = _nsMetYearOut(s, year);   // render-nightsky-meteors.js: an outburst of this year is its maximum
+    if (s.minor && !burst) continue;
+    const jd = burst ? burst.jd : _nsSgShowerPeakJD(year, s.lon), pk = (jd - jan1) * 24, n0 = Math.round((pk - midnight) / 24);
     const at = (h) => {
       const u = _skyFromJulianDateUT(jan1 + h / 24);
       return { r: _skyStarAzEl(s.ra, s.dec, u.year, u.month, u.day, u.hourUT), sun: _nightSkySunAzElTrue(u.year, u.month, u.day, u.hourUT).el, u };
@@ -1632,8 +1634,13 @@ function _nsSgShowers(year) {
       close();
     }
     if (!win) continue;
+    if (burst) {   // short: the best time is the nearest to its peak, not the radiant's highest
+      win.best = Math.max(win.t0, Math.min(win.t1, pk));
+      const p = at(win.best);
+      win.el = p.r.el; win.az = p.r.az; win.u = p.u;
+    }
     const u = win.u, moon = _moonAzEl(u.year, u.month, u.day, u.hourUT);
-    list.push(Object.assign({ s, jd, moonK: _moonPhase(_moonJDE(u.year, u.month, u.day, u.hourUT)).k, moonUp: moon.el > 0 }, win));
+    list.push(Object.assign({ s, jd, burst, zhr: burst ? (burst.est ? '~' : '') + _nsMetNum(burst.zhr) : s.zhr, moonK: _moonPhase(_moonJDE(u.year, u.month, u.day, u.hourUT)).k, moonUp: moon.el > 0 }, win));
   }
   list.sort((a, b) => a.best - b.best);
   _nsSgShowerCache = { key, list };
@@ -1688,7 +1695,7 @@ function _nsSgDrawShowers(ctx, g, items) {
     ctx.strokeStyle = on ? NS_SG_SHOWER_COL : 'rgba(242,246,255,0.6)'; ctx.lineWidth = on ? 3 : 2; ctx.stroke();
   }
   for (const it of items) {
-    const r = parseInt(it.e.s.zhr, 10) >= 50 ? 7 : 5.5;   // the three or four strongest a little larger
+    const r = it.e.burst || parseInt(it.e.s.zhr, 10) >= 50 ? 7 : 5.5;   // the three or four strongest a little larger
     ctx.beginPath();
     for (let i = 0; i < 16; i++) {   // an eight-pointed star, every other point shorter
       const q = i % 2 ? r * 0.36 : (i % 4 ? r * 0.7 : r), a = i * Math.PI / 8 - Math.PI / 2;
@@ -1723,8 +1730,8 @@ function _nsSgShowerLegend(list, d, mid, sh) {
     const hm = (h) => _sgHM(_nsSgShowerCell(h, false, sh).row), pk = _nsSgShowerCell((e.jd - _skyToJulianDateUT(_nightSkyLocalDate().year, 1, 1, 0)) * 24 + _nightSkyTzHours(), false, sh);
     const c = _nsSgDate(_nightSkyLocalDate().year, pk.d), day = MONTHS[c.month - 1] + ' ' + c.day;
     const lines = [
-      e.s.name + ', ZHR ' + e.s.zhr,
-      'peak ' + (e.s.exact ? day + ' ~' + String(Math.round(pk.row) % 24).padStart(2, '0') + ' h' : 'around ' + day),
+      e.s.name + (e.burst ? ' ' + _nsMetOutName(e.burst) : '') + ', ZHR ' + e.zhr,
+      'peak ' + ((e.burst ? !e.burst.est : e.s.exact) ? day + ' ~' + String(Math.round(pk.row) % 24).padStart(2, '0') + ' h' : 'around ' + day),
       'best ' + hm(e.best) + ', radiant ' + Math.round(e.el) + '° ' + azimutToDir(e.az),
       'Moon ' + Math.round(e.moonK * 100) + ' %, ' + (e.moonUp ? 'up' : 'down') + ' then',
     ];

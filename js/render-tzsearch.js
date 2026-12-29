@@ -254,8 +254,33 @@ function _tzsMarkSel() {
 }
 
 // ── Picking ──────────────────────────────────────────────────────────────────────────────────────
-// Turns the globe to the entry (an offset: to the middle of its zones at the moment) and keeps it
-// bright; the chip under the head names it
+// How far a match reaches from the point at ([lat, lon]) [rad], from the grid sampled every
+// TZS_REACH_STEP degrees; 0 when no sample falls in it
+const TZS_REACH_STEP = 0.25;
+function _tzsReach(M, at) {
+  const G = _tzGrid.data, offs = _tzModeOffsets(G).off, c = _locPickVec(at[1], at[0]);
+  let min = 2;
+  for (let lat = -90 + TZS_REACH_STEP / 2; lat < 90; lat += TZS_REACH_STEP) for (let lon = -180 + TZS_REACH_STEP / 2; lon < 180; lon += TZS_REACH_STEP) {
+    const s = _tzIndexAt(G, lat, lon);
+    if (!s || !(M.kind === 'offset' ? offs[s] === M.value : M.zones.has(s))) continue;
+    const p = _locPickVec(lon, lat), d = p[0] * c[0] + p[1] * c[1] + p[2] * c[2];
+    if (d < min) min = d;
+  }
+  return min > 1 ? 0 : Math.acos(Math.max(-1, min));
+}
+// The zoom at which the match fills about TZS_FIT of the canvas's shorter side, the whole Earth for a
+// large one: a small country is seen, and one picked while zoomed in elsewhere fits
+const TZS_FIT = 0.7, TZS_FIT_MAX = 12;
+function _tzsFitZoom(M, at) {
+  const cv = document.getElementById('locPickCanvas'), w = cv.clientWidth, h = cv.clientHeight, r = _tzsReach(M, at);
+  if (!w || !h || !r) return _locPick.zoom;
+  const V = _locPickView(w, h), len = V.flat ? r / Math.cos(Math.min(80, Math.abs(at[0])) * D2R_LP) : Math.sin(Math.min(Math.PI / 2, r));
+  return Math.max(LOC_PICK_ZOOM_MIN, Math.min(TZS_FIT_MAX, TZS_FIT * Math.min(w, h) / 2 / len / (V.R / _locPick.zoom)));
+}
+// Turns the globe to the entry (an offset: to the middle of its zones at the moment), zoomed so that it
+// is seen, and keeps it bright and outlined, the rest dimmed; the chip under the head names it.
+// Everything is shown again (_tzsClear) by the chip, Escape, a new Location (a click on the map
+// too), and the time zones or the window being closed
 function _tzsPick(e) {
   if (e.kind === 'place') { _tzsSetOpen(false); _locPlacesPick(e); return; }   // render-locplaces.js
   if (!_locPick.zones) document.getElementById('btnLocPickZones').click();   // the zone shows on the map
@@ -273,6 +298,7 @@ function _tzsPick(e) {
   }
   _tzs.match = e.kind === 'offset' ? { label: e.label, kind: 'offset', value: e.value }
     : { label: e.label, kind: 'zones', zones: e.zones };
+  if (at && G) _locPick.zoom = _tzsFitZoom(_tzs.match, at);
   if (at) { _locPick.lat0 = Math.max(-89, Math.min(89, at[0])); _locPick.lon0 = at[1]; }
   _tzsSetOpen(false);
   _tzsChip();
@@ -286,6 +312,7 @@ function _tzsZoneVec(s) {
   return e ? _locPickVec(e.at[1], e.at[0]) : null;
 }
 function _tzsClear() {
+  if (!_tzs.match) return;
   _tzs.match = null;
   _tzsChip();
   _locPickRequest();
@@ -320,7 +347,7 @@ for (const b of document.querySelectorAll('#locPickSearchType [data-type]')) {
   b.addEventListener('click', () => { _tzsSetType(b.dataset.type); _tzsUpdate(); document.getElementById('locPickZoneSearchInput').focus(); });
 }
 document.getElementById('btnLocPickZoneSearch').addEventListener('click', () => _tzsSetOpen(!_tzs.open));
-document.getElementById('locPickZoneMatchClear').addEventListener('click', _tzsClear);
+document.getElementById('locPickZoneMatch').addEventListener('click', _tzsClear);
 document.getElementById('locPickZoneSearchInput').addEventListener('input', _tzsUpdate);
 document.getElementById('locPickZoneSearchInput').addEventListener('keydown', (e) => {
   if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {

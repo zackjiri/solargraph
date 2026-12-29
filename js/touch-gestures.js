@@ -171,7 +171,8 @@ function _tchRelSlider(input, area) {
 }
 for (const [id, area] of [['nsGlobeDist', '.nsg-row'], ['nsGlobeFov', '.nsg-row'], ['nightSkyPlanetZoom', '#nightSkyPlanetZoomCtl'],
   ['skyMap3DZoom', '#skyMap3DZoomCtl'], ['theaterZoom', '#theaterZoomCtl'],
-  ['nightSkyAllskyOpacity', '#nightSkyAllskyOpacityCtl'], ['locPickAltRange', '.lp-alt-scale']]) {
+  ['nightSkyAllskyOpacity', '#nightSkyAllskyOpacityCtl'], ['locPickAltRange', '.lp-alt-scale'],
+  ['locPickLonRange', '#locPickLonCtl'], ['eclMapTimeRange', '.emt-range']]) {
   const el = document.getElementById(id);
   if (el) _tchRelSlider(el, el.closest(area));
 }

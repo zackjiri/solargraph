@@ -642,7 +642,7 @@ function _eclLunMapLegendLayout(ctx, M, ev, h) {
     { kind: 'set', text: 'Moonset at a contact' },
     { kind: 'ge', text: 'Moon in the zenith at greatest' },
   ];
-  const lineH = 15, pad = 8, x0 = 12, y0 = _locPickHeadTextBottom() + 8;
+  const lineH = 15, pad = 8, x0 = 12, y0 = _eclMapLegendTop();   // render-eclipse-map.js
   ctx.font = "10px 'Share Tech Mono', monospace";
   const W = pad * 2 + 22 + Math.max(...rows.map(r => ctx.measureText(r.text).width));
   const H = pad * 2 + rows.length * lineH - 3;

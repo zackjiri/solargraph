@@ -22,19 +22,36 @@ const LPGL_LP_FINE_PX = 1.6;                 // the tiles once a coarse cell spa
 const LPGL_LABEL_PX = 160000, LPGL_SLICE_MS = 6;
 const _locPickGl = { off: false, on: false, gl: null, failed: false, cv: null, prog: null, u: null, tex: {}, key: null, lutKey: null,
   level: 0, waits: [], tried: 0, settled: false, layers: new Map(), tick: 0, wantKey: null, want: [] };
+// The towns' lights in the night (over the time zones, the Eclipse map's too, and Daylight): the light pollution's coarse grid (0.1°) as a brightness
+// 0 to 1 in one filtered texture with its smaller copies, warm and added over the night's shade, more
+// with each step of the twilight; never full, so the layer stays the subject.
+// The sky at LPGL_LIGHTS_SQM[0] mag/arcsec² or darker gives none, at [1] the most, between them
+// the share to the power LPGL_LIGHTS_POW (only the towns shine, not all their surroundings)
+const LPGL_LIGHTS_SQM = [21.6, 18.2], LPGL_LIGHTS_POW = 1.3;
+const LPGL_LIGHTS_STEP = [0.08, 0.20, 0.27, 0.30];   // added after sunset, civil, nautical, astronomical twilight
+const LPGL_SHADOW_A = 0.85;   // the Eclipse map: the Moon's shadow where the Sun is wholly covered (by its covered share elsewhere)
+const LPGL_LIGHTS_RGB = [[255, 150, 60], [255, 236, 200]];   // the faint and the brightest
 const LPGL_VS = '#version 300 es\nvoid main(){vec2 p=vec2(float((gl_VertexID<<1)&2),float(gl_VertexID&2));gl_Position=vec4(p*2.0-1.0,0.0,1.0);}';
 const _locPickGlFS = () => `#version 300 es
 precision highp float; precision highp int; precision highp sampler2D; precision highp usampler2D; precision highp usampler2DArray;
-uniform vec3 uE, uN, uC; uniform vec2 uAt; uniform float uR, uQ, uH, uTexPx, uEcl; uniform vec3 uSea, uLand;
-uniform int uZones, uNZ, uLines, uDate, uHatch, uLp;   // uLp: 0 off, 1 coarse, 2 tiles, 3 tiles blended
+uniform vec3 uE, uN, uC; uniform vec2 uAt, uMid; uniform int uFlat;   // uFlat: the map (render-locpick-map.js), uMid its centre's longitude [deg] and y
+ uniform float uR, uQ, uH, uTexPx, uEcl; uniform vec3 uSea, uLand;
+uniform int uMatch, uZones, uNZ, uLines, uDate, uHatch, uLp;   // uLp: 0 off, 1 coarse, 2 tiles, 3 tiles blended
 uniform ivec2 uLpN; uniform vec4 uLpBox;               // the coarse grid: size; lon0, top, 1 / step
 uniform sampler2D tLand, tLut, tLpRgb; uniform usampler2D tBase, tStarts, tTree, tLp, tLpIdx; uniform usampler2DArray tLpTiles;
 uniform int uDl, uDlLocal, uDlPick, uNight, uDst, uLpHi; uniform float uDlOff, uLight, uDstPx;   // uDl: 1 sunrise, 2 sunset, 3 day length, 4 the year view
 uniform vec4 uSun[51]; uniform vec3 uSubsolar;          // the Sun per UT hour from -13: sin, cos of the declination, sin of the horizon's altitude, equation of time
+uniform int uLights; uniform vec4 uLightsBox; uniform sampler2D tLights;   // the towns' lights: lon0, top, 1 / width, 1 / height [deg]
 uniform sampler2D tDlPal, tDst; uniform usampler2D tDlYear;
+uniform int uShadow; uniform vec4 uBe, uBeL; uniform float uMu;   // the Moon's shadow: x, y, sin and cos of d; l1, l2, tan f1, tan f2; mu [rad]
 out vec4 o;
-const float DEG = 57.29577951308232;
-vec3 at(vec2 p, out float rr) {
+const float DEG = 57.29577951308232, PI = 3.14159265358979, YMAX = ${LPM_YMAX.toFixed(8)};
+vec3 at(vec2 p, out float rr) {   // latitude, longitude, the height toward the eye; rr over 1 off the Earth
+  if (uFlat == 1) {
+    vec2 q = (p - uAt) / uR; float y = uMid.y - q.y;
+    rr = abs(q.x) > PI || abs(y) > YMAX ? 2.0 : 0.0;
+    return vec3(2.5 * (atan(exp(0.8 * clamp(y, -YMAX, YMAX))) - PI / 4.0) * DEG, mod(uMid.x + q.x * DEG + 180.0, 360.0) - 180.0, 1.0);
+  }
   float u = (p.x - uAt.x) / uR, v = -(p.y - uAt.y) / uR; rr = u * u + v * v;
   float z = sqrt(max(0.0, 1.0 - rr));
   vec3 P = u * uE + v * uN + z * uC;
@@ -114,6 +131,7 @@ void main() {
   vec2 p = vec2(gl_FragCoord.x / uQ, uH - gl_FragCoord.y / uQ);
   float rr; vec3 L = at(p, rr);
   float edge = clamp((1.0 - sqrt(rr)) * uR * uQ + 0.5, 0.0, 1.0);
+  if (uFlat == 1) { vec2 q = (p - uAt) / uR; edge = clamp((min(PI - abs(q.x), YMAX - abs(uMid.y - q.y))) * uR * uQ + 0.5, 0.0, 1.0); }
   // what the lines take the slope of, before any return (the slopes need the pixel's neighbours)
   float ut = 0.0, X = 0.0, row = (L.x + 90.0) * 2.0 + 0.5, sunUp = 0.0;
   if (uDl > 0 && uDl < 4) {
@@ -122,7 +140,8 @@ void main() {
     ut = uDl == 1 ? event(sp, cp, base, lh, X, -1.0) : uDl == 2 ? event(sp, cp, base, lh, X, 1.0)
       : event(sp, cp, base, lh, X, 1.0) - event(sp, cp, base, lh, X, -1.0);
   }
-  if (uNight == 1) { vec2 e = (p - uAt) / uR; sunUp = dot(e.x * uE - e.y * uN + L.z * uC, uSubsolar); }
+  if (uNight == 1 && uFlat == 1) sunUp = dot(vec3(cos(L.x / DEG) * vec2(cos(L.y / DEG), sin(L.y / DEG)), sin(L.x / DEG)), uSubsolar);
+  else if (uNight == 1) { vec2 e = (p - uAt) / uR; sunUp = dot(e.x * uE - e.y * uN + L.z * uC, uSubsolar); }
   vec2 gu = vec2(dFdx(ut), dFdy(ut)), gX = vec2(dFdx(X), dFdy(X)), gr = vec2(dFdx(row), dFdy(row)), gs = vec2(dFdx(sunUp), dFdy(sunUp));
   if (uDl < 3) gu -= 24.0 * floor(gu / 24.0 + 0.5);   // over the date line the hour starts again
   if (edge <= 0.0) { o = vec4(0.0); return; }
@@ -211,10 +230,40 @@ void main() {
     if (pick && b < 250) c = mix(c, tow, hatch);
     if (!image) c = mix(c, tow, mix(0.35, 0.45, uLight) * cov);
   }
-  if (uNight == 1) {
+  bool found = uMatch == 1 && uZones == 1 && texelFetch(tLut, ivec2(z, 1), 0).a < 0.5;   // the search's match: no night over it
+  if (uNight == 1 && !found) {
     float g = max(length(gs) * uQ, 1e-9);
     vec4 sh = vec4(${LOC_PICK_DL_NIGHT_H.map((h) => Math.sin(h * D2R_LP).toFixed(8)).join(', ')});
-    for (int i = 0; i < 4; i++) c = mix(c, dark, ${LOC_PICK_DL_NIGHT_A.toFixed(3)} * clamp((sh[i] - sunUp) / g * uQ + 0.5, 0.0, 1.0));
+    vec4 cov = clamp((sh - sunUp) / g * uQ + 0.5, 0.0, 1.0);
+    for (int i = 0; i < 4; i++) c = mix(c, dark, ${LOC_PICK_DL_NIGHT_A.toFixed(3)} * cov[i]);
+    if (uLights == 1 && cov.x > 0.0) {
+      vec2 g = vec2(L.y - uLightsBox.x, uLightsBox.y - L.x) * uLightsBox.zw;
+      if (g.y > 0.0 && g.y < 1.0) {
+        float lod = log2(max(1.0, DEG / (uR * uQ) * uLightsBox.z * float(textureSize(tLights, 0).x)));
+        float t = textureLod(tLights, g, lod).r, k = dot(cov, vec4(${LPGL_LIGHTS_STEP.map(v => v.toFixed(3)).join(', ')})) * (0.62 + 0.38 * L.z);
+        if (uMatch == 1 && uZones == 1 && texelFetch(tLut, ivec2(z, 1), 0).a > 0.5) k *= ${(1 - LOC_PICK_ZONE_DIM).toFixed(3)};   // outside the search's match
+        vec3 s = mix(vec3(${LPGL_LIGHTS_RGB[0].map(v => (v / 255).toFixed(3)).join(', ')}), vec3(${LPGL_LIGHTS_RGB[1].map(v => (v / 255).toFixed(3)).join(', ')}), t);
+        c += (1.0 - c) * s * t * k;
+      }
+    }
+  }
+  if (uShadow == 1) {   // as _eclipseLocalCirc and _eclipseObscuration (render-eclipse.js), for every pixel
+    const float F = 1.0 - 1.0 / 298.257;
+    vec2 s = normalize(vec2(cos(L.x / DEG), F * sin(L.x / DEG))) * vec2(1.0, F);
+    float H = uMu + L.y / DEG, zeta = s.y * uBe.z + s.x * cos(H) * uBe.w;
+    float m = length(uBe.xy - vec2(s.x * sin(H), s.y * uBe.w - s.x * cos(H) * uBe.z));
+    float L1 = uBeL.x - zeta * uBeL.z, L2 = uBeL.y - zeta * uBeL.w, r1 = 0.5 * (L1 + L2), r2 = 0.5 * (L1 - L2), ob = 0.0;
+    if (m <= abs(r1 - r2)) ob = min(1.0, r2 * r2 / (r1 * r1));
+    else if (m < L1) {
+      float a = (m * m - r2 * r2 + r1 * r1) / (2.0 * m), b = m - a;
+      ob = (r1 * r1 * acos(clamp(a / r1, -1.0, 1.0)) - a * sqrt(max(0.0, r1 * r1 - a * a))
+        + r2 * r2 * acos(clamp(b / r2, -1.0, 1.0)) - b * sqrt(max(0.0, r2 * r2 - b * b))) / (PI * r1 * r1);
+    }
+    c = mix(c, dark, ${LPGL_SHADOW_A.toFixed(3)} * ob * smoothstep(-0.1, 0.0, zeta));   // fades out past the terminator
+  }
+  if (uMatch == 1 && uZones == 1 && !found) for (int i = 0; i < 4; i++) {   // ... and a light outline round it
+    float r2, a = (float(i) + 0.5) * PI / 2.0; vec3 M = at(p + 2.0 * vec2(cos(a), sin(a)), r2);
+    if (r2 <= 1.0 && texelFetch(tLut, ivec2(zone(M.xy), 1), 0).a < 0.5) { c = vec3(1.0); break; }
   }
   o = vec4(c * edge, edge);
 }`;
@@ -242,14 +291,14 @@ function _locPickGlInit() {
     for (let i = 0, n = gl.getProgramParameter(pr, gl.ACTIVE_UNIFORMS); i < n; i++) { const a = gl.getActiveUniform(pr, i).name; S.u[a.replace('[0]', '')] = gl.getUniformLocation(pr, a); }
     // a unit per texture, each with something in it: a sampler of the wrong type fails every draw
     S.tex = {}; S.units = {};
-    ['tLand', 'tLut', 'tLpRgb', 'tDlPal', 'tDst', 'tDlYear', 'tBase', 'tStarts', 'tTree', 'tLp', 'tLpIdx', 'tLpTiles'].forEach((n, i) => {
+    ['tLand', 'tLut', 'tLpRgb', 'tDlPal', 'tDst', 'tDlYear', 'tBase', 'tStarts', 'tTree', 'tLp', 'tLpIdx', 'tLpTiles', 'tLights'].forEach((n, i) => {
       S.units[n] = i; gl.uniform1i(S.u[n], i);
       if (n === 'tLpTiles') return;
-      if (i < 5) _locPickGlTex(gl, n, gl.RGBA8, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
+      if (i < 5 || n === 'tLights') _locPickGlTex(gl, n, gl.RGBA8, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
       else _locPickGlTex(gl, n, gl.R8UI, 1, 1, gl.RED_INTEGER, gl.UNSIGNED_BYTE, new Uint8Array(1));
     });
     _locPickGlTiles(gl, 1, 1);
-    Object.assign(S, { gl, landOf: null, tzOf: null, lpOf: null, lutKey: null, key: null, tilesOn: false, palKey: null, yearKey: null, year: null, dstKey: null });
+    Object.assign(S, { gl, landOf: null, tzOf: null, lpOf: null, lightsOf: null, lutKey: null, key: null, tilesOn: false, palKey: null, yearKey: null, year: null, dstKey: null });
     S.layers.clear();
   } catch (e) {
     console.warn('Globe: drawn without the graphics card: ' + e.message);
@@ -276,6 +325,20 @@ function _locPickGlTiles(gl, n, layers) {
   gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
   gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
   gl.texStorage3D(gl.TEXTURE_2D_ARRAY, 1, gl.R8UI, n, n, layers);
+}
+// The towns' lights: the coarse grid as brightness (LPGL_LIGHTS_*)
+function _locPickGlLights(gl) {
+  const S = _locPickGl, C = _lp.coarse, [d, b] = LPGL_LIGHTS_SQM, lut = new Uint8Array(256);
+  if (S.lightsOf === C) return;
+  for (let v = 0; v < LP_NODATA; v++) lut[v] = Math.round(255 * Math.pow(Math.max(0, Math.min(1, (d - LP_Q_MIN - v * LP_Q_STEP) / (d - b))), LPGL_LIGHTS_POW));
+  const a = new Uint8Array(C.v.length);
+  for (let i = 0; i < a.length; i++) a[i] = lut[C.v[i]];
+  gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+  _locPickGlTex(gl, 'tLights', gl.R8, C.nx, C.ny, gl.RED, gl.UNSIGNED_BYTE, a, true);
+  gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+  gl.generateMipmap(gl.TEXTURE_2D);
+  S.lightsOf = C; S.key = null;
 }
 // The data in the shader's textures, each uploaded once as it comes in
 function _locPickGlData(gl, offs, lpOn) {
@@ -387,7 +450,7 @@ function _locPickGlDst(gl, res) {
 // The light pollution's tiles in view: those in memory to the graphics card, the others asked for at
 // rest (loading and decoding them while moving would hold the frames up)
 function _locPickGlLpTiles(gl, V, w, h) {
-  const S = _locPickGl, vk = [V.R, w, h, _locPick.lon0, _locPick.lat0].join('|');
+  const S = _locPickGl, vk = [V.R, !!V.flat, w, h, _locPick.lon0, _locPick.lat0].join('|');
   if (S.wantKey !== vk) {
     const want = new Set(), nx = 32, ny = 24;
     for (let j = 0; j <= ny; j++) for (let i = 0; i <= nx; i++) {
@@ -463,7 +526,11 @@ function _locPickGlDraw(w, h, V) {
   _locPick.dstSig = dst ? dst.sig : '';
   if (offs) _locPickGlLut(gl, offs, dst, Y && dlZ ? Y : null);
   const sun = _locPickDlNightOn() ? _locPickDlNightSubsolar(_tzDateInstant()) : null, lpHi = lpOn ? _locPickLpHiClass() || 0 : 0;
+  const lights = !!sun && typeof _lp !== 'undefined' && !!_lp.coarse && Math.max(_lp.coarse.nx, _lp.coarse.ny) <= gl.getParameter(gl.MAX_TEXTURE_SIZE);
+  if (lights) _locPickGlLights(gl);
+  document.getElementById('locPickWin').classList.toggle('lights', lights);   // their source in the credit
   _locPick.dlNightDrawn = sun ? { s: sun, R: V.R } : null;
+  const be = _locPick.ecl && typeof _eclMapShadowNow === 'function' ? _eclMapShadowNow() : null;   // render-eclipse-map.js
   const lt = document.body.classList.contains('light');
   if (_locPick.moving && _locPick.askedAt) _locPickGlPace(performance.now() - _locPick.askedAt);
   _locPick.askedAt = 0;
@@ -473,18 +540,19 @@ function _locPickGlDraw(w, h, V) {
   const fine = lpOn && _lp.coarse.step * D2R_LP * V.R > LPGL_LP_FINE_PX, smooth = fine && 0.025 * D2R_LP * V.R * q > LOC_PICK_LP_SMOOTH_PX;
   if (fine) _locPickGlLpTiles(gl, V, w, h);
   _locPick.lpFine = lpOn ? fine : null; _locPick.lpMode = lpOn ? (smooth ? 'smooth' : 'gradient') : null;
-  const P = _locPick.zoneParts, key = [W, H, V.R, _locPick.lon0, _locPick.lat0, !!offs, paint, lpOn, !!_locPick.ecl, P.dateLine, P.hatch,
-    D ? D.key : '', _locPickDlHiKey(hi), sun, lpHi, lt].join('|');
+  const P = _locPick.zoneParts, key = [W, H, V.R, !!V.flat, _locPick.lon0, _locPick.lat0, !!offs, paint, lpOn, !!_locPick.ecl, P.dateLine, P.hatch,
+    D ? D.key : '', _locPickDlHiKey(hi), sun, lights, lpHi, lt, be ? be.t : ''].join('|');
   if (S.key === key) return true;
   if (S.cv.width !== W || S.cv.height !== H) { S.cv.width = W; S.cv.height = H; }
   const u = S.u, O = NS_GLOBE_OCEAN, L = NS_GLOBE_LAND;
   gl.viewport(0, 0, W, H);
   gl.uniform3fv(u.uE, V.e); gl.uniform3fv(u.uN, V.n); gl.uniform3fv(u.uC, V.c);
+  gl.uniform1i(u.uFlat, V.flat ? 1 : 0); gl.uniform2f(u.uMid, V.flat ? V.lon0 : 0, V.flat ? V.yc : 0);
   gl.uniform2f(u.uAt, V.cx, V.cy); gl.uniform1f(u.uR, V.R); gl.uniform1f(u.uQ, q); gl.uniform1f(u.uH, H / q);
   gl.uniform1f(u.uTexPx, _nsGlobeTex.w / (2 * Math.PI) / (q * V.R));
   gl.uniform1f(u.uEcl, _locPick.ecl ? LOC_PICK_ZONE_ALPHA.ecl : 1);
   gl.uniform3f(u.uSea, O[0] / 255, O[1] / 255, O[2] / 255); gl.uniform3f(u.uLand, L[0] / 255, L[1] / 255, L[2] / 255);
-  gl.uniform1i(u.uZones, paint && offs ? 1 : 0); gl.uniform1i(u.uNZ, S.nz || 0);
+  gl.uniform1i(u.uMatch, S.match ? 1 : 0); gl.uniform1i(u.uZones, paint && offs ? 1 : 0); gl.uniform1i(u.uNZ, S.nz || 0);
   gl.uniform1i(u.uLines, _locPick.moving && S.level ? 0 : 1); gl.uniform1i(u.uDate, P.dateLine ? 1 : 0); gl.uniform1i(u.uHatch, P.hatch ? 1 : 0);
   gl.uniform1i(u.uLp, !lpOn ? 0 : !fine ? 1 : smooth ? 3 : 2);
   if (lpOn) { const C = _lp.coarse; gl.uniform2i(u.uLpN, C.nx, C.ny); gl.uniform4f(u.uLpBox, C.lon0, C.lat0 + C.ny * C.step, 1 / C.step, 0); }
@@ -496,6 +564,10 @@ function _locPickGlDraw(w, h, V) {
     gl.uniform4fv(u.uSun, a);
   }
   gl.uniform1i(u.uNight, sun ? 1 : 0); if (sun) gl.uniform3fv(u.uSubsolar, sun);
+  gl.uniform1i(u.uLights, lights ? 1 : 0);
+  if (lights) { const C = _lp.coarse; gl.uniform4f(u.uLightsBox, C.lon0, C.lat0 + C.ny * C.step, 1 / (C.nx * C.step), 1 / (C.ny * C.step)); }
+  gl.uniform1i(u.uShadow, be ? 1 : 0);
+  if (be) { gl.uniform4f(u.uBe, be.x, be.y, Math.sin(be.d), Math.cos(be.d)); gl.uniform4f(u.uBeL, be.l1, be.l2, be.f1, be.f2); gl.uniform1f(u.uMu, be.mu); }
   gl.uniform1i(u.uDst, dst ? 1 : 0); gl.uniform1f(u.uDstPx, S.dstKey || 1);
   gl.uniform1i(u.uLpHi, lpHi); gl.uniform1f(u.uLight, lt ? 1 : 0);
   gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
@@ -516,7 +588,7 @@ function _locPickIndexDrop() {
 function _locPickIndexSync(w, h, V) {
   const I = _locPickIdx, G = _locPick.zones && _locPick.zoneParts.labels && !_locPick.moving && typeof _tzGrid !== 'undefined' ? _tzGrid.data : null;
   if (!G) { if (I.key || I.jobKey || _locPick.veilSrc) _locPickIndexDrop(); return; }
-  const offs = _tzModeOffsets(G), view = [w, h, _locPick.lon0, _locPick.lat0, _locPick.zoom].join('|'), key = view + '|' + offs.sig;
+  const offs = _tzModeOffsets(G), view = [w, h, !!V.flat, _locPick.lon0, _locPick.lat0, _locPick.zoom].join('|'), key = view + '|' + offs.sig;
   if (I.key === key || I.jobKey === key) return;
   clearTimeout(I.job); I.jobKey = null;
   // what there is of this view (another offset came in) stays until the new is made
@@ -534,8 +606,8 @@ function _locPickIndexSync(w, h, V) {
   I.job = setTimeout(step, 150);
 }
 function _locPickIndexRun(w, h, V, G, offs) {
-  const x0 = Math.max(0, V.cx - V.R), y0 = Math.max(0, V.cy - V.R);
-  const bw = Math.min(w, V.cx + V.R) - x0, bh = Math.min(h, V.cy + V.R) - y0, q = Math.min(2, Math.sqrt(LPGL_LABEL_PX / (bw * bh)));
+  const B = V.flat ? _locPickMapBox(V) : { x0: Math.max(0, V.cx - V.R), y0: Math.max(0, V.cy - V.R), x1: Math.min(w, V.cx + V.R), y1: Math.min(h, V.cy + V.R) };
+  const x0 = B.x0, y0 = B.y0, bw = B.x1 - x0, bh = B.y1 - y0, q = Math.min(2, Math.sqrt(LPGL_LABEL_PX / (bw * bh)));
   const sw = Math.max(1, Math.ceil(bw * q)), sh = Math.max(1, Math.ceil(bh * q)), n = sw * sh, list = _locPickOffsetList(offs);
   const oi = new Uint8Array(n).fill(255), zi = new Uint16Array(n), ids = new Int32Array(n).fill(-1), hs = new Float32Array(n), DEG = 1 / D2R_LP;
   const [ex, ey] = V.e, [nx, ny, nz] = V.n, [cx, cy, cz] = V.c, bands = [];
@@ -546,12 +618,17 @@ function _locPickIndexRun(w, h, V, G, offs) {
     const t0 = performance.now();
     for (; j < sh; j++) {
       if (!(j & 7) && performance.now() - t0 > budget) return false;
-      const v = -((y0 + (j + 0.5) / q) - V.cy) / V.R;
+      const v = -((y0 + (j + 0.5) / q) - V.cy) / V.R, rowLat = V.flat ? Math.max(-89.999, Math.min(89.999, _locPickMapLat(V.yc + v))) : 0;
       for (let i = 0, p = j * sw; i < sw; i++, p++) {
         const u = ((x0 + (i + 0.5) / q) - V.cx) / V.R, rr = u * u + v * v;
-        if (rr > 1) continue;
-        const z = Math.sqrt(1 - rr), lat = Math.asin(Math.max(-1, Math.min(1, v * nz + z * cz))) * DEG;
-        const lon = Math.atan2(u * ey + v * ny + z * cy, u * ex + v * nx + z * cx) * DEG;
+        let lat, lon;
+        if (V.flat) { lat = rowLat; lon = _locPickMapWrap(V.lon0 + u * DEG); }
+        else {
+          if (rr > 1) continue;
+          const z = Math.sqrt(1 - rr);
+          lat = Math.asin(Math.max(-1, Math.min(1, v * nz + z * cz))) * DEG;
+          lon = Math.atan2(u * ey + v * ny + z * cy, u * ex + v * nx + z * cx) * DEG;
+        }
         let s = _tzIndexAt(G, lat, lon), k = s ? at[s] : -1;
         if (k < 0) { s = 0; k = bands[_tzNautical(lon) + 12]; }
         const zh = list.values[k];

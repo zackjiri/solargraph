@@ -109,13 +109,14 @@ function _tzModeInstant() {
   return ms !== null && ms >= Date.UTC(1970, 0, 1) ? ms : null;
 }
 // The moment whose date the globe's time zones compare (same date as the Location), or null; it
-// follows the animations and sliders: Eclipse the time slider (hours from t0), Night Sky its
+// follows the animations and sliders: Eclipse the time slider (hours from t0) or the open map's own time, Night Sky its
 // calendar (any year). Solargraph has none: its offsets are the standard time, which would put
 // the date an hour off round midnight wherever summer time runs.
 function _tzDateInstant() {
   if (typeof eclipseActive !== 'undefined' && eclipseActive && _eclipseActiveEvent) {
     const ev = _eclipseActiveEvent, sl = document.getElementById('rngEclipseTime');
-    const t = sl ? parseFloat(sl.value) || 0 : 0;
+    const mt = typeof _eclMapTime !== 'undefined' ? _eclMapTime.t : null;   // render-eclipse-map.js
+    const t = mt !== null ? mt : sl ? parseFloat(sl.value) || 0 : 0;
     return Date.UTC(ev.year, ev.dayMonth - 1, ev.dayDay) + (ev.t0UtcHours + t) * 3600000;
   }
   if (typeof nightSkyActive !== 'undefined' && nightSkyActive) {

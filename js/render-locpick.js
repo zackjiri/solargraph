@@ -18,6 +18,7 @@
 // limb a little darker, a graticule (30°, 10° and 5° as the zoom grows) and the Location's pin.
 // The same window shows the Eclipse map (render-eclipse-map.js, opened from Eclipse
 // Visualization): the event's path and lines over the Earth, picking the same way.
+// SELECT also shows a flat map instead of the globe (render-locpick-map.js, #locPickProj).
 // In both, a round button (#btnLocPickZones; in SELECT left of the light pollution's, on the
 // Eclipse map in the corner) lays the time zones over the Earth.
 const LOC_PICK_ZOOM_MIN = 1, LOC_PICK_ZOOM_MAX = 40;
@@ -77,14 +78,16 @@ function _locPickVec(lon, lat) {
 // The view: centre direction c, east e and north n at the centre; the disc's centre and radius.
 function _locPickView(w, h) {
   const l = _locPick.lon0 * D2R_LP, b = _locPick.lat0 * D2R_LP;
-  return {
+  const V = {
     c: [Math.cos(b) * Math.cos(l), Math.cos(b) * Math.sin(l), Math.sin(b)],
     e: [-Math.sin(l), Math.cos(l), 0],
     n: [-Math.sin(b) * Math.cos(l), -Math.sin(b) * Math.sin(l), Math.cos(b)],
     cx: w / 2, cy: h / 2, R: 0.44 * Math.min(w, h) * _locPick.zoom,
   };
+  return _locPickMapOn() ? _locPickMapView(V, w, h) : V;   // render-locpick-map.js
 }
 function _locPickProject(V, p) {   // a unit vector -> {x, y, z}; z < 0 on the far side
+  if (V.flat) return _locPickMapProject(V, p);
   return {
     x: V.cx + V.R * (p[0] * V.e[0] + p[1] * V.e[1] + p[2] * V.e[2]),
     y: V.cy - V.R * (p[0] * V.n[0] + p[1] * V.n[1] + p[2] * V.n[2]),
@@ -92,6 +95,7 @@ function _locPickProject(V, p) {   // a unit vector -> {x, y, z}; z < 0 on the f
   };
 }
 function _locPickUnproject(V, x, y) {   // a canvas point -> {lat, lon}, or null off the Earth
+  if (V.flat) return _locPickMapUnproject(V, x, y);
   const u = (x - V.cx) / V.R, v = -(y - V.cy) / V.R, rr = u * u + v * v;
   if (rr > 1) return null;
   const z = Math.sqrt(1 - rr);
@@ -252,7 +256,7 @@ function _locPickDrawZoneLabels(ctx, V, w, h) {
   if (pin.z > 0) taken.push({ x0: pin.x - 8, y0: pin.y - 8, x1: pin.x + 8, y1: pin.y + 8 });
   const cv = document.getElementById('locPickCanvas').getBoundingClientRect();
   for (const id of ['locPickZoneLegend', 'locPickCredit', 'locPickCreditTop', 'btnLocPickZones', 'btnLocPickLightPollution', 'btnLocPickDaylight', 'btnLocPickZoneSearch',
-    'locPickZoneSearchPanel', 'locPickZoneMatch']) {
+    'locPickZoneSearchPanel', 'locPickZoneMatch', 'locPickProj', 'locPickLonCtl', 'eclMapTime']) {
     const el = document.getElementById(id);
     if (!el || !el.offsetParent) continue;
     const r = el.getBoundingClientRect();
@@ -272,7 +276,7 @@ function _locPickDrawZoneLabels(ctx, V, w, h) {
   const ph = ms === null ? 0 : _locPickPinOffset(_tzGrid.data, _tzModeOffsets(_tzGrid.data));   // once for all the labels
   for (const l of _locPick.zoneLabels) {
     l.time = l.bg = null;
-    if (l.small && (placed.has(l.text) || Math.hypot(l.x - V.cx, l.y - V.cy) > LOC_PICK_ZONE_LABEL_LIMB * V.R)) continue;
+    if (l.small && (placed.has(l.text) || _locPickByLimb(V, l.x, l.y, LOC_PICK_ZONE_LABEL_LIMB))) continue;
     const tw = ms === null ? ctx.measureText(l.text).width + 6 : timeW;
     let b = null, x = l.x, y = l.y;
     for (const [dx, dy] of l.small ? [[0, 0], [0, -12], [0, 12], [-tw / 2 - 6, 0], [tw / 2 + 6, 0]] : [[0, 0]]) {
@@ -384,7 +388,7 @@ function _locPickZoneCover(out, rows, put, claim) {
   const blocked = _locPlacesKeepClear(cv), e = LOC_PICK_ZONE_EDGE_PX;
   const EL = _locPick.ecl && typeof _eclMapLegendBox !== 'undefined' ? _eclMapLegendBox : null;   // drawn just before (render-eclipse-map.js)
   if (EL) blocked.push(EL);
-  const cut = (l) => Math.hypot(l.x - V.cx, l.y - V.cy) > LOC_PICK_ZONE_LABEL_LIMB * V.R || l.x < e || l.y < e || l.x > w - e || l.y > h - e
+  const cut = (l) => _locPickByLimb(V, l.x, l.y, LOC_PICK_ZONE_LABEL_LIMB) || l.x < e || l.y < e || l.x > w - e || l.y > h - e
     || blocked.some(b => l.x >= b.x0 && l.x <= b.x1 && l.y >= b.y0 && l.y <= b.y1);
   const area = _locPickZoneArea;
   const byC = new Map(L.map(l => [l.c, l])), done = new Set(), hs = new Set();
@@ -1078,18 +1082,24 @@ function _locPickDrawEarth(w, h, res, V) {
   return cv;
 }
 function _locPickDrawLimb(ctx, V) {
-  ctx.beginPath(); ctx.arc(V.cx, V.cy, V.R, 0, Math.PI * 2);
+  _locPickOutline(ctx, V);
   ctx.strokeStyle = document.body.classList.contains('light') ? 'rgba(0,0,0,0.45)' : 'rgba(160,200,240,0.45)';
   ctx.lineWidth = 1; ctx.stroke();
 }
-// Polylines of unit vectors, broken where they pass to the far side.
+// Polylines of unit vectors, broken where they pass to the far side; on the map one that goes over
+// its cut leaves on one side and comes in on the other.
 function _locPickStrokeLines(ctx, V, lines) {
   ctx.beginPath();
   for (const line of lines) {
-    let pen = false;
+    let pen = false, was = null;
     for (const p of line) {
       const s = _locPickProject(V, p);
       if (s.z < 0) { pen = false; continue; }
+      if (V.flat && was && Math.abs(s.x - was.x) > Math.PI * V.R) {
+        const d = 2 * Math.PI * V.R * Math.sign(s.x - was.x);
+        ctx.lineTo(s.x - d, s.y); ctx.moveTo(was.x + d, was.y);
+      }
+      was = s;
       if (pen) ctx.lineTo(s.x, s.y); else { ctx.moveTo(s.x, s.y); pen = true; }
     }
   }
@@ -1111,6 +1121,7 @@ function _locPickGratMake(step) {
   return { minor, major };
 }
 function _locPickGraticule(ctx, V) {
+  if (V.flat) { _locPickMapGraticule(ctx, V); return; }
   const step = _locPick.zoom >= 6 ? 5 : _locPick.zoom >= 2.5 ? 10 : 30;
   const { minor, major } = _locPickGratLines[step] || (_locPickGratLines[step] = _locPickGratMake(step));
   ctx.lineWidth = 0.6; ctx.strokeStyle = 'rgba(200,220,240,0.16)';
@@ -1175,11 +1186,13 @@ function _locPickDraw() {
   const ctx = cv.getContext('2d');
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.clearRect(0, 0, cv.width, cv.height);
-  const V = _locPickView(w, h);
+  let V = _locPickView(w, h);
   // the disc on the graphics card under this canvas (render-locpick-gl.js), else drawn here
   const glOn = _locPickGlDraw(w, h, V);
+  if (V.flat && !_locPickMapOn()) V = _locPickView(w, h);   // no graphics card for the map: the globe
+  _locPickMapSync(w, h);
   if (glOn) _locPickIndexSync(w, h, V);
-  else ctx.drawImage(_locPickDrawEarth(w, h, res, V), 0, 0);
+  else if (!V.flat) ctx.drawImage(_locPickDrawEarth(w, h, res, V), 0, 0);
   ctx.setTransform(res, 0, 0, res, 0, 0);
   if (glOn) _locPickDrawLimb(ctx, V);
   if (!_nsGlobeTex) {
@@ -1195,7 +1208,7 @@ function _locPickDraw() {
   if (_locPick.dl && typeof _locPickDlDraw === 'function') _locPickDlDraw(ctx, V, w, h);   // render-locpick-daylight.js
   if (typeof _locPickDlNightDraw === 'function' && !glOn) _locPickDlNightDraw(ctx, V);   // the night over Daylight's bands or the zones
   ctx.save();
-  ctx.beginPath(); ctx.arc(V.cx, V.cy, V.R, 0, Math.PI * 2); ctx.clip();
+  _locPickOutline(ctx, V); ctx.clip();
   _locPickGraticule(ctx, V);
   ctx.restore();
   if (_locPick.zones) {
@@ -1247,7 +1260,8 @@ function _locPickScaleBar(V, w, h) {
   if (_locPick.ecl) return null;
   // on a phone the scale goes with the legend it stands on (layout-compact.js: .cmp-lpz-off)
   if (document.getElementById('locPickWin').classList.contains('cmp-lpz-off')) return null;
-  const pxKm = V.R / LOC_PICK_EARTH_KM, maxKm = LOC_PICK_SCALE_MAX_PX / pxKm;
+  // on the map true along the parallel at the canvas's centre
+  const pxKm = V.R / (V.flat ? Math.cos(_locPick.lat0 * D2R_LP) : 1) / LOC_PICK_EARTH_KM, maxKm = LOC_PICK_SCALE_MAX_PX / pxKm;
   const p = Math.pow(10, Math.floor(Math.log10(maxKm))), m = [5, 2, 1].find(f => f * p <= maxKm);
   const km = Number((m * p).toPrecision(3));
   let y1 = h - 12;
@@ -1296,7 +1310,7 @@ function _locPickAltSync() {
   if (!r) return;
   const v = Math.round(1000 * Math.log(_locPick.zoom / LOC_PICK_ZOOM_MIN) / Math.log(LOC_PICK_ZOOM_MAX / LOC_PICK_ZOOM_MIN));
   if (Number(r.value) !== v) r.value = v;
-  const t = _locPickAltText(LOC_PICK_ALT_KM / _locPick.zoom), l = document.getElementById('locPickAltLabel');
+  const t = _locPickMapOn() ? _locPick.zoom.toFixed(1) + '×' : _locPickAltText(LOC_PICK_ALT_KM / _locPick.zoom), l = document.getElementById('locPickAltLabel');
   if (l.textContent !== t) l.textContent = t;
   const km = LOC_PICK_ALT_KM / _locPick.zoom;   // the compact layout's short form: 15.5k km
   const k = km >= 1000 ? (Math.round(km / 100) / 10) + 'k km' : _locPickAltText(km);
@@ -1326,7 +1340,8 @@ _locPickAltScale();
 (function () {
   const r = document.getElementById('locPickAltRange');
   r.addEventListener('input', () => {
-    _locPick.zoom = LOC_PICK_ZOOM_MIN * Math.pow(LOC_PICK_ZOOM_MAX / LOC_PICK_ZOOM_MIN, Number(r.value) / 1000);
+    const z = LOC_PICK_ZOOM_MIN * Math.pow(LOC_PICK_ZOOM_MAX / LOC_PICK_ZOOM_MIN, Number(r.value) / 1000);
+    if (_locPickMapOn()) _locPickMapZoomTo(z); else _locPick.zoom = z;
     _locPick.moving = true;   // the lower resolution while it is dragged, the full one when let go
     _locPickRequest();
   });
@@ -1353,7 +1368,7 @@ function _locPickInfoLoad() {   // both grids, after the window's first frame (o
   requestAnimationFrame(() => setTimeout(() => {
     const done = () => { if (_locPick.open) _locPickZoneHint(_locPick.hover); };
     if (typeof _tzLoad === 'function') _tzLoad().then(done);
-    _lpLoadCoarse().then(done);
+    _lpLoadCoarse().then(() => { done(); if (_locPick.open) _locPickRequest(); });   // the lights in the night too
     done();
   }, 0));
 }
@@ -1409,6 +1424,7 @@ function _locPickSetOpen(on, ecl) {
   document.getElementById('locPickWin').classList.toggle('open', on);
   if (typeof _locPickBarWatch === 'function' && on !== was) _locPickBarWatch(on);   // render-locpick-bar.js
   document.getElementById('locPickWin').classList.toggle('ecl', !!_locPick.ecl);
+  if (typeof _eclMapTimeShow === 'function') _eclMapTimeShow();   // the Eclipse map's time bar (render-eclipse-map.js)
   _locPickInfoPlace();   // the labels under the head: under the Eclipse map's legend only there
   const plain = on && !_locPick.ecl;
   const btn = document.getElementById('btnLocSelect');
@@ -1432,6 +1448,7 @@ function _locPickSetOpen(on, ecl) {
       _locPick.lon0 = lonHemisphere * LONG;
       _locPick.lat0 = hemisphere * LAT;
     }
+    if (_locPickMapOn() && (!was || wasEcl)) _locPickMapHome();
     if (_locPick.ecl && _locPick.ecl !== wasEcl) {
       const g = _eclipseActiveEvent.greatestEclipse;
       _locPick.lon0 = g.lonHemisphere * g.lon;
@@ -1452,7 +1469,7 @@ function _locPickSetOpen(on, ecl) {
   } else {
     _locPick.drag = null; _locPick.hover = null;
     _locPickZoneHint(null);
-    if (typeof _tzs !== 'undefined' && _tzs.open) _tzsSetOpen(false);   // render-tzsearch.js
+    if (typeof _tzs !== 'undefined') { if (_tzs.open) _tzsSetOpen(false); _tzsClear(); }   // render-tzsearch.js
     if (_locPick.wave) _locPick.wave = null;
     _locPickRestoreFields();
   }
@@ -1466,6 +1483,7 @@ function _locPickPoint(e) {
 // the hemispheres and fields, the Time zone following, the info line and the wave. name: the
 // place's, for the info line, or null.
 function _locPickApplyHere(lat, lon, name) {
+  if (typeof _tzsClear === 'function') _tzsClear();   // the search's highlight has served
   if (typeof _locPickBar !== 'undefined') _locPickBar.hereName = null;   // a click: 'near …' (the search sets its own after)
   _locHereApply(lat, lon);   // controls.js: hemispheres + applyLat/applyLong, every view redraws
   const text = name ? `Set to ${name} (${_locHereShown()}) from the globe.` : `Set to ${_locHereShown()} from the globe.`;
@@ -1488,6 +1506,7 @@ const LOC_PICK_DRAG_CAP_DEG = 20;   // a drag's largest turn per move [deg], lon
 // it again. Never a jump to the other solution, which may be valid too but far.
 function _locPickPlaceAt(p, x, y) {
   const cv = document.getElementById('locPickCanvas'), V0 = _locPickView(cv.clientWidth, cv.clientHeight);
+  if (V0.flat) { _locPickMapPlaceAt(V0, p, x, y); return; }
   let u = (x - V0.cx) / V0.R, v = -(y - V0.cy) / V0.R;
   const r = Math.hypot(u, v);
   if (r > 1) { u /= r; v /= r; }
@@ -1560,6 +1579,12 @@ function _locPickZoomAt(zoom, x, y) {
         // so nothing jumps. Off the Earth the rate-based turn by the pointer's move.
         const r = cv.getBoundingClientRect(), V = _locPickView(cv.clientWidth, cv.clientHeight);
         const lx = D.lx === undefined ? D.x : D.lx, ly = D.ly === undefined ? D.y : D.ly;
+        if (V.flat) {   // the map goes with the pointer
+          _locPickMapMove(V, e.clientX - lx, e.clientY - ly);
+          D.lx = e.clientX; D.ly = e.clientY;
+          _locPickRequest();
+          return;
+        }
         const p0 = _locPickUnproject(V, lx - r.left, ly - r.top), p1 = _locPickUnproject(V, e.clientX - r.left, e.clientY - r.top);
         let dLon, dLat;
         if (p0 && p1) {
@@ -1725,6 +1750,7 @@ for (const b of document.querySelectorAll('#locPickLpLegend [data-cls]')) {
 }
 document.getElementById('btnLocPickZones').addEventListener('click', (e) => {
   _locPick.zones = !_locPick.zones;
+  if (!_locPick.zones && typeof _tzsClear === 'function') _tzsClear();   // the search's highlight goes with its layer
   e.currentTarget.setAttribute('aria-pressed', String(_locPick.zones));
   e.currentTarget.title = _locPick.zones ? 'Hide the time zones' : 'Show the time zones';
   if (_locPick.zones && _locPick.lp) _locPickSetLp(false);
@@ -1748,7 +1774,9 @@ document.getElementById('btnLocPickZones').addEventListener('click', (e) => {
   _locPickRequest();
 });
 document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape' && _locPick.open && !e.defaultPrevented) _locPickSetOpen(false);
+  if (e.key !== 'Escape' || !_locPick.open || e.defaultPrevented) return;
+  if (typeof _tzs !== 'undefined' && _tzs.match) { _tzsClear(); return; }   // first the search's highlight
+  _locPickSetOpen(false);
 });
 // after the handlers of the event that may have switched the view (bubbling, the document last)
 ['click', 'change', 'keyup', 'pointerup'].forEach((type) => document.addEventListener(type, () => {

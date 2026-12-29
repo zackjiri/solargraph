@@ -13,12 +13,19 @@
 //    event's grid of greatest magnitude (js/eclipse-data/<id>.mag.js, window.ECLIPSE_MAG_GRIDS, loaded
 //    when first needed) by marching squares with linear interpolation (_eclMapContour, cached);
 //  - the Greatest Eclipse point;
+//  - the Moon's shadow at the map's moment: the ground darkened by the covered share of the Sun (in the
+//    disc's shader, render-locpick-gl.js) and the umbra's (antumbra's) outline here, both from the
+//    Besselian elements the path was computed from, so it runs exactly along it; the magnitude's zones
+//    are not shaded then, so that dark means shadow;
 //  - a legend in the top left corner under the window's head, with the path's width and the
 //    central duration at the Greatest Eclipse point.
 // The lines are not computed here: tools/eclipse-map.js computes them once from the event's
 // Besselian elements and writes js/eclipse-data/<id>.map.js (window.ECLIPSE_MAPS), loaded on the
 // first opening of the event's map. Greatest magnitude means while the Sun is up, so near the
 // edge of the day side the lines bend to where the eclipse is seen at sunrise or sunset.
+// A bar at the bottom (#eclMapTime, solar eclipses only) moves the map's own time over the whole eclipse,
+// from the penumbra's first touch of the Earth to its last; the night, the local times and the header
+// follow it. The slider of the Eclipse view, under the map, covers only the eclipse seen from the Location.
 // The window closes as the globe of SELECT does (render-locpick.js).
 const ECLIPSE_MAP_PATH_FILL = 'rgba(96,42,196,0.46)';   // the slider's totality colour (render-eclipse.js)
 const ECLIPSE_MAP_PATH_EDGE = '#b49bff';
@@ -371,7 +378,8 @@ function _eclMapDraw(ctx, V, w, h) {
   const res = ctx.getTransform().a;
   ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0);
   const Vp = Object.assign({}, V, { cx: V.cx * res, cy: V.cy * res, R: V.R * res });
-  for (const k in M.mag) if (M.mag[k].length) _eclMapFillZone(ctx, Vp, M.mag[k], G, ECLIPSE_MAP_ZONE);
+  const shadow = _eclMapShadowNow();
+  if (!shadow) for (const k in M.mag) if (M.mag[k].length) _eclMapFillZone(ctx, Vp, M.mag[k], G, ECLIPSE_MAP_ZONE);
   if (M.north && M.south && M.north.length > 1 && M.south.length > 1) _eclMapFillBand(ctx, Vp, M.north, M.south, G);
   ctx.restore();
   // magnitude lines, the edge of visibility stronger; zoomed in the finer ones from the grid, thinner
@@ -392,6 +400,7 @@ function _eclMapDraw(ctx, V, w, h) {
     ctx.lineWidth = 0.9; ctx.strokeStyle = 'rgba(235,228,255,0.9)';
     _locPickStrokeLines(ctx, V, [M.central]);
   }
+  if (shadow) _eclMapUmbra(ctx, V, shadow);
   _eclMapLabels(ctx, V, M, G, ev, h, lines);
   // the Greatest Eclipse point: a ringed dot
   const s = _locPickProject(V, G);
@@ -426,20 +435,25 @@ function _eclMapLegendLayout(ctx, M, ev, h) {
   rows.push({ kind: 'dash', text: st < 0.2 ? 'Greatest magnitude, every ' + _eclMapLevelKey(st, st) : 'Greatest magnitude 0.2 to 0.8' });
   rows.push({ kind: 'line', text: 'Edge of visibility' });
   rows.push({ kind: 'ge', text: 'Greatest eclipse' });
+  if (_eclMapShadowNow()) rows.push({ kind: 'shadow', text: 'Moon\u2019s shadow' + (M.north ? ', ' + (ev.type === 'annular' ? 'antumbra' : 'umbra') + ' outlined' : '') });
   const lineH = 15, pad = 8;
   const H = pad * 2 + rows.reduce((s, r) => s + lineH + (r.sub ? 12 : 0), 0) - 3;
-  // under the head's text, and under a data source's line that a narrow window puts there
+  const x0 = 12, y0 = _eclMapLegendTop();
+  ctx.font = "10px 'Share Tech Mono', monospace";
+  const W = pad * 2 + 22 + Math.max(...rows.map(r => Math.max(ctx.measureText(r.text).width, r.sub ? ctx.measureText(r.sub).width * 0.9 : 0)));
+  _eclMap.legendRows = rows.map(r => r.text);
+  return { rows, x0, y0, W, H, lineH, pad };
+}
+// The legend's top (the solar and the lunar map's): under the head's text, and under a data source's
+// line that a narrow window puts there
+function _eclMapLegendTop() {
   let top = _locPickHeadTextBottom();   // render-locpick.js
   const cvTop = document.getElementById('locPickCanvas').getBoundingClientRect().top;
   for (const id of ['locPickCreditTop', 'locPickLpCreditTop']) {
     const el = document.getElementById(id);
     if (el && el.offsetParent !== null) top = Math.max(top, el.getBoundingClientRect().bottom - cvTop);
   }
-  const x0 = 12, y0 = top + 8;
-  ctx.font = "10px 'Share Tech Mono', monospace";
-  const W = pad * 2 + 22 + Math.max(...rows.map(r => Math.max(ctx.measureText(r.text).width, r.sub ? ctx.measureText(r.sub).width * 0.9 : 0)));
-  _eclMap.legendRows = rows.map(r => r.text);
-  return { rows, x0, y0, W, H, lineH, pad };
+  return top + 8;
 }
 let _eclMapLegendBox = null;   // the legend's box on the canvas as last drawn {x0, y0, x1, y1}
 function _eclMapLegend(ctx, M, ev, h) {
@@ -460,6 +474,11 @@ function _eclMapLegend(ctx, M, ev, h) {
       ctx.beginPath(); ctx.arc(sx + sw / 2, y, 4.5, 0, Math.PI * 2);
       ctx.lineWidth = 1.3; ctx.strokeStyle = '#ffffff'; ctx.stroke();
       ctx.beginPath(); ctx.arc(sx + sw / 2, y, 1.6, 0, Math.PI * 2); ctx.fillStyle = '#ffffff'; ctx.fill();
+    } else if (r.kind === 'shadow') {
+      const g = ctx.createLinearGradient(sx, 0, sx + sw, 0);
+      g.addColorStop(0, 'rgba(90,130,150,1)'); g.addColorStop(1, 'rgba(6,8,12,1)');
+      ctx.fillStyle = g; ctx.fillRect(sx, y - 4, sw, 8);
+      ctx.strokeStyle = 'rgba(255,255,255,0.5)'; ctx.lineWidth = 1; ctx.strokeRect(sx + 0.5, y - 3.5, sw - 1, 7);
     } else {
       ctx.beginPath(); ctx.moveTo(sx, y); ctx.lineTo(sx + sw, y);
       ctx.strokeStyle = ECLIPSE_MAP_MAG; ctx.lineWidth = r.kind === 'line' ? 1.6 : 1;
@@ -475,6 +494,126 @@ function _eclMapLegend(ctx, M, ev, h) {
     }
   }
 }
+
+// ── The Moon's shadow and the map's time ─────────────────────────────────────────────────────────
+// t [hours from t0]: null with the map closed or a lunar eclipse; range: the penumbra on the Earth
+const _eclMapTime = { t: null, from: 0, to: 0, shadow: true, playing: false, raf: 0, last: 0, held: 0 };
+const ECL_MAP_LOOP_PAUSE_S = 2;   // at the end before Play starts over, as the Eclipse view's
+function _eclMapShadowNow() {   // the Besselian elements at the map's moment, angles in radians, or null
+  if (_eclMapTime.t === null || !_eclMapTime.shadow || !_eclipseActiveEvent || _eclIsLunar()) return null;
+  const e = _eclipseElementsAt(_eclMapTime.t);
+  return { t: _eclMapTime.t, x: e.x, y: e.y, d: e.d * D2R_LP, l1: e.l1, l2: e.l2, mu: e.mu * D2R_LP, f1: _eclipseActiveEvent.tanf1, f2: _eclipseActiveEvent.tanf2 };
+}
+// Where the line through (xi, eta) of the fundamental plane along the shadow's axis meets the Earth on
+// the Moon's side: a unit vector as _locPickVec's, or null past the limb. The cone's radius depends on
+// the height (zeta): spread(zeta) gives the point, taken three times
+function _eclMapGround(B, spread) {
+  const F = 1 - 1 / 298.257, sd = Math.sin(B.d), cd = Math.cos(B.d);
+  let zeta = 0.5, p = null;
+  for (let n = 0; n < 4; n++) {
+    const [xi, eta] = spread(zeta);
+    // xi² + (zeta cos d - eta sin d)² + (eta cos d + zeta sin d)² / F² = 1
+    const a = cd * cd + sd * sd / (F * F), b = eta * sd * cd * (1 / (F * F) - 1), c = xi * xi + eta * eta * (sd * sd + cd * cd / (F * F)) - 1;
+    const D = b * b - a * c;
+    if (D < 0) return null;
+    zeta = (-b + Math.sqrt(D)) / a;
+    p = [xi, zeta * cd - eta * sd, (eta * cd + zeta * sd) / F];
+  }
+  const lat = Math.atan2(p[2], Math.hypot(p[0], p[1]) * F), lon = Math.atan2(p[0], p[1]) - B.mu;
+  return _locPickVec(lon / D2R_LP, lat / D2R_LP);
+}
+// The umbra's (antumbra's) outline, filled darker for the umbra; at least a small ring. By the limb,
+// where a part of the cone misses the Earth, the part that meets it
+function _eclMapUmbra(ctx, V, B) {
+  const ring = [], N = 96;
+  for (let i = 0; i < N; i++) {
+    const q = i / N * 2 * Math.PI;
+    const v = _eclMapGround(B, (z) => { const L = Math.abs(B.l2 - z * B.f2); return [B.x + L * Math.sin(q), B.y + L * Math.cos(q)]; });
+    ring.push(v ? _locPickProject(V, v) : null);
+  }
+  const seen = (s) => s && s.z > 0, k = ring.findIndex((s, i) => seen(s) && !seen(ring[(i + N - 1) % N]));
+  const pts = (k > 0 ? ring.slice(k).concat(ring.slice(0, k)) : ring).filter(seen);
+  if (pts.length < 3) return;
+  const xs = pts.map(s => s.x), ys = pts.map(s => s.y);
+  const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+  ctx.beginPath();
+  if (Math.max(x1 - x0, y1 - y0) < 7) ctx.arc((x0 + x1) / 2, (y0 + y1) / 2, 3.5, 0, Math.PI * 2);
+  else { pts.forEach((s, i) => (i ? ctx.lineTo(s.x, s.y) : ctx.moveTo(s.x, s.y))); if (pts.length === N) ctx.closePath(); }
+  if (_eclipseActiveEvent.type !== 'annular') { ctx.fillStyle = 'rgba(0,0,0,0.72)'; ctx.fill(); }
+  ctx.lineWidth = 1.4; ctx.strokeStyle = '#ffffff'; ctx.stroke();
+}
+// The range, and in it the axis on the Earth (its colour in the bar): the first and last times the
+// axis comes within 1 + l1 (1) of the centre, to 0.0001 h
+function _eclMapTimeSpan(reach) {
+  const inside = (t) => { const e = _eclipseElementsAt(t); return Math.hypot(e.x, e.y) < reach(e); };
+  let a = null, b = null;
+  for (let t = -5; t <= 5; t += 0.01) if (inside(t)) { if (a === null) a = t; b = t; }
+  if (a === null) return null;
+  const edge = (i, o) => { for (let n = 0; n < 8; n++) { const m = (i + o) / 2; if (inside(m)) i = m; else o = m; } return i; };
+  return [edge(a, a - 0.01), edge(b, b + 0.01)];
+}
+// On the opening and the closing of the window (_locPickSetOpen): opens at the Eclipse view's time and
+// goes on playing if it was; closing leaves the view at its slider's time, the nearest it has
+function _eclMapTimeShow() {
+  const T = _eclMapTime, on = !!_locPick.ecl && !_eclIsLunar(), slider = document.getElementById('rngEclipseTime');
+  const win = document.getElementById('locPickWin');
+  if (!on) {
+    if (T.t === null) return;
+    _eclMapTimePlay(false);
+    T.t = null; win.classList.remove('ecl-time');
+    if (eclipseActive && eclipseSubView === 'visualization') drawEclipse(parseFloat(slider.value));
+    return;
+  }
+  if (T.t !== null) return;
+  const play = eclipseAnimActive;
+  if (play) _eclipseStopAnim();
+  const R = _eclMapTimeSpan((e) => 1 + e.l1), C = _eclMapTimeSpan(() => 0.998), r = document.getElementById('eclMapTimeRange');
+  [T.from, T.to] = R;
+  r.min = R[0]; r.max = R[1];
+  const pc = (t) => ((t - R[0]) / (R[1] - R[0]) * 100).toFixed(1) + '%';
+  r.style.setProperty('--path', C ? `linear-gradient(90deg, transparent ${pc(C[0])}, #7b4fe0 ${pc(C[0])} ${pc(C[1])}, transparent ${pc(C[1])})` : 'none');
+  win.classList.add('ecl-time');
+  _eclMapTimeSet(parseFloat(slider.value) || 0);
+  if (play) _eclMapTimePlay(true);
+}
+function _eclMapTimeSet(t) {
+  _eclMapTime.t = Math.max(_eclMapTime.from, Math.min(_eclMapTime.to, t));
+  document.getElementById('eclMapTimeRange').value = _eclMapTime.t;
+  document.getElementById('rngEclipseTime').value = _eclMapTime.t;   // kept within its own range
+  document.getElementById('eclMapSpeed').textContent = ECLIPSE_ANIM_SPEED_TIERS[_eclipseAnimSpeedIdx] + 'x';
+  document.getElementById('eclMapShadow').setAttribute('aria-pressed', String(_eclMapTime.shadow));
+  _eclMapTimeHead();
+  _locPickRequest();
+}
+// The header and the bar's clock at the map's time (after a new Location too, _eclipseRefreshForLocationChange)
+function _eclMapTimeHead() {
+  if (_eclMapTime.t === null) return;
+  document.getElementById('eclMapClock').textContent = _eclipseFmtHMS(_eclMapTime.t);
+  if (eclipseActive) _eclipseUpdateReadout(_eclMapTime.t);
+}
+function _eclMapTimePlay(on) {
+  const T = _eclMapTime, b = document.getElementById('eclMapPlay');
+  T.playing = on; T.last = 0; T.held = 0;
+  cancelAnimationFrame(T.raf);
+  b.classList.toggle('playing', on);
+  b.title = on ? 'Stop' : 'Play the eclipse over the Earth';
+  b.querySelector('svg').innerHTML = on ? '<rect x="2" y="2" width="8" height="8" rx="1"/>' : '<polygon points="2,1 11,6 2,11"/>';
+  if (!on) return;
+  if (T.t >= T.to - 1e-6) _eclMapTimeSet(T.from);
+  const step = (ts) => {
+    if (!T.playing || T.t === null) return;
+    const s = T.last ? Math.min(0.25, (ts - T.last) / 1000) : 0;
+    T.last = ts;
+    if (T.t < T.to) _eclMapTimeSet(T.t + s * _eclipseAnimRateHps());
+    else if ((T.held += s) >= ECL_MAP_LOOP_PAUSE_S) { T.held = 0; _eclMapTimeSet(T.from); }
+    T.raf = requestAnimationFrame(step);
+  };
+  T.raf = requestAnimationFrame(step);
+}
+document.getElementById('eclMapPlay').addEventListener('click', () => _eclMapTimePlay(!_eclMapTime.playing));
+document.getElementById('eclMapSpeed').addEventListener('click', () => { _eclipseCycleAnimSpeed(); _eclMapTimeSet(_eclMapTime.t); });
+document.getElementById('eclMapTimeRange').addEventListener('input', (e) => { _eclMapTimePlay(false); _eclMapTimeSet(parseFloat(e.target.value)); });
+document.getElementById('eclMapShadow').addEventListener('click', () => { _eclMapTime.shadow = !_eclMapTime.shadow; _eclMapTimeSet(_eclMapTime.t); });
 
 // ── The button ──────────────────────────────────────────────────────────────────────────────────
 function _eclMapOpen() {

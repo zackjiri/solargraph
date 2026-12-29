@@ -920,10 +920,10 @@ function _locPickDlNightSubsolar(ms) {
   const eq = _nightSkySunRaDec(Y, M, D, hUT);
   return _locPickVec(eq.ra - _skyGMSTDeg(_skyToJulianDateUT(Y, M, D, hUT)), eq.dec);
 }
-// On over Daylight (per mode) or over the time zones (their legend's Night row), not on the Eclipse map
+// On over Daylight or over the time zones (their legend's Night row), the zones on the Eclipse map too
 function _locPickDlNightOn() {
-  if (_locPick.ecl || _tzDateInstant() === null) return false;
-  return (_locPick.dl || _locPick.zones) && _locPick.night;
+  if (!_locPick.night || _tzDateInstant() === null) return false;
+  return _locPick.zones || (_locPick.dl && !_locPick.ecl);
 }
 function _locPickDlNightSet(on) {
   _locPick.night = _locPick.zoneParts.night = !!on;

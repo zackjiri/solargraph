@@ -1035,6 +1035,7 @@ function _nightSkyAnimSkipDraw() {
   if (typeof _nsTr !== 'undefined' && _nsTr.state === 'exposing') return false;
   if (typeof _locPick !== 'undefined' && _locPick.open) return (_nightSkyAnimSkipped = true);   // under the SELECT window
   if (nightSkySubmode !== 'planetarium') return false;
+  if (_nsWater.drawn && _nsWaterShown()) return false;   // water in view: its waves move at any speed
   const cv = document.getElementById('nightSkyCanvas');
   if (!cv) return false;
   const dpr = cv._res || 1, L = _nightSkyPlanetLayout(cv.width / dpr, cv.height / dpr);
@@ -1654,6 +1655,7 @@ function _nightSkyAdvanceAnim(ts) {
 function _nightSkyAnimFrame(ts) {
   if (!_nightSkyAnimActive) { _nightSkyAnimRAF = null; return; }
   _nightSkyAdvanceAnim(ts);
+  _nsMetTick(ts);   // render-nightsky-meteors.js
   _nightSkyAnimRAF = requestAnimationFrame(_nightSkyAnimFrame);
 }
 function _nightSkyStartAnim() {
@@ -1676,7 +1678,7 @@ function _nightSkyStopAnim() {
   _nightSkyAnimActive = false;
   if (_nightSkyAnimSkipped && nightSkyActive) { _nightSkyAnimSkipped = false; drawNightSky(); }   // the last instant drawn
   _nightSkySetPlayIcon(false);
-  if (_nightSkyAnimRAF !== null) { cancelAnimationFrame(_nightSkyAnimRAF); _nightSkyAnimRAF = null; }
+  if (_nightSkyAnimRAF !== null) { cancelAnimationFrame(_nightSkyAnimRAF); _nightSkyAnimRAF = null; if (typeof _nsMetTick === 'function') _nsMetTick(performance.now()); }
   // the overlay's video (render-nightsky-allsky.js) stops too and goes to the instant shown
   if (typeof _nsAllskyVid !== 'undefined' && _nsAllskyVid.el && !_nsAllskyVid.el.paused) {
     _nsAllskyVid.el.pause();
@@ -1840,7 +1842,7 @@ function _nightSkyFmtDec(dec) { return dec === 0 ? '0°' : (dec > 0 ? '+' : '−
 function _nightSkyGridLabelsWanted() {
   return document.getElementById('chkNightSkyNames').checked;
 }
-// The N/E/S/W points are named by the horizon's compass letters (the horizon is always drawn).
+// The N/E/S/W points are named by the horizon's compass letters (with Labels too, _nightSkyDrawHorizon).
 function _nightSkyAzLabelWanted(az) {
   return az % 90 !== 0;
 }
@@ -2033,16 +2035,18 @@ function _nightSkyDrawHorizon(ctx, layout) {
   // white-on-black logic everywhere else in the app.
   const isLight = document.body.classList.contains('light');
   ctx.save();
-  ctx.strokeStyle = isLight ? 'rgba(0,0,0,0.5)' : 'rgba(255,255,255,0.4)';
-  ctx.lineWidth = 1.4;
-  ctx.beginPath();
-  ctx.arc(cx, cy, R, 0, 2 * Math.PI);
-  ctx.stroke();
+  if (document.getElementById('chkNightSkyGrid').checked) {   // the line with the Az/Alt grid, the letters with Labels
+    ctx.strokeStyle = isLight ? 'rgba(0,0,0,0.5)' : 'rgba(255,255,255,0.4)';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.arc(cx, cy, R, 0, 2 * Math.PI);
+    ctx.stroke();
+  }
   ctx.fillStyle = isLight ? 'rgba(0,0,0,0.75)' : 'rgba(255,255,255,0.65)';
   ctx.font = '12px Helvetica, Arial, sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  const labels = [[0, 'N'], [90, 'E'], [180, 'S'], [270, 'W']];
+  const labels = _nightSkyGridLabelsWanted() ? [[0, 'N'], [90, 'E'], [180, 'S'], [270, 'W']] : [];
   for (const [az, txt] of labels) {
     const p = _skyDomePoint(cx, cy, R * 1.06, az, 0);
     ctx.fillText(txt, p.x, p.y);
@@ -2057,14 +2061,14 @@ function _nightSkyMagControlsOn() {
     && (nightSkySubmode === 'planetarium' || nightSkySubmode === 'skymap');
 }
 // Display "Mag ≤" (#nightSkyMagLimit): stars, planets and deep sky objects fainter than the limit
-// are not drawn. In steps of 0.5: with Atmosphere on 0..6 and a last step, 6+, of no limit (the
-// eye's dark-sky limit then rules); with Atmosphere off 0..8, the stars past 6 from the deep
+// are not drawn. In steps of 0.5: with Real world on 0..6 and a last step, 6+, of no limit (the
+// eye's dark-sky limit then rules); with Real world off 0..8, the stars past 6 from the deep
 // catalogue (_nightSkyDeepForSky), and a last step, 8+, of no limit (the star catalogues end at mag
 // 8, deep sky objects go on to 11.5). The Sun, the Moon and a planet in transit are never hidden.
 // While Equipment shows a setup, or a Catalog photo is presented, in the Planetarium the slider is
 // the field's (_nightSkyMagHold).
-const NIGHTSKY_MAG_LIMIT_OFF = 6.5;   // the slider value shown as "6+" (Atmosphere on)
-const NIGHTSKY_MAG_TOP_ATM_OFF = 8.5;   // the slider value shown as "8+" (Atmosphere off)
+const NIGHTSKY_MAG_LIMIT_OFF = 6.5;   // the slider value shown as "6+" (Real world on)
+const NIGHTSKY_MAG_TOP_ATM_OFF = 8.5;   // the slider value shown as "8+" (Real world off)
 const NIGHTSKY_MAG_FIELD_MAX = 8;   // the slider's end in a field
 const NIGHTSKY_FRAME_FIELD_START = 8;   // a presented photo's field starts here (the photo shows more than the eye)
 // The hold of the slider by a field (_nightSkyMagHoldSync): while one is on in the Planetarium
@@ -2138,7 +2142,7 @@ function _nightSkyMagHoldSync() {
 function _nightSkyMagTop() {
   return nightSkyAtmosphereOn ? NIGHTSKY_MAG_LIMIT_OFF : NIGHTSKY_MAG_TOP_ATM_OFF;
 }
-// The slider's range: the field's, or the last step by Atmosphere
+// The slider's range: the field's, or the last step by Real world
 function _nightSkyMagRangeSync() {
   const el = document.getElementById('nightSkyMagLimit');
   const max = String(_nightSkyMagHold.on ? NIGHTSKY_MAG_FIELD_MAX : _nightSkyMagTop());
@@ -2150,7 +2154,7 @@ function _nightSkySliderLimit() {
   const v = _nightSkyMagHold.on ? _nightSkyMagHold.sky : parseFloat(document.getElementById('nightSkyMagLimit').value);
   return v >= _nightSkyMagTop() ? Infinity : v;
 }
-// Display "Atmosphere" (#btnNightSkyAtmosphere, off by default; Planetarium and the flat Sky Map
+// Display "Real world" ("Atmosphere" in the code; #btnNightSkyAtmosphere, off by default; Planetarium and the flat Sky Map
 // only): the naked-eye limiting magnitude of the sky from the Sun's true altitude. Daylight shows
 // nothing but the Sun and the Moon; Venus and Jupiter come out just after sunset, the brightest
 // stars in civil twilight, the constellation figures by its end, nearly every star at the end of
@@ -2337,7 +2341,7 @@ function _nightSkyMagLimit() {
 function _nightSkyMagVisible(mag) {
   return !(mag > _nightSkyMagLimit());   // an unknown magnitude passes
 }
-// Moonlight (Atmosphere on): the sky brightness the Moon adds in each direction, after Krisciunas &
+// Moonlight (Real world on): the sky brightness the Moon adds in each direction, after Krisciunas &
 // Schaefer (1991, PASP 103, 1033), summed with the twilight sky and turned into a limiting magnitude
 // for that direction, so the sky is emptiest around the Moon and darkest opposite it.
 //   Moon's magnitude  m = −12.73 + 0.026|α| + 4·10⁻⁹α⁴ (α phase angle, °); I* = 10^(−0.4(m + 16.57))
@@ -2401,7 +2405,7 @@ function _nightSkySQMToBortle(sqm) {
 }
 // The site's sky quality: the light pollution map's (_nightSkyMapSQM, null until there is one) unless
 // the class was set by hand at this Location (overrideAt, the Location's key then); else the class
-// set by hand (manual, 3 by default; Display, Atmosphere). on: the Bortle scale's checkbox; off
+// set by hand (manual, 3 by default; Display, Real world). on: the Bortle scale's checkbox; off
 // (the default) the sky is that of class NIGHTSKY_BORTLE_OFF_CLS (3, a rural sky) whatever the
 // map or the class says, the same sky, colour and Milky Way as the scale on at that class
 // (_nightSkySkySQM); only the Mag ≤ slider differs, 6 instead of 6+ (_nightSkyBortleEnable).
@@ -2425,7 +2429,7 @@ function _nightSkySiteSQM() {
   const cls = _nightSkyBortle.manual;
   return { sqm: _nightSkyBortleToSQM(cls), cls, source: 'manual' };
 }
-// The sky Atmosphere shows: the site's with the Bortle scale on, else class NIGHTSKY_BORTLE_OFF_CLS's
+// The sky Real world shows: the site's with the Bortle scale on, else class NIGHTSKY_BORTLE_OFF_CLS's
 function _nightSkySkySQM() {
   if (_nightSkyBortle.on) return _nightSkySiteSQM();
   const cls = NIGHTSKY_BORTLE_OFF_CLS;
@@ -2526,7 +2530,7 @@ function _nightSkyAtmState() {
   return s;
 }
 // Limiting magnitude of the sky in direction v (horizon frame unit vector, above the horizon):
-// twilight, moonlight and the sky's class together; Infinity with Atmosphere off.
+// twilight, moonlight and the sky's class together; Infinity with Real world off.
 // The sky brightness the Moon adds in direction v (nL, 0 with the Moon down); s = _nightSkyAtmState().
 // rhoMin: the angle from the Moon is taken as at least this (°); the sky's colour grid passes its
 // glow core's radius, the core itself is drawn as a gradient (render-skyglow.js).
@@ -2595,7 +2599,7 @@ function _nightSkyAtmLimitAt(v) {
   const lm = _nsLMFromB(_nsBFromNL(twi + s.artNL * _nightSkyArtDir(_nightSkyAzOf(v), el, s) + _nightSkyMoonNLAt(v, s)));
   return s.ecl ? lm : Math.min(lm, s.twiLM);
 }
-// Extinction near the horizon (Atmosphere on): an object at apparent altitude el (°) dims by
+// Extinction near the horizon (Real world on): an object at apparent altitude el (°) dims by
 // k·(X − 1) mag, X the airmass after Kasten & Young (1989), X = 1/(cos Z + 0.50572·(96.07995 − Z)^−1.6364),
 // which holds down to the horizon (38 there) where the plain 1/cos Z does not. Relative to the zenith,
 // so the twilight curve and the moonlight model, both set for the zenith, keep their meaning. With
@@ -2613,7 +2617,7 @@ function _nightSkyExtinctionMag(el) {
 // Opacity factor 0..1 for an object of magnitude mag at (az, el): 0 past "Mag ≤", by the
 // atmosphere 1 down to the sky's limit there and falling to 0 over the next NIGHTSKY_ATM_FADE, so
 // stars come out gradually as the Sun sinks or the Moon sets rather than popping in.
-// mag is the magnitude as seen, extinction included. With Atmosphere on even a dark night has a
+// mag is the magnitude as seen, extinction included. With Real world on even a dark night has a
 // limit, its sky class's (_nightSkyTwilightLM), so a star dimmed near the horizon past it goes too;
 // at 6+ the stars and deep sky objects shown are just what the eye sees there. Deep sky objects
 // (baseMag, their catalogue magnitude; unused) follow the same limit as the stars: by their
@@ -2677,7 +2681,7 @@ function _nightSkyDrawStars(ctx, layout) {
   const limit = _nightSkyMagLimit(), vq = _nightSkyVisPrep();
   const star = (mag, p) => {
     if (p.el < 0) return;
-    const em = mag + _nightSkyExtinctionMag(p.el);   // dimmed near the horizon (Atmosphere)
+    const em = mag + _nightSkyExtinctionMag(p.el);   // dimmed near the horizon (Real world)
     const vis = _nightSkyVisWith(vq, em, p.az, p.el);
     if (!vis) return;
     const pt = _skyDomePoint(layout.cx, layout.cy, layout.R, p.az, p.el);
@@ -2781,7 +2785,7 @@ document.getElementById('btnNightSkySunPath').addEventListener('click', () => {
 // first). The glow scales with the disc, so at high zoom it doesn't hide how the Moon actually
 // overlaps the Sun. The Solargraph views keep their own 4.5px Sun. The glow is added to the sky
 // ('lighter' compositing), as light is: amber on the dark sky, a whitening halo on the bright day
-// sky of Atmosphere, where drawn over it the amber would only turn the blue grey. On the light
+// sky of Real world, where drawn over it the amber would only turn the blue grey. On the light
 // theme's white chart sky it is drawn over as before (added to white it would vanish).
 const NIGHTSKY_SUN_GLOW_RATIO = 25 / 8;
 // Refraction flattening of a disc of true semi-diameter semi (°) whose centre is at apparent altitude
@@ -2805,7 +2809,7 @@ function _nightSkySquash(ctx, x, y, flat, upAngle) {
   if (flat === undefined || flat >= 0.999) return;
   ctx.rotate(upAngle); ctx.scale(flat, 1); ctx.rotate(-upAngle);
 }
-// The Sun's disc at (x, y), radius r px, altitude h°. With the real-sky colour on (Atmosphere, dark
+// The Sun's disc at (x, y), radius r px, altitude h°. With the real-sky colour on (Real world, dark
 // theme, render-skyglow.js) it is drawn as the Sun looks: a bright disc in the Sun's own light
 // (warm white high, golden low, _glowSunTint) with a soft edge, its glow being the sky's aureole;
 // otherwise the chart symbol, an amber dot with a black rim and a small amber glow. flat (vertical /
@@ -3024,7 +3028,7 @@ function _nightSkyDrawSkyMap(ctx, w, h) {
   ctx.beginPath();
   ctx.arc(layout.cx, layout.cy, layout.R, 0, 2 * Math.PI);
   ctx.fill();
-  if (_glowShown()) _glowDrawSkyMap(ctx, w, h, layout);   // the sky's colour under Atmosphere, render-skyglow.js
+  if (_glowShown()) _glowDrawSkyMap(ctx, w, h, layout);   // the sky's colour under Real world, render-skyglow.js
   if (_mwShown()) _mwDrawSkyMap(ctx, w, h, layout);   // render-milkyway.js
 
   const showGrid = document.getElementById('chkNightSkyGrid').checked;
@@ -3050,7 +3054,7 @@ function _nightSkyDrawSkyMap(ctx, w, h) {
   if (showSun) _nightSkyDrawSunDisc(ctx, layout);
   _nightSkyDrawSkyMapPlanets(ctx, layout, 'front');
   if (showMoon) _nightSkyDrawMoonDisc(ctx, layout);   // after the Sun, so it covers it in an eclipse
-  _nightSkyDrawHorizon(ctx, layout);   // always (no Display switch since build 46_1)
+  _nightSkyDrawHorizon(ctx, layout);   // the line with the Az/Alt grid, the letters with Labels
   _nightSkyDrawGridLabels(ctx, layout);
   _nightSkyDrawSkyMapBodyLabels(ctx, layout);
   if (typeof _nsSearchDrawSkyMapMark === 'function') _nsSearchDrawSkyMapMark(ctx, layout);   // render-search.js
@@ -3334,6 +3338,7 @@ function _nightSkyPlanetGroundColor() {
 function _nightSkyDrawPlanetSkyGround(ctx, layout, w, h) {
   ctx.fillStyle = _nightSkyPlanetGroundColor();
   ctx.fillRect(0, 0, w, h);
+  if (_nsWaterShown()) _nsWaterDraw(ctx, layout, w, h);   // open water in the ground's place, render-nightsky-water.js
   ctx.fillStyle = _nightSkySkyColor();
   ctx.fill(_nightSkyTracePlanetSkyPath(ctx, layout));
 }
@@ -3675,15 +3680,17 @@ function _nightSkyDrawPlanetEcliptic(ctx, layout) {
 function _nightSkyDrawPlanetHorizon(ctx, layout) {
   const isLight = document.body.classList.contains('light');
   ctx.save();
-  ctx.lineWidth = 1.6;
-  const pts = [];
-  for (let az = 0; az <= 360; az += 3) pts.push({ az, el: 0 });
-  _nightSkyPlanetStrokeRun(ctx, layout, pts, isLight ? 'rgba(0,0,0,0.5)' : 'rgba(255,255,255,0.4)');
+  if (document.getElementById('chkNightSkyGrid').checked) {   // the line with the Az/Alt grid, the letters with Labels
+    ctx.lineWidth = 1.6;
+    const pts = [];
+    for (let az = 0; az <= 360; az += 3) pts.push({ az, el: 0 });
+    _nightSkyPlanetStrokeRun(ctx, layout, pts, isLight ? 'rgba(0,0,0,0.5)' : 'rgba(255,255,255,0.4)');
+  }
   ctx.fillStyle = isLight ? 'rgba(0,0,0,0.75)' : 'rgba(255,255,255,0.65)';
   ctx.font = '12px Helvetica, Arial, sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  for (const [az, txt] of [[0, 'N'], [90, 'E'], [180, 'S'], [270, 'W']]) {
+  for (const [az, txt] of _nightSkyGridLabelsWanted() ? [[0, 'N'], [90, 'E'], [180, 'S'], [270, 'W']] : []) {
     const proj = _nightSkyPlanetProject(layout, az, 0);
     if (!proj.visible) continue;
     const dx = proj.x - layout.cx, dy = proj.y - layout.cy;
@@ -3695,9 +3702,9 @@ function _nightSkyDrawPlanetHorizon(ctx, layout) {
 
 // Stars past the base catalogue's 6.0 on the whole sky (Planetarium, flat Sky Map): with the limit
 // past 6 the rows of data/celestial/stars.6-8.json ([HIP, mag, B-V, RA, Dec]; _nsEqDeep,
-// render-nightsky-equipment.js, fetched here on first need) down to it. With Atmosphere on the
+// render-nightsky-equipment.js, fetched here on first need) down to it. With Real world on the
 // limit is the slider's and the sky's + NIGHTSKY_ATM_FADE, so at 6+ under a dark class the sky
-// shows what the eye does (class 1: ~6.6, about 4,500 stars more); with Atmosphere off the slider's,
+// shows what the eye does (class 1: ~6.6, about 4,500 stars more); with Real world off the slider's,
 // up to 8 (8+: all 36,367). None at a limit of 6 or less. Drawn as the others, fainter by
 // _nightSkyDeepDim. Kept per limit (_nsDeepSky). In Equipment's field only the rows near it
 // (_nightSkyDeepInCap). Each kept row carries its J2000 unit vector (r.v) for _skyJ2000HorizonMatrix.
@@ -3786,7 +3793,7 @@ function _nightSkyDrawPlanetStars(ctx, layout) {
     if (p.el < 0) return;
     const proj = _nightSkyPlanetProject(layout, p.az, p.el);
     if (!proj.visible) return;
-    const em = mag + _nightSkyExtinctionMag(p.el);   // dimmed near the horizon (Atmosphere)
+    const em = mag + _nightSkyExtinctionMag(p.el);   // dimmed near the horizon (Real world)
     const vis = _nightSkyVisWith(vq, em, p.az, p.el);
     if (!vis) return;
     const r = _nightSkyStarSize(em);
@@ -4410,7 +4417,7 @@ function _nightSkyDrawPlanetarium(ctx, w, h, fieldPass) {
     return;
   }
 
-  if (!fieldPass) _nightSkyPickerApplyLock();
+  if (!fieldPass) { _nightSkyPickerApplyLock(); _nsScopePick(); }   // _nsScopePick: render-nightsky-atoll.js
   _nightSkyUpdatePlanetCamera();
   const layout = _nightSkyPlanetLayout(w, h);
 
@@ -4477,7 +4484,7 @@ function _nightSkyDrawPlanetarium(ctx, w, h, fieldPass) {
   // first: planets beyond the Sun, the Sun, planets nearer than it (a transit), the Moon
   try {
     _nightSkyDrawPlanetSkyGround(ctx, layout, w, h);
-    if (_glowShown()) _glowDrawPlanetarium(ctx, w, h, layout);   // the sky's colour under Atmosphere, render-skyglow.js
+    if (_glowShown()) _glowDrawPlanetarium(ctx, w, h, layout);   // the sky's colour under Real world, render-skyglow.js
     limited(() => { if (_mwShown()) _mwDrawPlanetarium(ctx, w, h, layout); });   // render-milkyway.js
     if (!overlay) lines();
     limited(() => {
@@ -4499,9 +4506,11 @@ function _nightSkyDrawPlanetarium(ctx, w, h, fieldPass) {
     names();
   }
   if (overlay) paths();
-  _nightSkyDrawPlanetHorizon(ctx, layout);   // always (no Display switch since build 46_1)
+  _nsAtollDraw(ctx, layout, w, h);   // the islets, in front of the sky and its objects, render-nightsky-atoll.js
+  _nightSkyDrawPlanetHorizon(ctx, layout);   // the line with the Az/Alt grid, the letters with Labels
   _nightSkyDrawPlanetGridLabels(ctx, layout);
   _nightSkyDrawPlanetBodyLabels(ctx, layout);
+  if (!fieldPass) _nsMetDrawRadiants(ctx, layout);   // render-nightsky-meteors.js
   _nightSkyPickerDrawMarker(ctx, layout);
   _nightSkyDrawCatalogFrame(ctx, layout, overlay);
   if (!fieldPass) _nightSkyUpdateFrameThumb(layout, w, h);
@@ -4864,7 +4873,9 @@ function drawNightSky() {
   _nightSkyDrawnJD = _skyToJulianDateUT(nightSkyYear, nightSkyMonth, nightSkyDay, nightSkyHourUT);   // _nightSkyAnimSkipDraw
   _nightSkyAtmHintSync();
   _nightSkyMagHoldSync();   // a field (Equipment, a presented photo) takes or gives back the Mag ≤ slider
+  if (typeof _nsMetReadout === 'function') _nsMetReadout();   // render-nightsky-meteors.js
   _nightSkyBortleSyncIfChanged();   // a new Location or its map tile come in: the Bortle scale row follows
+  _nsWaterSync();   // render-nightsky-water.js
   if (nightSkySubmode === 'sungraph') { if (_nsSgActive()) _nsSgDraw(); if (typeof _nsEqChips === 'function') _nsEqChips(); return; }   // render-nightsky-sungraph.js
   const cv = document.getElementById('nightSkyCanvas');
   if (!cv) return;
@@ -4906,7 +4917,7 @@ document.getElementById('btnModeNightSky').addEventListener('click', () => {
 });
 
 // Mag ≤ slider: the value beside it, "6+" or "8+" at its last step (no limit); star size: three
-// buttons. With Atmosphere on and the sky's limit stricter than the slider, the readout adds it
+// buttons. With Real world on and the sky's limit stricter than the slider, the readout adds it
 // (6+ · 2.5). Held by Equipment: the field's value alone.
 function _nightSkyUpdateMagReadout() {
   const v = parseFloat(document.getElementById('nightSkyMagLimit').value);
@@ -4937,15 +4948,15 @@ document.getElementById('nightSkyMagLimit').addEventListener('input', (e) => {
   _nightSkyUpdateMagReadout();
   if (nightSkyActive) drawNightSky();
 });
-// Bortle scale (Display, under Atmosphere): its checkbox switches the light pollution on (off at
+// Bortle scale (Display, under Real world): its checkbox switches the light pollution on (off at
 // first, remembered in localStorage solargraphyBortleOn); ‹ › step the class 1..9; set by hand it is
 // remembered (localStorage solargraphyBortle) and, with a map, overrides it at this Location only
-// (_nightSkyBortle.overrideAt). The checkbox grey while Atmosphere is off, the class and its arrows
+// (_nightSkyBortle.overrideAt). The checkbox grey while Real world is off, the class and its arrows
 // grey while either is off, where the class changes nothing.
 const NIGHTSKY_BORTLE_KEY = 'solargraphyBortle', NIGHTSKY_BORTLE_ON_KEY = 'solargraphyBortleOn';
 try { const v = parseInt(localStorage.getItem(NIGHTSKY_BORTLE_KEY), 10); if (v >= 1 && v <= 9) _nightSkyBortle.manual = v; } catch (e) { /* blocked: the default */ }
 try { _nightSkyBortle.on = localStorage.getItem(NIGHTSKY_BORTLE_ON_KEY) === '1'; } catch (e) { /* blocked: off */ }
-// The Mag ≤ slider follows the checkbox and Atmosphere: with both on 6+ (the scale's limit rules,
+// The Mag ≤ slider follows the checkbox and Real world: with both on 6+ (the scale's limit rules,
 // the slider can still lower it), else 6 (NIGHTSKY_MAG_DEFAULT; the last step can still be chosen
 // by hand); set on loading and whenever either is switched, its range with it. Held by Equipment,
 // the value goes to the sky outside the field (_nightSkyMagHold.sky) and the slider stays the field's.
@@ -4997,7 +5008,7 @@ function _nightSkyBortleSyncUI() {
   row.classList.toggle('disabled', !on);
   row.classList.toggle('no-atm', !atm);
   row.title = `Bortle scale, class ${q.cls}: ${NIGHTSKY_BORTLE_NAMES[q.cls - 1]}, night sky ${q.sqm.toFixed(2)} mag/arcsec² (${q.source}). `
-    + 'Light pollution for Atmosphere: the sky\'s brightness and colour, the stars and the Milky Way. '
+    + 'Light pollution for Real world: the sky\'s brightness and colour, the stars and the Milky Way. '
     + (_nightSkyBortle.on ? 'Untick for a rural sky (class 3) with stars to mag 6.' : 'Off: a rural sky (class 3), stars to mag 6; tick for this place\'s light pollution.');
   document.getElementById('btnNightSkyBortleDown').disabled = !on || q.cls <= 1;
   document.getElementById('btnNightSkyBortleUp').disabled = !on || q.cls >= 9;
@@ -5047,7 +5058,7 @@ document.getElementById('btnNightSkyAtmosphere').addEventListener('click', () =>
   _nightSkyBortleSyncUI();
   if (nightSkyActive) drawNightSky();
 });
-// The yellow bar above the time strip while Atmosphere is off where it works (_nightSkyMagControlsOn:
+// The yellow bar above the time strip while Real world is off where it works (_nightSkyMagControlsOn:
 // Planetarium, flat Sky Map), at any hour, as the Moon's light counts too; a click on its text is a
 // click on the switch, its × hides it for the browser's session (sessionStorage: the tab's, also
 // over reloads, until the tab or the browser is closed). Checked on every drawing of Night Sky.

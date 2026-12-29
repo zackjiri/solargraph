@@ -32,7 +32,7 @@ const LOC_PLACES_ZOOM_GAIN = 1.2;   // web map zooms earlier than Natural Earth'
 // legends, the credits, the towns' glow box)
 const LOC_PLACES_KEEP_CLEAR = '#locPickTitle, #locPickHint, #locPickAdd, #locPickBar, #locPickZoneMatch, .loc-pick-credit, #btnLocPickClose, '
   + '#locPickAlt, #locGlowWrap, #locPickZoneLegend, #locPickLpLegend, #locPickDlLegend, #btnLocPickZones, #btnLocPickLightPollution, #btnLocPickDaylight, '
-  + '#btnLocPickPlaces, #btnLocPickZoneSearch, #locPickZoneSearchPanel';
+  + '#btnLocPickPlaces, #btnLocPickZoneSearch, #locPickZoneSearchPanel, #locPickProj, #locPickLonCtl, #eclMapTime';
 // The label tiers, most important first: font, text colour, dot radius, a ring round it (capitals),
 // the name in capitals, the outline's width
 const LOC_PLACES_TIERS = [
@@ -166,11 +166,11 @@ function _locPlacesDraw(ctx, V, w, h) {
   for (let n = 0; n < vecs.length; n++) {
     const r = _locPlaces.rows[n], p = vecs[n];
     if (r[4] > z) break;   // the rows are in min_zoom order
-    if (p[0] * V.c[0] + p[1] * V.c[1] + p[2] * V.c[2] < 0.08) continue;   // the far side and the limb
+    if (!V.flat && p[0] * V.c[0] + p[1] * V.c[1] + p[2] * V.c[2] < 0.08) continue;   // the far side and the limb
     const s = _locPickProject(V, p);
     if (s.x < 0 || s.y < 0 || s.x > w || s.y > h) continue;
     const dx = s.x - V.cx, dy = s.y - V.cy;
-    if (dx * dx + dy * dy > V.R * V.R) continue;
+    if (!V.flat && dx * dx + dy * dy > V.R * V.R) continue;
     const tier = _locPlacesTier(r), T = LOC_PLACES_TIERS[tier], font = T.font, text = T.upper ? r[0].toUpperCase() : r[0];
     const tw = _locPlacesWidth(ctx, font, text), th = parseFloat(/(\d+(?:\.\d+)?)px/.exec(font)[1]) + 1, dot = T.dot;
     const right = { x0: s.x - dot - 1, y0: s.y - th / 2 - 1, x1: s.x + dot + 4 + tw + 2, y1: s.y + th / 2 + 1, side: 1 };
