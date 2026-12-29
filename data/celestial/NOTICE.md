@@ -2,11 +2,11 @@
 
 The files in this folder are **vendored copies** of data from the
 [D3-Celestial](https://github.com/ofrohn/d3-celestial) project by Olaf Frohn, except
-`starnames.json` (see below) and `stars.6-8.json`, derived from D3-Celestial's `stars.8.json`
+`starnames.json` and `milkyway.webp` (see below) and `stars.6-8.json`, derived from D3-Celestial's `stars.8.json`
 (see Modifications), used here only as a
-data source for the Night Sky mode (star positions, constellation lines, the Milky Way and deep sky objects). No code from that project
+data source for the Night Sky mode (star positions, constellation lines and deep sky objects). No code from that project
 is used - only the GeoJSON data files below, read by this project's own renderer
-(`js/render-nightsky.js`, `js/render-milkyway.js`, `js/render-deepsky.js`, `js/render-search.js`).
+(`js/render-nightsky.js`, `js/render-deepsky.js`, `js/render-search.js`).
 
 ## Files
 
@@ -16,7 +16,7 @@ is used - only the GeoJSON data files below, read by this project's own renderer
 | `stars.6-8.json` | The stars fainter than `stars.6.json` down to magnitude 8.0, 36,367 stars, for the equipment's field of view | derived from [data/stars.8.json](https://github.com/ofrohn/d3-celestial/blob/master/data/stars.8.json), fetched 2026-11-05 (see Modifications) |
 | `constellations.lines.json` | IAU constellation stick-figure lines | [data/constellations.lines.json](https://github.com/ofrohn/d3-celestial/blob/master/data/constellations.lines.json) |
 | `constellations.json` | Constellation names (Latin, English, Czech and other languages) and label positions, read by the Planetarium search (`js/render-search.js`) | [data/constellations.json](https://github.com/ofrohn/d3-celestial/blob/master/data/constellations.json), fetched 2026-10-29 |
-| `mw.json` | The Milky Way as five nested brightness outlines (`ol1` faintest to `ol5` brightest) | [data/mw.json](https://github.com/ofrohn/d3-celestial/blob/master/data/mw.json) |
+| `milkyway.webp` | The Milky Way's brightness over the whole sky | **Not from D3-Celestial**: derived from NASA's Deep Star Maps 2020 (see below) |
 | `messier.json` | The 110 Messier objects | [data/messier.json](https://github.com/ofrohn/d3-celestial/blob/master/data/messier.json) |
 | `dsos.bright.json` | Bright showpiece deep sky objects of the whole sky, selected by Olaf Frohn | [data/dsos.bright.json](https://github.com/ofrohn/d3-celestial/blob/master/data/dsos.bright.json) |
 | `dsonames.json` | Common names of deep sky objects | [data/dsonames.json](https://github.com/ofrohn/d3-celestial/blob/master/data/dsonames.json) |
@@ -40,13 +40,32 @@ D3-Celestial converted these from public astronomical catalogs, not its own orig
   (2012), [VizieR V/137D](http://cdsarc.u-strasbg.fr/viz-bin/Cat?V/137D)
 - **Constellation lines** (`constellations.lines.json`) and **names** (`constellations.json`): [IAU Constellation page](https://www.iau.org/public/themes/constellations/),
   name positions and some line modifications by Olaf Frohn
-- **Milky Way** (`mw.json`): [Milky Way Outline Catalog](http://www.skymap.com/milkyway_cat.htm),
-  Jose R. Vieira
 - **Messier objects** (`messier.json`): [Messier Objects with Data](http://messier.seds.org/data.html),
   H. Frommert / SEDS
 - **Bright deep sky objects** (`dsos.bright.json`): "some of the brightest showpiece DSOs" of
   Olaf Frohn's own choosing (D3-Celestial readme, no further source given)
 - **Deep sky object names** (`dsonames.json`): D3-Celestial, no separate source given
+
+## `milkyway.webp` (NASA)
+
+Made by `tools/milkyway-map.py` from `milkyway_2020_4k.exr`, the Milky Way layer of
+[Deep Star Maps 2020](https://svs.gsfc.nasa.gov/4851/) by NASA's Scientific Visualization Studio,
+downloaded 29 Dec 2026 from
+[svs.gsfc.nasa.gov](https://svs.gsfc.nasa.gov/vis/a000000/a004800/a004851/milkyway_2020_4k.exr)
+(36 MB, not part of this folder). NASA made the maps from the Hipparcos-2, Tycho-2 and Gaia DR2
+star catalogues.
+
+Changes: greyscale, single bright dots taken out, grain smoothed, a new brightness curve, scaled to
+2048 × 1024, RA growing to the right from 0h, lossless WebP.
+
+SHA-256: `0ab0d4ac4843c29894a00db152ba8fa7e53455bac959776874f07c23eadf578a`; source
+`2eb802d6e68d170b410f766c7fec07f7518619f6b6708fdc81e9302d93e74fdb`.
+
+**Credit:** NASA's Scientific Visualization Studio (Ernie Wright). NASA imagery is generally not
+subject to copyright in the United States; NASA asks for acknowledgement as the source and that its
+material not be used to imply endorsement (see
+[NASA Images and Media Usage Guidelines](https://www.nasa.gov/nasa-brand-center/images-and-media/)).
+The page states no separate license.
 
 ## `starnames.json` (this project's own)
 
