@@ -66,6 +66,7 @@ const _locPick = {
   cache: { key: null, cv: null },
   moving: false,       // dragged or pinched: the disc at a lower resolution
   raf: 0,
+  askedAt: 0,          // when the next frame was asked for (render-locpick-gl.js lowers the resolution when late)
 };
 const D2R_LP = Math.PI / 180;
 
@@ -214,6 +215,7 @@ function _locPickPinOffset(G, offs) {
 }
 // The offset [h] of the disc's pixel under canvas point (x, y), null off the disc or without the index
 function _locPickZoneOffsetAt(x, y) {
+  if (_locPickGl.on) return _locPickGlOffsetAt(x, y);
   const Z = _locPick.veilSrc;
   if (!Z) return null;
   const i = Math.floor((x - Z.x0) * Z.q), j = Math.floor((y - Z.y0) * Z.q);
@@ -313,6 +315,10 @@ const LOC_PICK_ZONE_AREA_GAP_PX = 260;   // Cities: a place's tag this far from 
 const LOC_PICK_ZONE_AREA_MOVING = 1 << 24;
 function _locPickZoneArea(x, y) {
   const S = _locPick.veilSrc;
+  if (_locPickGl.on && !(S && S.ci)) {
+    const h = _locPickGlOffsetAt(x, y);
+    return h === null ? -1 : LOC_PICK_ZONE_AREA_MOVING + Math.round((h + 12) * 4);
+  }
   if (!S || !(S.ci || S.oi)) return -1;
   const i = Math.floor((x - S.x0) * S.q), j = Math.floor((y - S.y0) * S.q);
   if (i < 0 || j < 0 || i >= S.sw || j >= S.sh) return -1;
@@ -1067,10 +1073,14 @@ function _locPickDrawEarth(w, h, res, V) {
     ctx.drawImage(off, x0, y0, sw / q, sh / q);
     ctx.restore();
   }
-  ctx.beginPath(); ctx.arc(V.cx, V.cy, V.R, 0, Math.PI * 2);
-  ctx.strokeStyle = lt ? 'rgba(0,0,0,0.45)' : 'rgba(160,200,240,0.45)'; ctx.lineWidth = 1; ctx.stroke();
+  _locPickDrawLimb(ctx, V);
   C.key = key;
   return cv;
+}
+function _locPickDrawLimb(ctx, V) {
+  ctx.beginPath(); ctx.arc(V.cx, V.cy, V.R, 0, Math.PI * 2);
+  ctx.strokeStyle = document.body.classList.contains('light') ? 'rgba(0,0,0,0.45)' : 'rgba(160,200,240,0.45)';
+  ctx.lineWidth = 1; ctx.stroke();
 }
 // Polylines of unit vectors, broken where they pass to the far side.
 function _locPickStrokeLines(ctx, V, lines) {
@@ -1085,8 +1095,8 @@ function _locPickStrokeLines(ctx, V, lines) {
   }
   ctx.stroke();
 }
-function _locPickGraticule(ctx, V) {
-  const step = _locPick.zoom >= 6 ? 5 : _locPick.zoom >= 2.5 ? 10 : 30;
+const _locPickGratLines = {};   // per step its lines, made once
+function _locPickGratMake(step) {
   const minor = [], major = [];
   for (let lat = -90 + step; lat < 90; lat += step) {
     const line = [];
@@ -1098,6 +1108,11 @@ function _locPickGraticule(ctx, V) {
     for (let lat = -90; lat <= 90; lat += 2) line.push(_locPickVec(lon, lat));
     (lon === 0 ? major : minor).push(line);
   }
+  return { minor, major };
+}
+function _locPickGraticule(ctx, V) {
+  const step = _locPick.zoom >= 6 ? 5 : _locPick.zoom >= 2.5 ? 10 : 30;
+  const { minor, major } = _locPickGratLines[step] || (_locPickGratLines[step] = _locPickGratMake(step));
   ctx.lineWidth = 0.6; ctx.strokeStyle = 'rgba(200,220,240,0.16)';
   _locPickStrokeLines(ctx, V, minor);
   ctx.lineWidth = 0.9; ctx.strokeStyle = 'rgba(200,220,240,0.34)';
@@ -1147,7 +1162,7 @@ function _locPickCenterOn() {
 }
 function _locPickDraw() {
   _locPick.raf = 0;
-  if (!_locPick.open) return;
+  if (!_locPick.open) { _locPickIndexDrop(); return; }
   if (typeof _locGlowSync === 'function') _locGlowSync();   // the towns' glow box (render-locpick-glow.js)
   _locPickLegendHere();
   const cv = document.getElementById('locPickCanvas');
@@ -1161,17 +1176,24 @@ function _locPickDraw() {
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.clearRect(0, 0, cv.width, cv.height);
   const V = _locPickView(w, h);
-  ctx.drawImage(_locPickDrawEarth(w, h, res, V), 0, 0);
+  // the disc on the graphics card under this canvas (render-locpick-gl.js), else drawn here
+  const glOn = _locPickGlDraw(w, h, V);
+  if (glOn) _locPickIndexSync(w, h, V);
+  else ctx.drawImage(_locPickDrawEarth(w, h, res, V), 0, 0);
   ctx.setTransform(res, 0, 0, res, 0, 0);
+  if (glOn) _locPickDrawLimb(ctx, V);
   if (!_nsGlobeTex) {
     ctx.fillStyle = '#8899aa'; ctx.font = "12px 'Share Tech Mono', monospace";
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.fillText('Loading the Earth…', w / 2, h / 2);
   }
-  if (_locPick.zones && typeof _tzGrid !== 'undefined' && _tzGrid.data) { _locPickDrawVeil(ctx, V); _locPickDrawMatch(ctx, V); _locPickDrawZoneDst(ctx, V, w, h, res); }
-  if (_locPickLpOn()) _locPickDrawLpHi(ctx, V);
+  if (_locPick.zones && typeof _tzGrid !== 'undefined' && _tzGrid.data) {
+    if (glOn) _locPick.daySig = _locPickDays(_tzGrid.data).sig;   // the veil, the match and the DST signs are in the disc
+    else { _locPickDrawVeil(ctx, V); _locPickDrawMatch(ctx, V); _locPickDrawZoneDst(ctx, V, w, h, res); }
+  }
+  if (_locPickLpOn() && !glOn) _locPickDrawLpHi(ctx, V);
   if (_locPick.dl && typeof _locPickDlDraw === 'function') _locPickDlDraw(ctx, V, w, h);   // render-locpick-daylight.js
-  if (typeof _locPickDlNightDraw === 'function') _locPickDlNightDraw(ctx, V);   // the night over Daylight's bands or the zones
+  if (typeof _locPickDlNightDraw === 'function' && !glOn) _locPickDlNightDraw(ctx, V);   // the night over Daylight's bands or the zones
   ctx.save();
   ctx.beginPath(); ctx.arc(V.cx, V.cy, V.R, 0, Math.PI * 2); ctx.clip();
   _locPickGraticule(ctx, V);
@@ -1262,7 +1284,7 @@ function _locPickLegendHere() {
 }
 function _locPickRequest() {
   _locPickAltSync();
-  if (!_locPick.raf) _locPick.raf = requestAnimationFrame(_locPickDraw);
+  if (!_locPick.raf) { _locPick.raf = requestAnimationFrame(_locPickDraw); _locPick.askedAt = performance.now(); }
 }
 // The height slider and its label follow the zoom (log scale: 0 the whole Earth, 1000 the closest)
 function _locPickAltText(km) {

@@ -160,15 +160,14 @@ function _mwSample(x, y, z) {
 const _mwPixW = [0, 0, 0, 0, 0], _mwW = [0, 0, 0, 0, 0];
 
 // Whether to draw: the Display switch is on, the data is loaded and some level is within the limit
-// (the slider and the twilight; the Moon can only lower it). Without the Moon up _mwTex is brought
-// up to date with the weights; with it (Atmosphere on) they are taken per pixel in _mwDraw.
+// (the slider and the twilight; the Moon can only lower it). Without the Moon up _mwDraw takes these
+// weights (_mwW) for the whole sky; with it (Atmosphere on) they are taken per pixel.
 function _mwShown() {
   if (!_mwLevels || !document.getElementById('chkNightSkyMilkyWay').checked) return false;
   _mwLevelWeights(_nightSkySkyLimit(), _mwW);   // render-nightsky.js
   if (!_mwW.some(v => v > 0)) return false;
   const atm = _nightSkyAtmState();
   _mwPerPixel = !!(atm && atm.moon);
-  if (!_mwPerPixel) _mwUpdateTex(_mwW);
   return true;
 }
 // Display star size (render-nightsky.js) sets the band's strength with the stars': medium is the
@@ -204,19 +203,30 @@ function _mwExtinctionLUT() {
   }
   return _mwExtLUT;
 }
-function _mwDraw(ctx, w, h, M, dirAt, horizon) {
+// fish: the fisheye dirAt inverts (_skyGlFish): drawn on the graphics card (render-sky-gl.js) when it
+// can be. dirAll: dirAt without the parts it leaves out (a field's box), for the limit there.
+function _mwDraw(ctx, w, h, M, dirAt, horizon, fish, dirAll) {
+  const lt = document.body.classList.contains('light');
+  const [cr, cg, cb] = lt ? [40, 55, 80] : [190, 205, 240];
+  const strength = (lt ? 0.16 : 0.34) * _mwGain() * 255;
+  const ext = horizon && _nightSkyAtmOn() ? _mwExtinctionLUT() : null;
+  const onGl = fish ? _skyGlMw(w, h, fish, dirAll, M, [cr, cg, cb], strength / 255, ext) : null;
+  if (onGl) {
+    ctx.save();
+    ctx.imageSmoothingEnabled = true;
+    ctx.drawImage(onGl, 0, 0, onGl.width * SKGL_PX, onGl.height * SKGL_PX);
+    ctx.restore();
+    return;
+  }
+  if (!_mwPerPixel) _mwUpdateTex(_mwW);
   const bw = Math.ceil(w / MW_BUF_PX), bh = Math.ceil(h / MW_BUF_PX);
   if (!_mwBuf.canvas) { _mwBuf.canvas = document.createElement('canvas'); _mwBuf.ctx = _mwBuf.canvas.getContext('2d'); }
   if (_mwBuf.canvas.width !== bw || _mwBuf.canvas.height !== bh || !_mwBuf.img) {
     _mwBuf.canvas.width = bw; _mwBuf.canvas.height = bh;
     _mwBuf.img = _mwBuf.ctx.createImageData(bw, bh);
   }
-  const lt = document.body.classList.contains('light');
-  const [cr, cg, cb] = lt ? [40, 55, 80] : [190, 205, 240];
-  const strength = (lt ? 0.16 : 0.34) * _mwGain() * 255;
   const d = _mwBuf.img.data, out = [0, 0, 0];
   const grid = _mwPerPixel ? _mwLimitGrid(bw, bh, dirAt) : null;
-  const ext = horizon && _nightSkyAtmOn() ? _mwExtinctionLUT() : null;
   for (let j = 0, p = 0; j < bh; j++) {
     const py = (j + 0.5) * MW_BUF_PX;
     for (let i = 0; i < bw; i++, p += 4) {
@@ -310,9 +320,12 @@ function _mwDrawPlanetarium(ctx, w, h, layout) {
   const C = _nightSkyPlanet3D, Rt = C.RIGHT, U = C.UP, F = C.FWD;
   const kInv = 1 / (layout.scale * C.FOCAL);
   const B = _nightSkyFieldLimit !== null ? _nightSkyFieldBox : null, pad = MW_BUF_PX, split = !!_nightSkyFieldPass;
-  _mwDraw(ctx, w, h, _mwHorizonToJ2000(), (px, py, out) => {
+  const dirAt = (px, py, out) => {
     if (B && (px < B[0] - pad || px > B[2] + pad || py < B[1] - pad || py > B[3] + pad)) return 0;
     if (split && _nightSkyFieldSkip(px, py, 2 * pad)) return 0;   // the other pass of a photo's field draws it
+    return dirAll(px, py, out);
+  };
+  const dirAll = (px, py, out) => {
     const sx = (px - layout.cx) * kInv, sy = -(py - layout.cy) * kInv;
     const theta = Math.hypot(sx, sy);
     if (theta >= NIGHTSKY_PLANET_FADE_OUTER) return 0;
@@ -324,7 +337,8 @@ function _mwDrawPlanetarium(ctx, w, h, layout) {
     out[1] = lx * Rt[1] + ly * U[1] + lz * F[1];
     return theta <= NIGHTSKY_PLANET_FADE_INNER ? 1
       : 1 - (theta - NIGHTSKY_PLANET_FADE_INNER) / (NIGHTSKY_PLANET_FADE_OUTER - NIGHTSKY_PLANET_FADE_INNER);
-  }, true);
+  };
+  _mwDraw(ctx, w, h, _mwHorizonToJ2000(), dirAt, true, _skyGlFish(layout, C), dirAll);
 }
 // Globe: the sky behind the Earth, the inverse of _nsGlobeProjectDir (camera frame = equator of
 // date); the globe is drawn over it afterwards.

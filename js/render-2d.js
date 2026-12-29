@@ -166,7 +166,8 @@ function draw() {
 
   // The picture without the crosshair kept for the hover (_draw2dHover): a mouse move then copies it
   // back and draws only the crosshair, every other change goes through draw() and renews it.
-  _draw2dKeepBase();
+  // Split screen has no crosshair, so nothing to keep there.
+  if (splitActive) _draw2dBase.ok = false; else _draw2dKeepBase();
 
   // Cursor crosshair – hide in split mode
   if (mouseX >= 0 && !splitActive) { drawCrosshair(W, H); _calSegPhotoHover(W, H); }

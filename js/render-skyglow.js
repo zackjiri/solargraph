@@ -366,25 +366,27 @@ function _glowOntoSky(out) {   // below the horizon: onto it, for a clean edge u
   out[0] /= n; out[1] /= n;
 }
 // Night Sky: the state from the Atmosphere model (twilight, moonlight) at the Night Sky moment.
-function _glowDraw(ctx, w, h, dirAt, clip, viewKey, moonAt, sunAt) {
+function _glowDraw(ctx, w, h, dirAt, clip, viewKey, moonAt, sunAt, fish) {
   const s = _nightSkyAtmState();
   if (!s) return;
   const tkey = [nightSkyYear, nightSkyMonth, nightSkyDay, nightSkyHourUT, LAT, hemisphere, LONG, lonHemisphere, _nightSkyBortleKey()].join('|');
-  _glowRender(ctx, w, h, s, tkey, dirAt, clip, viewKey, moonAt, 'ns', GLOW_BUF_PX, sunAt);
+  _glowRender(ctx, w, h, s, tkey, dirAt, clip, viewKey, moonAt, 'ns', GLOW_BUF_PX, sunAt, fish);
 }
 // Fills the sky region with the colour field. s: {twiLM, twiNL, skyNL, sun: {v, el}, moon} (as
 // _nightSkyAtmState); tkey identifies the moment and place for the table. dirAt(px, py, out) writes
 // the horizon-frame direction of a canvas point (any point, pushed onto the sky when off it) and may
 // return an opacity 0..1 for it (a rim fade; none = opaque). clip() clips to the sky region.
 // moonAt() and sunAt() give the Moon's and the Sun's {x, y} on the canvas and the px per degree
-// there, or null. slotName picks the view's caches, bufPx the canvas px per buffer px.
-function _glowRender(ctx, w, h, s, tkey, dirAt, clip, viewKey, moonAt, slotName, bufPx, sunAt) {
+// there, or null. slotName picks the view's caches, bufPx the canvas px per buffer px. fish: the
+// fisheye dirAt inverts (_skyGlFish), for the graphics card (render-sky-gl.js); left out, or without
+// WebGL 2, the buffer is made here.
+function _glowRender(ctx, w, h, s, tkey, dirAt, clip, viewKey, moonAt, slotName, bufPx, sunAt, fish) {
   const slot = _glowSlot(slotName);
   const key = [tkey, w, h, viewKey, bufPx].join('|');
   const bw = Math.ceil(w / bufPx), bh = Math.ceil(h / bufPx);
-  const B = slot.buf;
+  const B = slot.buf, onGl = fish ? _skyGlGlow(s, tkey, slot, w, h, fish, dirAt) : null;
   if (!B.canvas) { B.canvas = document.createElement('canvas'); B.ctx = B.canvas.getContext('2d'); }
-  if (B.key !== key) {
+  if (!onGl && B.key !== key) {
     if (B.canvas.width !== bw || B.canvas.height !== bh || !B.img) {
       B.canvas.width = bw; B.canvas.height = bh;
       B.img = B.ctx.createImageData(bw, bh);
@@ -432,7 +434,8 @@ function _glowRender(ctx, w, h, s, tkey, dirAt, clip, viewKey, moonAt, slotName,
   ctx.save();
   clip();
   ctx.imageSmoothingEnabled = true;
-  ctx.drawImage(B.canvas, 0, 0, bw * bufPx, bh * bufPx);
+  if (onGl) ctx.drawImage(onGl, 0, 0, onGl.width * SKGL_PX, onGl.height * SKGL_PX);
+  else ctx.drawImage(B.canvas, 0, 0, bw * bufPx, bh * bufPx);
   const m = s.moon && moonAt && moonAt();
   if (m) {
     const gZen = _glowZenFactor(s), tint = _glowMoonTint(s);
@@ -529,7 +532,7 @@ function _glowDrawPlanetarium(ctx, w, h, layout) {
     const su = _nightSkySunAzEl(nightSkyYear, nightSkyMonth, nightSkyDay, nightSkyHourUT);
     const p = _nightSkyPlanetProject(layout, su.az, su.el);
     return p.visible ? { x: p.x, y: p.y, pxPerDeg: C.FOCAL * layout.scale * Math.PI / 180 } : null;
-  });
+  }, _skyGlFish(layout, C));
 }
 
 // ── Sky Dome Planetarium (render-skydome.js) ──────────────────────────────────────────────────

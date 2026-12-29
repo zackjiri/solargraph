@@ -1284,6 +1284,7 @@ let splitInverted   = false;
 let splitBitmap     = null;   // L2 image bitmap
 let splitX          = 0.5;    // relative 0–1 within image bounds
 let isDraggingSplit = false;
+let _splitRaf       = 0;      // the redraw a drag asked for (moveSplit)
 let splitOpacity    = 1.0;    // L2 layer opacity (0.1–1.0)
 
 // Returns the actual image bounds inside the canvas-container
@@ -1317,6 +1318,8 @@ function getImageBounds() {
 function setSplitMode(active) {
   stopL2Loop();                 // cancel auto-loop on any split state change
   splitActive = active;
+  _splitDragEnd();
+  container.classList.toggle('split-on', active);   // touch-action, style.css
   splitHandle.style.display    = active ? 'block' : 'none';
   btnSplitInvert.style.display = active ? 'flex'  : 'none';
   // Off-state cursor depends on mode: Analyzer draws its own crosshair (needs the OS cursor
@@ -1385,8 +1388,7 @@ const SPLIT_DRAG_NOT = 'button, a, input, select, [role=button], #galNavCap';
 container.addEventListener('mousedown', (e) => {
   if (!splitActive) return;
   if (e.target.closest(SPLIT_DRAG_NOT)) return;
-  isDraggingSplit = true;
-  moveSplit(e.clientX);
+  _splitDragStart(e.clientX);
 });
 
 window.addEventListener('mousemove', (e) => {
@@ -1394,13 +1396,12 @@ window.addEventListener('mousemove', (e) => {
   moveSplit(e.clientX);
 });
 
-window.addEventListener('mouseup', () => { isDraggingSplit = false; });
+window.addEventListener('mouseup', _splitDragEnd);
 
 container.addEventListener('touchstart', (e) => {
   if (!splitActive) return;
   if (e.target.closest(SPLIT_DRAG_NOT)) return;
-  isDraggingSplit = true;
-  moveSplit(e.touches[0].clientX);
+  _splitDragStart(e.touches[0].clientX);
 }, { passive: true });
 
 container.addEventListener('touchmove', (e) => {
@@ -1408,7 +1409,18 @@ container.addEventListener('touchmove', (e) => {
   moveSplit(e.touches[0].clientX);
 }, { passive: true });
 
-container.addEventListener('touchend', () => { isDraggingSplit = false; });
+container.addEventListener('touchend', _splitDragEnd);
+container.addEventListener('touchcancel', _splitDragEnd);
+
+function _splitDragStart(clientX) {
+  isDraggingSplit = true;
+  container.classList.add('split-drag');   // the swap button without its blur while it moves, style.css
+  moveSplit(clientX);
+}
+function _splitDragEnd() {
+  isDraggingSplit = false;
+  container.classList.remove('split-drag');
+}
 
 function moveSplit(clientX) {
   const bounds = getImageBounds();
@@ -1416,7 +1428,8 @@ function moveSplit(clientX) {
   // Clamp to image bounds only (not letterbox area)
   const relX = (clientX - rect.left - bounds.ox) / bounds.iw;
   splitX = Math.max(0, Math.min(1, relX));
-  draw();
+  // one redraw per frame of the browser, at the last position: a finger sends moves more often
+  if (!_splitRaf) _splitRaf = requestAnimationFrame(() => { _splitRaf = 0; if (splitActive) draw(); });
 }
 
 btnSplitInvert.addEventListener('click', () => {

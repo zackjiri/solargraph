@@ -86,9 +86,12 @@ function _locPickDlState() {
   if (!_locPickDlLoadZones()) return null;   // the date and the Location's offset wait for the zones
   const W = _locPickDlWant();
   const reps = W.reps, C = _locPickDlCache;
-  if (C && C.key === W.key) return C;
+  // on the graphics card (render-locpick-gl.js) the bands need no shapes: only the Edges labels do
+  const bare = _locPickGl.on && !W.yr && _locPick.dlLabels !== 'edges';
+  if (C && C.key === W.key && (bare || !C.bare)) return C;
+  if (bare) return (_locPickDlCache = { key: W.key, mb: W.mb, mode: W.mode, base: W.base, off: reps ? 0 : W.off, D: W.D, step: DL_MODES[W.mode].step, levels: [], below: null, none: null, local: !!reps, bare: true });
   const wait = LOC_PICK_DL_THROTTLE_MS - (performance.now() - _locPickDlMadeAt);
-  if (C && C.mb === W.mb && wait > 0) { _locPickDlLater(wait); return C; }
+  if (C && !C.bare && C.mb === W.mb && wait > 0) { _locPickDlLater(wait); return C; }
   const { mode, base, off, D } = W;   // base: the colours' range (_dlRange)
   if (W.yr) {   // the year view: no shapes, drawn per pixel from the yearly model (_locPickDlYearMake)
     _locPickDlMadeAt = performance.now();
@@ -336,7 +339,7 @@ function _locPickDlDraw(ctx, V, w, h) {
   const S = _locPickDlState();
   _locPickDlDrawnDate = S ? S.D : null;
   _locPickDlShown(S);
-  if (!S) return;
+  if (!S || _locPickGl.on) return;   // the bands are in the disc already
   if (S.local) { _locPickDlDrawLocal(ctx, V, S); return; }
   const res = Math.max(2, Math.ceil(window.devicePixelRatio || 1));
   const { x0, y0, bw, bh, q } = _locPickBuffer(w, h, res, V);
@@ -703,7 +706,7 @@ function _locPickDlLabels(V, w, h) {
   if (!S) return [];
   const pinLL = [lonHemisphere * LONG, hemisphere * LAT];
   const zl = _locPick.zones ? _locPick.zoneLabels : null;
-  const key = [S.key, _locPick.lon0, _locPick.lat0, _locPick.zoom, w, h, pinLL, S.local && _locPick.veilSrc ? _locPick.veilSrc.gen : ''].join('|');
+  const key = [S.key, _locPick.lon0, _locPick.lat0, _locPick.zoom, w, h, pinLL, !S.local ? '' : _locPickGl.on ? _tzModeOffsets(_tzGrid.data).sig : _locPick.veilSrc ? _locPick.veilSrc.gen : ''].join('|');
   if (_locPickDlLabelC && _locPickDlLabelC.key === key && _locPickDlLabelC.zl === zl) return _locPickDlLabelC.out;
   const byLon = S.mode === 'length', G = [];   // the guides: the coordinate that is fixed along each
   if (byLon) G.push(_locPick.lon0, _locPick.lon0 + 90, _locPick.lon0 - 90);
@@ -902,7 +905,8 @@ function _locPickDlSetLabels(which) {
 // none in Solargraph), the globe is darkened toward rgb(6,8,12) by LOC_PICK_DL_NIGHT_A once more:
 // sunset (the bands' own -0.833°), civil, nautical and astronomical twilight, so full night is
 // ~0.81, darker than the zones' same date veil (0.55). Each step is the spherical cap {p : p·s < sin h} around the
-// antisolar point, its edge a circle on the Earth, an ellipse in the orthographic view: one vector
+// antisolar point, its edge a circle on the Earth, an ellipse in the orthographic view. Drawn in the
+// disc's shader (render-locpick-gl.js, the same constants); without the graphics card one vector
 // path per step every frame over the cached disc (no raster, the disc never rebuilt), well under a
 // millisecond at any zoom. One switch for every view (_locPick.night, on at first): switched off in
 // one Daylight mode or in the time zones' legend, it is off in all of them.

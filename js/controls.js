@@ -1025,6 +1025,7 @@ function resizeCanvas() {
   let w, h;
   if (imgRatio > conRatio) { w = cw; h = Math.round(cw / imgRatio); }
   else { h = ch; w = Math.round(ch * imgRatio); }
+  if (!(w > 0 && h > 0)) return;   // no size (not shown): the observer below calls again once it has one
   setupCanvas(w, h);
   draw();
 }

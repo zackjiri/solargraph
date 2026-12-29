@@ -58,6 +58,7 @@ const _locPlaces = {
   entries: null,     // the search's entries, once loaded
   loading: null,     // the load's promise
   drawn: [],         // the last frame's places: {name, lat, lon, x, y, z, box}
+  vecs: null,        // each row's unit vector
   widths: new Map(), // label widths per font and name
 };
 _locPlaces.on = true;   // shown at first; the user's own choice remembered
@@ -126,13 +127,18 @@ function _locPlacesWidth(ctx, font, name) {
   return w;
 }
 // The boxes of the window's controls over canvas cv (LOC_PLACES_KEEP_CLEAR), 2 px wider, in CSS px
+let _locPlacesClear = { t: 0, boxes: null };   // while the globe moves: read again every LOC_PLACES_CLEAR_MS only
+const LOC_PLACES_CLEAR_MS = 250;
 function _locPlacesKeepClear(cv) {
+  const now = performance.now(), K = _locPlacesClear;
+  if (_locPick.moving && K.boxes && now - K.t < LOC_PLACES_CLEAR_MS) return K.boxes.slice();
   const cr = cv.getBoundingClientRect(), blocked = [];
   for (const el of document.querySelectorAll(LOC_PLACES_KEEP_CLEAR)) {
     if (!el.getClientRects().length) continue;
     const r = el.getBoundingClientRect();
     if (r.width && r.height) blocked.push({ x0: r.left - cr.left - 2, y0: r.top - cr.top - 2, x1: r.right - cr.left + 2, y1: r.bottom - cr.top + 2 });
   }
+  _locPlacesClear = { t: now, boxes: blocked.slice() };
   return blocked;
 }
 // Lays out and draws the places (from _locPickDraw, CSS px)
@@ -156,10 +162,13 @@ function _locPlacesDraw(ctx, V, w, h) {
     return true;
   };
   const take = (b) => { boxes.push(b); for (const c of cellsOf(b)) { if (!grid.has(c)) grid.set(c, []); grid.get(c).push(b); } };
-  for (const r of _locPlaces.rows) {
+  const vecs = _locPlaces.vecs || (_locPlaces.vecs = _locPlaces.rows.map(r => _locPickVec(r[3], r[2])));
+  for (let n = 0; n < vecs.length; n++) {
+    const r = _locPlaces.rows[n], p = vecs[n];
     if (r[4] > z) break;   // the rows are in min_zoom order
-    const s = _locPickProject(V, _locPickVec(r[3], r[2]));
-    if (s.z < 0.08) continue;   // the far side and the limb
+    if (p[0] * V.c[0] + p[1] * V.c[1] + p[2] * V.c[2] < 0.08) continue;   // the far side and the limb
+    const s = _locPickProject(V, p);
+    if (s.x < 0 || s.y < 0 || s.x > w || s.y > h) continue;
     const dx = s.x - V.cx, dy = s.y - V.cy;
     if (dx * dx + dy * dy > V.R * V.R) continue;
     const tier = _locPlacesTier(r), T = LOC_PLACES_TIERS[tier], font = T.font, text = T.upper ? r[0].toUpperCase() : r[0];
