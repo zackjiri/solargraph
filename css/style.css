@@ -920,7 +920,7 @@
      under Stars like the Sun's and the Moon's sub-rows. */
   .nightsky-mag-row { padding-left: 19px; justify-content: space-between; cursor: default; }
   /* Mag ≤: a native range input with a transparent thumb the size of the pill drawn over it, which
-     carries the value ("6+", "3.5", with Atmosphere "6+ · 4.8"); the pill is placed by JS. */
+     carries the value ("6+", "3.5", with Real world "6+ · 4.8"); the pill is placed by JS. */
   .nightsky-mag-slider { position: relative; flex: 1; min-width: 0; height: 16px; margin-left: 8px; }
   .nightsky-mag-slider input[type=range] {
     -webkit-appearance: none; appearance: none; display: block;
@@ -938,7 +938,7 @@
     letter-spacing: 0.02em; display: flex; align-items: center; justify-content: center;
     white-space: nowrap; pointer-events: none;
   }
-  .nightsky-mag-atm { opacity: 0.6; margin-left: 3px; }   /* the sky's limit now, Atmosphere on */
+  .nightsky-mag-atm { opacity: 0.6; margin-left: 3px; }   /* the sky's limit now, Real world on */
   /* Held by Equipment (render-nightsky-equipment.js, _nsEqMagSync): the slider sets the field's
      limit only, track and pill red */
   #nightSkyMagRow.ns-mag-field input[type=range]::-webkit-slider-runnable-track { background: #e04848; }
@@ -946,11 +946,11 @@
   #nightSkyMagRow.ns-mag-field .nightsky-mag-thumb { background: #e04848; color: #fff; }
   #nightSkyStarScale .ns-btn { line-height: 1; padding: 2px 5px; }
   /* Bortle class: the class between two arrows, its sky brightness and source left of them; grey
-     (and unusable) while Atmosphere is off */
+     (and unusable) while Real world is off */
   #nightSkyBortleCtl { align-items: center; }
   #nightSkyBortleCtl .ns-btn { padding: 2px 5px; font-size: 12px; line-height: 1; }
-  /* the arrows stand out in a light sky blue (the Atmosphere label's family), white on hover; in the
-     light theme the Atmosphere label's blue */
+  /* the arrows stand out in a light sky blue (the Real world label's family), white on hover; in the
+     light theme the Real world label's blue */
   #nightSkyBortleCtl .ns-btn { color: #b5e0ff; font-weight: bold; }
   #nightSkyBortleCtl .ns-btn:not(:disabled):hover { color: #fff; background: rgba(124,200,255,0.18); }
   body.light #nightSkyBortleCtl .ns-btn { color: #1f78c1; }
@@ -979,10 +979,10 @@
   #nightSkyBortleScale span:nth-child(7) { background: #f08a24; }
   #nightSkyBortleScale span:nth-child(8) { background: #d93030; }
   #nightSkyBortleScale span:nth-child(9) { background: #ffffff; }
-  /* Atmosphere and Bortle class are rows of their own, not under Stars: no indent */
-  /* Atmosphere and the Bortle scale as one block on a darker blue (the section's 8 px gap taken
+  /* Real world and Bortle class are rows of their own, not under Stars: no indent */
+  /* Real world and the Bortle scale as one block on a darker blue (the section's 8 px gap taken
      back between them); the Bortle row's class, bar, brightness and arrows grey while it or
-     Atmosphere is off, its checkbox and label grey only with Atmosphere off */
+     Real world is off, its checkbox and label grey only with Real world off */
   #nightSkyAtmRow, #nightSkyBortleRow { padding: 5px 6px; background: rgba(18,52,104,0.55); }
   #nightSkyAtmRow { border-radius: var(--radius-sm) var(--radius-sm) 0 0; }
   #nightSkyBortleRow { margin-top: -8px; padding-top: 3px; padding-bottom: 6px; border-radius: 0 0 var(--radius-sm) var(--radius-sm); }
@@ -1025,19 +1025,28 @@
   }
   .nightsky-sun-switch.on { background: #50dc78; }   /* same green as the Sun's path line itself (rgba(80,220,120,...)) */
   .nightsky-sun-switch.on::after { left: 11.5px; }   /* ON - thumb right */
-  /* Atmosphere (Night Sky Display) stands out in sky blue: its label and its switch when on. */
+  /* Real world (Night Sky Display) stands out in sky blue: its label and its switch when on. */
   #nightSkyAtmRow .nightsky-sun-label { color: #7cc8ff; }
-  #btnNightSkyAtmosphere.on { background: #7cc8ff; }
+  #btnNightSkyReal world.on { background: #7cc8ff; }
   body.light #nightSkyAtmRow .nightsky-sun-label { color: #1f78c1; }
-  body.light #btnNightSkyAtmosphere.on { background: #3d9be3; }
+  body.light #btnNightSkyReal world.on { background: #3d9be3; }
   /* Glow toward towns: a line of its own under the Bortle scale's bar and brightness, only with the
-     scale on; on in Atmosphere's blue, greyed with a class set by hand */
+     scale on; on in Real world's blue, greyed with a class set by hand */
   .ns-town-glow { order: 5; flex: 0 0 100%; display: flex; align-items: center; justify-content: space-between; margin-top: 3px; }
   #nightSkyBortleRow.disabled .ns-town-glow { display: none; }
   #btnNightSkyTownGlow.on { background: #7cc8ff; }
   body.light #btnNightSkyTownGlow.on { background: #3d9be3; }
   #btnNightSkyTownGlow:disabled { opacity: 0.35; cursor: default; }
   .ns-town-glow:has(#btnNightSkyTownGlow:disabled) .nightsky-sun-label { opacity: 0.45; }
+  /* Water: the last row of Real world's block, only in the Planetarium; its waves and the atoll under it */
+  #nightSkyWaterRow { flex-wrap: wrap; row-gap: 4px; margin-top: -8px; padding: 1px 6px 6px; background: rgba(18,52,104,0.55); border-radius: 0 0 var(--radius-sm) var(--radius-sm); }
+  body.light #nightSkyWaterRow { background: rgba(31,120,193,0.16); }
+  #nightSkyBortleRow:has(+ #nightSkyWaterRow:not([style*="none"])) { border-radius: 0; }
+  .ns-water-line { flex: 0 0 100%; display: flex; align-items: center; justify-content: space-between; min-width: 0; }
+  .ns-water-waves { padding-left: 12px; box-sizing: border-box; }
+  :is(#btnNightSkyWater, #btnNightSkyAtoll).on { background: #7cc8ff; }
+  :is(#btnNightSkyWater, #btnNightSkyAtoll):disabled { opacity: 0.35; cursor: default; }
+  .ns-water-line:has(button:disabled) .nightsky-sun-label { opacity: 0.45; }
 
   /* Custom date's month/day wheel pickers - sub-controls of the "Custom date" checkbox above
      (Display section), same show/hide-by-parent-state pattern as the CHMI sub-rows just below.
@@ -1905,8 +1914,8 @@
     transition: max-height 0.28s ease, opacity 0.2s ease, padding 0.28s ease;
   }
   body.light #nightSkyTimeBox { background: rgba(245,247,249,0.82); }
-  /* Atmosphere off (render-nightsky.js, _nightSkyAtmHintSync): a yellow bar above the time box, as
-     wide; its text a button that turns Atmosphere on, an × on the right that hides the bar */
+  /* Real world off (render-nightsky.js, _nightSkyAtmHintSync): a yellow bar above the time box, as
+     wide; its text a button that turns Real world on, an × on the right that hides the bar */
   #nightSkyAtmHint {
     display: flex; align-items: stretch;
     width: 400px; box-sizing: border-box;
@@ -3358,6 +3367,10 @@
     touch-action: none;   /* one finger turns, two zoom the view (not the page) on touch screens */
   }
   body.light #nightSkyCanvas { background: #ffffff; }
+  #nightSkyMeteorCanvas { position: absolute; inset: 0; display: none; z-index: 10; pointer-events: none; }
+  /* Display "Meteor showers": a line per active shower, its name and rate */
+  #nightSkyMeteorSubrow { flex-direction: column; align-items: stretch; gap: 2px; font-family: var(--mono); font-size: 10px; color: var(--dim); }
+  #nightSkyMeteorSubrow > div { display: flex; justify-content: space-between; }
 
   /* Astro-catalog floating thumbnail (build 40_1) - a small square preview positioned next to the
      "L" corner-bracket frame in Planetarium (_nightSkyDrawCatalogFrame/its own per-redraw
@@ -4089,7 +4102,7 @@
   #locPickCanvas.off-earth { cursor: default; }
   #locPickCanvas.dragging { cursor: grabbing; }
   .loc-pick-head {
-    position: absolute; left: 12px; right: 44px; top: 10px;   /* wraps before the close button */
+    position: absolute; left: 12px; right: 112px; top: 10px;   /* wraps before the switch and the close button */
     font-family: var(--mono); font-size: 11px; letter-spacing: 0.12em; color: var(--accent2);
     pointer-events: none;
   }
@@ -4288,17 +4301,18 @@
   #locPickZoneSearchNote:empty { display: none; }
   #locPickZoneMatch {
     display: flex; align-items: center; gap: 6px; width: fit-content;
-    margin-top: 5px; padding: 1px 2px 1px 7px; pointer-events: auto;
-    font-size: 10.5px; letter-spacing: 0.04em; color: #fff;
-    background: rgba(32,160,232,0.35); border: 1px solid var(--accent2); border-radius: var(--radius-sm);
+    margin-top: 5px; padding: 4px 9px; pointer-events: auto; cursor: pointer;
+    font-size: 12px; letter-spacing: 0.04em; color: #fff;
+    background: rgba(12,74,112,0.92); border: 1px solid var(--accent2); border-radius: var(--radius-sm);
   }
   #locPickZoneMatch[hidden], #locPickWin:not(.zones) #locPickZoneMatch { display: none; }
-  body.light #locPickZoneMatch { color: #0a2a44; background: rgba(10,78,140,0.14); }
+  body.light #locPickZoneMatch { color: #0a2a44; background: rgba(205,222,238,0.95); }
   #locPickZoneMatchClear {
-    width: 16px; height: 16px; padding: 0; line-height: 14px;
-    background: none; border: none; color: inherit; font-size: 13px; cursor: pointer;
+    padding: 0 0 0 8px; background: none; border: none; border-left: 1px solid currentColor;
+    color: inherit; font: inherit; cursor: pointer;
   }
-  #locPickZoneMatchClear:hover { color: var(--accent2); }
+  body.compact #locPickZoneMatch { padding: 8px 12px; }
+  #locPickZoneMatch:hover #locPickZoneMatchClear { color: var(--accent2); }
   /* the time zones' legend (js/render-locpick.js), bottom left while they show: a row per part,
      a click switches it; a part switched off dims its row */
   #locPickZoneLegend {
@@ -4457,16 +4471,22 @@
   .dl-polar button.here .dl-sw { outline: 2px solid #fff; outline-offset: 1px; box-shadow: 0 0 0 3.5px rgba(0,0,0,0.75); }
   body.light .dl-polar button.here .dl-sw { outline-color: #000; box-shadow: 0 0 0 3.5px rgba(255,255,255,0.85); }
   #locPickLpCredit { position: absolute; right: 244px; bottom: 23px; z-index: 2; white-space: nowrap; }   /* left of the five buttons */
-  #locPickWin.lp:not(.ecl) #locPickLpCredit { display: block; }
+  #locPickWin.lp:not(.ecl) #locPickLpCredit, #locPickWin.dl.lights:not(.ecl) #locPickLpCredit { display: block; }   /* Daylight: the towns' lights in its night */
   #locPickLpCreditTop { width: fit-content; margin-top: 5px; pointer-events: auto; letter-spacing: 0.03em; }
   @container (max-width: 686px) {   /* the credit ~290 px + the five buttons, the legend ~216 px */
-    #locPickWin.lp:not(.ecl) #locPickLpCredit { display: none; }
-    #locPickWin.lp:not(.ecl) #locPickLpCreditTop { display: block; }
+    #locPickWin.lp:not(.ecl) #locPickLpCredit, #locPickWin.dl.lights:not(.ecl) #locPickLpCredit { display: none; }
+    #locPickWin.lp:not(.ecl) #locPickLpCreditTop, #locPickWin.dl.lights:not(.ecl) #locPickLpCreditTop { display: block; }
   }
   #locPickCreditTop { width: fit-content; margin-top: 5px; pointer-events: auto; letter-spacing: 0.03em; }
   @container (max-width: 912px) {   /* the credit ~450 px + the five buttons, the legend ~210 px */
     #locPickWin.zones #locPickCredit { display: none; }
     #locPickWin.zones #locPickCreditTop { display: block; }
+  }
+  .loc-pick-credit-lights { display: none; }   /* the towns' lights in the time zones' night */
+  #locPickWin.zones.lights .loc-pick-credit-lights { display: inline; }
+  @container (max-width: 1040px) {   /* wider by them: the copy under the head sooner */
+    #locPickWin.zones.lights #locPickCredit { display: none; }
+    #locPickWin.zones.lights #locPickCreditTop { display: block; }
   }
   #btnLocPickClose {
     position: absolute; right: 8px; top: 6px;
@@ -4477,6 +4497,69 @@
     cursor: pointer;
   }
   #btnLocPickClose:hover { border-color: var(--accent2); color: var(--accent2); }
+  /* globe | map left of it: two icons in one frame (js/render-locpick-map.js) */
+  #locPickProj {
+    position: absolute; right: 42px; top: 6px; z-index: 2; display: flex; box-sizing: border-box; height: 26px;
+    border: 1px solid var(--border); border-radius: 13px; overflow: hidden; background: var(--control-fill);
+  }
+  #locPickProj[hidden], #locPickWin.ecl #locPickProj { display: none; }
+  #locPickProj button {
+    width: 30px; height: 100%; padding: 0; display: flex; align-items: center; justify-content: center;
+    border: none; background: none; color: var(--text); cursor: pointer;
+  }
+  #locPickProj button + button { border-left: 1px solid var(--border); }
+  #locPickProj button:hover { color: var(--accent2); }
+  #locPickProj button[aria-pressed="true"] { background: var(--accent2); color: #fff; }
+  #locPickProj svg { width: 17px; height: 17px; }
+  /* the map: the zoom slider without the heights; upright, the slider that moves it sideways */
+  #locPickWin.flat #locPickAlt .lp-alt-scale { margin-right: 0; }
+  #locPickWin.flat #locPickAlt :is(.lp-alt-tick, .lp-alt-num) { display: none; }
+  #locPickWin.flat #locPickAltLabel { min-width: 34px; }
+  /* the map reaches under the head in both themes: light text outlined, solid buttons */
+  #locPickWin.flat #locPickTitle { color: #5cc0f5; text-shadow: 0 0 3px #000, 0 0 2px #000; }
+  #locPickWin.flat #locPickHint { color: #d6dde5; text-shadow: 0 0 3px #000, 0 0 2px #000; }
+  #locPickWin.flat :is(#btnLocPickClose, #locPickProj) { background: rgba(7,9,13,0.72); }
+  body.light #locPickWin.flat :is(#btnLocPickClose, #locPickProj) { background: rgba(220,228,236,0.9); }
+  #locPickLonCtl {
+    position: absolute; left: 12px; right: 12px; bottom: 58px; z-index: 2; display: none; height: 28px; padding: 0 12px;
+    box-sizing: border-box; align-items: center; touch-action: none;
+    background: rgba(7,9,13,0.62); border: 1px solid rgba(160,200,240,0.25); border-radius: 14px;
+  }
+  #locPickWin.lon-slide #locPickLonCtl { display: flex; }
+  #locPickWin.lon-slide :is(#locPickZoneLegend, #locPickLpLegend, #locPickDlLegend) { bottom: 94px !important; }
+  #locPickWin.lon-slide #locPickZoneSearchPanel { bottom: 94px; }
+  body.light #locPickLonCtl { background: rgba(220,228,236,0.82); border-color: rgba(0,0,0,0.2); }
+  #locPickLonCtl::before { content: ''; position: absolute; left: 50%; top: 5px; bottom: 5px; width: 2px; margin-left: -1px; background: #e84040; }   /* the Location */
+  #locPickLonRange { position: relative; width: 100%; margin: 0; height: 26px; -webkit-appearance: none; appearance: none; background: transparent; cursor: pointer; }
+  #locPickLonRange::-webkit-slider-runnable-track { height: 4px; background: var(--border); border-radius: 2px; }
+  #locPickLonRange::-webkit-slider-thumb { -webkit-appearance: none; width: 34px; height: 14px; margin-top: -5px; border-radius: 7px; background: var(--accent2); border: none; opacity: 0.85; }
+  #locPickLonRange::-moz-range-track { height: 4px; background: var(--border); border-radius: 2px; }
+  #locPickLonRange::-moz-range-thumb { width: 34px; height: 14px; border-radius: 7px; background: var(--accent2); border: none; opacity: 0.85; }
+
+  /* the Eclipse map's time bar (js/render-eclipse-map.js); what stands at the bottom moves up over it */
+  #eclMapTime {
+    position: absolute; left: 12px; right: 12px; bottom: 10px; z-index: 2; display: none; height: 36px; padding: 0 8px; gap: 8px;
+    box-sizing: border-box; align-items: center; font-family: var(--mono); font-size: 11px; color: #d6dde5;
+    background: rgba(7,9,13,0.78); border: 1px solid rgba(160,200,240,0.25); border-radius: var(--radius-sm);
+  }
+  #locPickWin.ecl-time #eclMapTime { display: flex; }
+  #locPickWin.ecl-time :is(#locPickZoneLegend, #locPickCredit, #btnLocPickPlaces, #btnLocPickZoneSearch, #btnLocPickZones, #locPickZoneSearchPanel, #cmpLpzToggle) { translate: 0 -42px; }
+  #eclMapTime button { flex: none; font: inherit; height: 24px; border: none; border-radius: var(--radius-sm); cursor: pointer; }
+  #eclMapPlay { width: 28px; padding: 0; display: flex; align-items: center; justify-content: center; background: rgba(80,220,120,0.28); color: #6fe39a; }
+  #eclMapPlay.playing { background: rgba(232,64,64,0.32); color: #ff8a80; }
+  #eclMapSpeed { width: 40px; padding: 0; background: none; color: #f0a030; font-weight: bold; }
+  #eclMapSpeed:hover { color: #ffffff; }
+  .emt-range { flex: 1; min-width: 0; height: 100%; display: flex; align-items: center; touch-action: none; }
+  #eclMapTimeRange { width: 100%; height: 30px; margin: 0; -webkit-appearance: none; appearance: none; background: transparent; cursor: pointer; }
+  #eclMapTimeRange::-webkit-slider-runnable-track { height: 6px; border-radius: 3px; background: var(--path, none), rgba(160,200,240,0.28); }
+  #eclMapTimeRange::-webkit-slider-thumb { -webkit-appearance: none; width: 12px; height: 18px; margin-top: -6px; border-radius: 4px; background: #e6edf4; border: 1px solid rgba(0,0,0,0.5); }
+  #eclMapTimeRange::-moz-range-track { height: 6px; border-radius: 3px; background: var(--path, none), rgba(160,200,240,0.28); }
+  #eclMapTimeRange::-moz-range-thumb { width: 12px; height: 18px; border-radius: 4px; background: #e6edf4; border: 1px solid rgba(0,0,0,0.5); }
+  #eclMapClock { flex: none; min-width: 8ch; text-align: center; }
+  #eclMapShadow { display: flex; align-items: center; gap: 5px; padding: 0 8px; color: #8899aa; background: rgba(160,200,240,0.1); }
+  #eclMapShadow i { width: 12px; height: 12px; border-radius: 50%; box-sizing: border-box; border: 1px solid currentColor; background: radial-gradient(circle, #000 25%, rgba(120,150,170,0.5) 30%, transparent 75%); }
+  #eclMapShadow[aria-pressed="true"] { background: var(--accent2); color: #fff; }
+  @container (max-width: 480px) { #eclMapShadow span { display: none; } }
 
   /* what SET HERE set and from what, at the end of the Location block */
   .loc-here-info {
@@ -5094,7 +5177,7 @@
   #cmpMenuTheme .cmp-ico-moon, body.light #cmpMenuTheme .cmp-ico-sun { display: none; }
   body.light #cmpMenuTheme .cmp-ico-moon { display: block; }
 
-  /* short labels: the lock + EQ, ✕ for exit, the Atmosphere note in a few words */
+  /* short labels: the lock + EQ, ✕ for exit, the Real world note in a few words */
   body.compact #btnEclipseEQLock { gap: 5px; padding: 0 10px; height: 32px; }
   body.compact #btnEclipseEQLock > span { display: none; }
   body.compact #btnEclipseEQLock::after { content: 'EQ'; font-size: 11px; letter-spacing: 0.1em; }
