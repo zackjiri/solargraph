@@ -3,8 +3,9 @@
 // strength and size grow with its brightness, a faint glow from magnitude 2.2 up and fine rays, as
 // the eye sees them, from 1.5 up, each growing in gradually; a planet has four spikes in place of the
 // rays. The colour is the star's own (B-V), paler for faint stars, which the eye sees without colour.
-// Each look is one small image (_nsStarsSprite) by magnitude (1/8), colour, zoom and kind, kept and
-// added to the sky ('lighter').
+// Each look is one small image (_nsStarsSprite) by magnitude (1/8), colour, size and kind, kept with
+// the others in a shared picture (_nsStarsPlace) and added to the sky ('lighter'). While the zoom
+// moves, the images at hand are stretched; the sharp ones for the new size follow (_nsStarsLook).
 // In the twilight (and a solar eclipse) a bright star or planet comes out as a tiny dot, grows and
 // brightens as the sky darkens, and only then gets its rays or spikes (_nsStarsDusk).
 // Twinkling: in the plain view the stars go to a canvas of their own over the sky
@@ -13,7 +14,9 @@
 // the Moon and the Sun are left out. The brightness changes more the longer the way through the air (airmass^1.5) and
 // bright low stars flash in colours; planets shine steadily. With a presented photo, Equipment, star
 // trails or the system's reduced motion the same stars are drawn still, into the sky itself.
-const NS_STARS_MS = 30, NS_STARS_CACHE = 6000, NS_STARS_CORE_PX = 0.42, NS_STARS_OUT_EXP = 0.9;
+const NS_STARS_MS = 30, NS_STARS_CORE_PX = 0.42, NS_STARS_OUT_EXP = 0.9;
+const NS_STARS_PAGE_W = 2048, NS_STARS_PAGE_H = 1024, NS_STARS_PAGES = 4;   // the shared picture's pages, made as needed
+const NS_STARS_STILL_MS = 160, NS_STARS_WARM_MS = 5, NS_STARS_STRETCH = 1.25;   // _nsStarsLook, _nsStarsWarm
 const NS_STARS_CHROMA = [[255, 90, 60], [255, 190, 90], [120, 255, 170], [90, 140, 255]];
 const NS_STARS_BV = [[-0.3, [150, 180, 255]], [0, [190, 210, 255]], [0.3, [235, 240, 255]], [0.6, [255, 244, 225]],
   [1.0, [255, 214, 165]], [1.5, [255, 180, 115]], [1.9, [255, 150, 85]]];
@@ -22,7 +25,7 @@ const NS_STARS_RAYS = (() => {   // direction, strength, length: uneven, the sam
   for (let i = 0; i < 14; i++) a.push({ t: (i + 0.6 * rnd()) / 14 * 2 * Math.PI, w: 0.3 + 0.45 * rnd(), l: 0.6 + 0.6 * rnd() });
   return a;
 })();
-const _nsStars = { list: [], live: false, night: 6.5, down: 0, raf: 0, last: 0, sprites: new Map(), spritesG: 0, cols: [], colIds: new Map(), mask: null, maskOn: false };
+const _nsStars = { list: [], calm: [], live: false, night: 6.5, down: 0, raf: 0, last: 0, sprites: new Map(), pages: [], page: 0, look: 0, next: 0, want: 0, scale: 0, still: 0, cols: [], colIds: new Map(), mask: null, maskOn: false };
 const _nsStarsClamp = (x) => Math.max(0, Math.min(1, x));
 const _nsStarsCalm = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : { matches: false };
 
@@ -68,14 +71,47 @@ function _nsStarsSpikes(m) {
   const t = _nsStarsClamp(1 - (_nsStars.down - 1) / (3.5 - 0.3 * m));
   return Math.round(16 * t * t * (3 - 2 * t)) / 16;
 }
-// The look of magnitude mag at the size g: {c, half}, half its half-width in CSS px. planet: the
-// strength of its spikes, false for a star
+// A place for an image of n x n px: rows of images of about the same height. With all pages full the
+// oldest one is emptied and its images are made again when needed.
+function _nsStarsPlace(n) {
+  const S = _nsStars, W = NS_STARS_PAGE_W, H = NS_STARS_PAGE_H, h = Math.ceil((n + 1) / 16) * 16;
+  for (;;) {
+    let P = S.pages[S.page];
+    if (!P) {
+      const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+      const ctx = cv.getContext('2d');
+      P = S.pages[S.page] = { cv, ctx, img: ctx.createImageData(W, H), rows: new Map(), top: 0, keys: [], dirty: null };
+    }
+    let row = P.rows.get(h);
+    if ((!row || row.x + n + 1 > W) && P.top + h <= H) { row = { x: 0, y: P.top }; P.top += h; P.rows.set(h, row); }
+    if (row && row.x + n + 1 <= W) { const x = row.x; row.x += n + 1; return { P, x, y: row.y }; }
+    S.page = (S.page + 1) % NS_STARS_PAGES;
+    const N = S.pages[S.page];
+    if (N) {
+      for (const k of N.keys) { S.sprites.get(k).P = null; S.sprites.delete(k); }
+      N.img.data.fill(0); N.ctx.clearRect(0, 0, W, H);
+      N.rows.clear(); N.top = 0; N.keys = []; N.dirty = null;
+    }
+  }
+}
+// The new images into the pages' canvases, all at once: a canvas written to between two drawings from
+// it would be copied each time
+function _nsStarsFlush() {
+  for (const P of _nsStars.pages) {
+    if (!P.dirty) continue;
+    const [x0, y0, x1, y1] = P.dirty;
+    P.ctx.putImageData(P.img, 0, 0, x0, y0, x1 - x0, y1 - y0);
+    P.dirty = null;
+  }
+}
+function _nsStarsKey(m8, col, planet, g) { return (((m8 + 64) * 128 + Math.round(20 * g)) * 4096 + col) * 18 + (planet === false ? 0 : 1 + Math.round(16 * planet)); }
+function _nsStarsMag8(mag) { return Math.round(8 * Math.max(-5, Math.min(7.5, mag))); }
+// The look of magnitude mag at the size g: {P, x, y, n, half}, its page, place and width there in px,
+// half its half-width in CSS px. planet: the strength of its spikes, false for a star
 function _nsStarsSprite(mag, col, planet, g) {
-  const S = _nsStars, m8 = Math.round(8 * Math.max(-5, Math.min(7.5, mag))), key = (((m8 + 64) * 128 + Math.round(20 * g)) * 4096 + col) * 18 + (planet === false ? 0 : 1 + Math.round(16 * planet));
-  if (S.spritesG !== g) { S.sprites.clear(); S.spritesG = g; }   // one size at a time: zooming would pile up thousands
-  let s = S.sprites.get(key);
-  if (s) return s;
-  if (S.sprites.size >= NS_STARS_CACHE) S.sprites.clear();
+  const S = _nsStars, m8 = _nsStarsMag8(mag), key = _nsStarsKey(m8, col, planet, g);
+  const had = S.sprites.get(key);
+  if (had) return had;
   const C = _nsStarsClamp, m = m8 / 8;
   // the core's strength doubles with every magnitude (faster past 4, so the faint stars stay back and
   // the constellations stand out), its size grows too
@@ -87,8 +123,7 @@ function _nsStarsSprite(mag, col, planet, g) {
   // zoomed in the core grows more slowly than the rays, and the rays get thinner
   const soft = C((3 - m) / 2), cg = Math.pow(G, 0.45), rw = 0.16 / Math.pow(G, 0.8), sw = 0.2 / Math.pow(G, 0.8);
   const half = Math.ceil((spike ? 5 * len + 2 : ray ? 5.5 * len + 2 : glow ? 13 : 5) * (glow ? g : G)), d = Math.max(2, Math.min(3, window.devicePixelRatio || 1)), n = Math.ceil(2 * half * d);
-  const c = document.createElement('canvas'); c.width = c.height = n;
-  const x = c.getContext('2d'), I = x.createImageData(n, n), D = I.data, k = S.cols[col].map(v => Math.pow(v / 255, 1.6));
+  const at = _nsStarsPlace(n), P0 = at.P, D = P0.img.data, k = S.cols[col].map(v => Math.pow(v / 255, 1.6));
   const rays = ray ? NS_STARS_RAYS.map(a => [Math.cos(a.t), Math.sin(a.t), a.w, len * a.l]) : [];
   const arm = (a, b) => Math.exp(-b * b / (sw * (0.5 + 0.9 * Math.exp(-Math.abs(a) / 2.5))) - Math.abs(a) / len);
   for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
@@ -106,11 +141,13 @@ function _nsStarsSprite(mag, col, planet, g) {
     }
     if (spike) L += spike * (arm(px, py) + arm(py, px));
     L *= e;
-    const v0 = 1 - Math.exp(-1.3 * L * k[0]), v1 = 1 - Math.exp(-1.3 * L * k[1]), v2 = 1 - Math.exp(-1.3 * L * k[2]), A = Math.max(v0, v1, v2), o = 4 * (j * n + i);
+    const v0 = 1 - Math.exp(-1.3 * L * k[0]), v1 = 1 - Math.exp(-1.3 * L * k[1]), v2 = 1 - Math.exp(-1.3 * L * k[2]), A = Math.max(v0, v1, v2), o = 4 * ((at.y + j) * NS_STARS_PAGE_W + at.x + i);
     if (A > 0.004) { D[o] = 255 * v0 / A; D[o + 1] = 255 * v1 / A; D[o + 2] = 255 * v2 / A; D[o + 3] = 255 * A; }
   }
-  x.putImageData(I, 0, 0);
-  S.sprites.set(key, (s = { c, half }));
+  const b = P0.dirty || (P0.dirty = [at.x, at.y, at.x + n, at.y + n]);
+  b[0] = Math.min(b[0], at.x); b[1] = Math.min(b[1], at.y); b[2] = Math.max(b[2], at.x + n); b[3] = Math.max(b[3], at.y + n);
+  const s = { P: P0, x: at.x, y: at.y, n, half };
+  S.sprites.set(key, s); P0.keys.push(key);
   return s;
 }
 // The size: Display's Star size and the zoom, zoomed in more slowly than the discs, zoomed out nearly
@@ -119,10 +156,49 @@ function _nsStarsGain() {
   const out = Math.pow(Math.min(1, _nightSkyPlanet3D.zoom), NS_STARS_OUT_EXP);
   return Math.max(0.2, Math.round(20 * _nightSkyStarScaleNow().f * out * Math.pow(_nightSkyStarZoomGain(), 0.6)) / 20);
 }
-function _nsStarsPut(ctx, x, y, mag, col, alpha, g, planet) {
-  const s = _nsStarsSprite(mag, col, planet, g);
+// The size whose images are drawn, stretched to the size g wanted now. A zoom keeps the images at hand
+// until it has stood still for NS_STARS_STILL_MS, or is NS_STARS_STRETCH away from them; then the new
+// ones are made a few at a time (_nsStarsWarm). Another Star size and star trails take them at once.
+function _nsStarsLook(g) {
+  const S = _nsStars, scale = _nightSkyStarScaleNow().f, trails = typeof _nsTr !== 'undefined' && _nsTr.state === 'exposing';
+  if (!S.look || S.scale !== scale || trails) { S.look = g; S.next = 0; }
+  S.scale = scale;
+  if (S.want === g) return;
+  S.want = g;
+  clearTimeout(S.still); S.still = 0;
+  if (S.look === g) { S.next = 0; return; }
+  if (S.live && !S.next && Math.max(g / S.look, S.look / g) > NS_STARS_STRETCH) S.next = g;
+  S.still = setTimeout(_nsStarsStill, NS_STARS_STILL_MS);
+}
+function _nsStarsStill() {   // the zoom stands
+  const S = _nsStars;
+  S.still = 0;
+  if (S.look === S.want) return;
+  if (S.live && S.raf && S.list.length) S.next = S.want;   // the twinkling makes them
+  else { S.look = S.want; S.next = 0; if (nightSkyActive) _nightSkyDrawSoon(); }
+}
+// The images of the size S.next for the stars shown, at most NS_STARS_WARM_MS at a time; with all of
+// them made they take over, also for the planets, which are in the sky's own drawing
+function _nsStarsWarm() {
+  const S = _nsStars, t0 = performance.now();
+  for (const s of S.list) {
+    if (S.sprites.has(_nsStarsKey(_nsStarsMag8(s.m), s.col, false, S.next))) continue;
+    _nsStarsSprite(s.m, s.col, false, S.next);
+    if (performance.now() - t0 > NS_STARS_WARM_MS) return;
+  }
+  S.look = S.next; S.next = 0;
+  if (S.look !== S.want && !S.still) S.next = S.want;
+  _nightSkyDrawSoon();
+}
+function _nsStarsBlit(ctx, s, x, y, alpha, k) {
+  const h = s.half * k;
   ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
-  ctx.drawImage(s.c, x - s.half, y - s.half, 2 * s.half, 2 * s.half);
+  ctx.drawImage(s.P.cv, s.x, s.y, s.n, s.n, x - h, y - h, 2 * h, 2 * h);
+}
+function _nsStarsPut(ctx, x, y, mag, col, alpha, g, planet) {
+  const s = _nsStarsSprite(mag, col, planet, _nsStars.look);
+  _nsStarsFlush();
+  _nsStarsBlit(ctx, s, x, y, alpha, g / _nsStars.look);
 }
 // A field at a fainter limit (Equipment, a photo) gathers more light: its stars are that much brighter
 function _nsStarsFieldGain() { return _nightSkyFieldLimit === null ? 0 : Math.max(0, Math.min(2, _nightSkyFieldLimit - 6.5)); }
@@ -131,20 +207,29 @@ function _nsStarsFieldGain() { return _nightSkyFieldLimit === null ? 0 : Math.ma
 // Hipparcos number, em its magnitude as seen, a its opacity, el its altitude
 function _nsStarsAdd(ctx, o, id, bv, x, y, em, a, el) {
   const own = em - _nsStarsFieldGain(), col = _nsStarsColOf(o, bv, own), g = _nsStars.g, m = _nsStarsDusk(own);
-  if (_nsStars.live) { _nsStars.list.push({ x, y, em: m, col, a, X: _nightSkyAirmass(el), ph: (id * 0.6180339) % 1 * 1000, g }); return; }
+  if (_nsStars.live) { _nsStars.list.push({ x, y, em: m, col, a, m, X: _nightSkyAirmass(el), ph: (id * 0.6180339) % 1 * 1000, g }); return; }
+  _nsStars.calm.push({ x, y, a, s: _nsStarsSprite(m, col, false, _nsStars.look), k: g / _nsStars.look });
+}
+// After a pass: its still stars into the sky, all their images being ready
+function _nsStarsPassEnd(ctx) {
+  const L = _nsStars.calm;
+  if (!L.length) return;
+  _nsStars.calm = [];
+  _nsStarsFlush();
   ctx.save(); ctx.globalCompositeOperation = 'lighter';
-  _nsStarsPut(ctx, x, y, m, col, a, g, false);
+  for (const q of L) if (q.s.P) _nsStarsBlit(ctx, q.s, q.x, q.y, q.a, q.k);
   ctx.restore();
 }
 // Before a pass of stars: whether it twinkles, the size, the twilight
-function _nsStarsPass() { _nsStars.live = _nsStarsLive(); _nsStars.g = _nsStarsGain(); _nsStarsDuskSet(); }
+function _nsStarsPass() { _nsStars.calm = []; _nsStars.live = _nsStarsLive(); _nsStars.g = _nsStarsGain(); _nsStarsLook(_nsStars.g); _nsStarsDuskSet(); }
 // A planet, in its place among the Sun, the Moon and the other planets; returns the label's distance
 function _nsStarsPlanet(ctx, x, y, planet, alpha) {
   const h = parseInt(planet.color.slice(1), 16), col = _nsStarsCol([h >> 16, h >> 8 & 255, h & 255].map(v => Math.round((v + 255) / 2)));
-  _nsStarsDuskSet();
+  const g = _nsStarsGain();
+  _nsStarsLook(g); _nsStarsDuskSet();
   const m = planet.magnitude - _nsStarsFieldGain();
   ctx.save(); ctx.globalCompositeOperation = 'lighter';
-  _nsStarsPut(ctx, x, y, _nsStarsDusk(m), col, alpha, _nsStarsGain(), _nsStarsSpikes(m));
+  _nsStarsPut(ctx, x, y, _nsStarsDusk(m), col, alpha, g, _nsStarsSpikes(m));
   ctx.restore();
   return 5;
 }
@@ -211,11 +296,21 @@ function _nsStarsPaint(now) {
   c.globalCompositeOperation = 'source-over'; c.globalAlpha = 1;
   c.clearRect(0, 0, cv.width, cv.height);
   c.globalCompositeOperation = 'lighter';
-  for (const s of S.list) {
+  for (const s of S.list) {   // the looks first, so that the new images go to the shared picture at once
     const dm = Math.min(0.48, 0.046 * Math.pow(s.X, 1.5)) * _nsStarsNoise(t, s.ph);
     const flash = s.em < 2.5 && s.X > 1.8 ? Math.min(0.48, 0.14 * (s.X - 1.8)) * Math.abs(_nsStarsNoise(t * 0.8, s.ph + 333)) : 0;
-    _nsStarsPut(c, s.x, s.y, s.em + dm, s.col, s.a * (1 - flash), s.g, false);
-    if (flash > 0.03) _nsStarsPut(c, s.x, s.y, s.em + dm, _nsStarsCol(NS_STARS_CHROMA[Math.floor(t * 7 + s.ph) * 7919 % 4]), s.a * flash, s.g, false);
+    s.m = s.em + dm; s.flash = flash;
+  }
+  if (S.next) _nsStarsWarm();
+  for (const s of S.list) {
+    s.s1 = _nsStarsSprite(s.m, s.col, false, S.look);
+    s.s2 = s.flash > 0.03 ? _nsStarsSprite(s.m, _nsStarsCol(NS_STARS_CHROMA[Math.floor(t * 7 + s.ph) * 7919 % 4]), false, S.look) : null;
+  }
+  _nsStarsFlush();
+  for (const s of S.list) {
+    const k = s.g / S.look;
+    if (s.s1.P) _nsStarsBlit(c, s.s1, s.x, s.y, s.a * (1 - s.flash), k);   // no P: its page was just emptied, back in the next frame
+    if (s.s2 && s.s2.P) _nsStarsBlit(c, s.s2, s.x, s.y, s.a * s.flash, k);
   }
   if (S.maskOn) {
     c.globalCompositeOperation = 'destination-out'; c.globalAlpha = 1;

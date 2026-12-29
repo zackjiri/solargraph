@@ -4493,7 +4493,7 @@ function _nightSkyDrawPlanetarium(ctx, w, h, fieldPass) {
     limited(() => { if (_mwShown()) _mwDrawPlanetarium(ctx, w, h, layout); });   // render-milkyway.js
     if (!overlay) lines();
     limited(() => {
-      if (showStars) _nightSkyDrawPlanetStars(ctx, layout);
+      if (showStars) { _nightSkyDrawPlanetStars(ctx, layout); _nsStarsPassEnd(ctx); }
       if (showDso) _dsoDrawPlanetarium(ctx, layout, overlay ? 'symbols' : undefined);
     });
     if (!overlay) paths();
