@@ -13,8 +13,8 @@
 // The waves move in real time while the time plays, at any speed of Play, and stand still otherwise.
 // With Atoll on (render-nightsky-atoll.js) islets stand on it.
 // Switched on with Real world, which starts off, so the switch is not remembered.
-// Only with Real world on in the dark theme (_glowShown); under a photo laid over the sky the ground
-// stays. Without WebGL 2 or float render targets the switch is greyed.
+// Only with Real world on in the dark theme (_glowShown); a photo laid over the sky lies over the
+// water too. Without WebGL 2 or float render targets the switch is greyed.
 const NS_WATER_WAVES_KEY = 'solargraphyWaterWaves';
 const NS_WATER_EYE = 3, NS_WATER_STARS = 24, NS_WATER_WIND = 0.7;
 const NS_WATER_TILES = [{ N: 128, L: 131, lo: 3.6, hi: 26, rot: 0.31 }, { N: 128, L: 17.3, lo: 0.52, hi: 3.6, rot: 1.13 }, { N: 256, L: 2.77, lo: 0.03, hi: 0.52, rot: 2.21 }];
@@ -25,8 +25,7 @@ try {
 
 function _nsWaterCan() { return !_nsWater.failed && _glowShown(); }
 function _nsWaterShown() {
-  return _nsWater.on && nightSkySubmode === 'planetarium' && _nsWaterCan()
-    && !(typeof _nsAllskyWillDraw === 'function' && _nsAllskyWillDraw());
+  return _nsWater.on && nightSkySubmode === 'planetarium' && _nsWaterCan();
 }
 
 // atoll: the sea round the atoll, with a bottom and the islets in its mirror
@@ -61,7 +60,7 @@ vec3 sky(vec3 r) {   // the Planetarium's own sky in the direction r
   }
   return lin(c);
 }
-${atoll ? NS_ATOLL_WORLD : ''}// the glitter of a light from L: the share of facets with the slope that mirrors it here
+${atoll ? NS_ATOLL_WORLD + NS_FW_SAMPLE : ''}// the glitter of a light from L: the share of facets with the slope that mirrors it here
 float glint(vec3 V, vec3 L, vec2 slope, float s2) {
   if (L.z <= -0.01) return 0.0;
   vec3 h = normalize(L + V); if (h.z <= 0.02) return 0.0;
@@ -121,7 +120,7 @@ ${atoll ? NS_ATOLL_BED : `  // the light coming up through the water: brighter o
   float s2 = vr.x + vr.y + 0.00006 + px * px;
   c += uSunE * min(glint(V, uSunV, sl, s2), 400.0)${atoll ? ' * (1.0 - hid(uSunV, R))' : ''} + uMoonE * min(glint(V, uMoonV, sl, s2), 400.0)${atoll ? ' * (1.0 - hid(uMoonV, R))' : ''};
   for (int i = 0; i < uStars; i++) c += vec3(0.62, 0.80, 1.0) * uStar[i].w * glint(V, uStar[i].xyz, sl, s2 + 0.0001);
-${atoll ? NS_ATOLL_FOAM : ''}  // the haze of the air before it, the colour of the sky at the horizon
+${atoll ? NS_FW_MIRROR + NS_ATOLL_FOAM : ''}  // the haze of the air before it, the colour of the sky at the horizon
   c = mix(c, sky(vec3(er, 0.004)), 1.0 - exp(-R / 13000.0));
   c = c / (1.0 + 0.18 * max(max(c.r, c.g), c.b));
   vec3 e = pow(clamp(c, 0.0, 1.0), vec3(1.0 / 2.2));
@@ -288,7 +287,7 @@ function _nsWaterMoonTable(s) {
 function _nsWaterDraw(ctx, layout, w, h, land) {
   const S = _nsWater, s = _nightSkyAtmState(), C = _nightSkyPlanet3D, now = performance.now();
   // the waves' own time: real seconds while the time plays
-  if (land) { /* the same instant */ } else if (_nightSkyAnimActive) { if (S.last !== null) S.t += Math.min(0.1, (now - S.last) / 1000); S.last = now; } else S.last = null;
+  if (land) { /* the same instant */ } else if (_nightSkyAnimActive || _nsFwOn()) { if (S.last !== null) S.t += Math.min(0.1, (now - S.last) / 1000); S.last = now; } else S.last = null;
   const kInv = 1 / (layout.scale * C.FOCAL);
   S.drawn = false;
   if (!s || C.camEl - Math.hypot(w, h) / 2 * kInv > 0.02) return false;   // the horizon below the view
@@ -320,6 +319,7 @@ function _nsWaterDraw(ctx, layout, w, h, land) {
     }
     _mwLevelWeights(Math.min(_nightSkySkyLimit(), _nightSkyAtmLimitAt([0, 0, 1])), W5);
   }
+  const fire = atoll && _nsFwOn();
   const W = Math.ceil(w / SKGL_PX), Hh = Math.ceil(h / SKGL_PX);
   if (S.cv.width !== W || S.cv.height !== Hh) { S.cv.width = W; S.cv.height = Hh; }
   gl.viewport(0, 0, W, Hh);
@@ -340,7 +340,7 @@ function _nsWaterDraw(ctx, layout, w, h, land) {
   let mE = [0, 0, 0];
   if (s.moon) { const e = 0.35 * Math.pow(_moonPhase(_moonJDE(Y, Mo, D, H)).k, 1.6) * night * (s.moon.ecl === undefined ? 1 : s.moon.ecl); mE = _glowMoonTint(s).map(c => c * e); }
   gl.uniform3fv(u.uMoonV, s.moon ? s.moon.v : [0, 0, -1]); gl.uniform3fv(u.uMoonE, mE);
-  const Ed = Math.max(0, s.sun.v[2]) * light, z = S.zen;   // the light coming up through the water
+  const Ed = Math.max(0, s.sun.v[2]) * light, z = fire ? S.zen.map((v, i) => v + _nsFw.light[i]) : S.zen;   // the light coming up through the water
   if (land) {   // where the telescope looks
     gl.uniform2f(u.uVD, Math.sin(S.ppl.sun * Math.PI / 180), Math.cos(S.ppl.sun * Math.PI / 180));
     const q = _nsScopeAxes(s, land === true); gl.uniform3fv(u.uScA, q.a); gl.uniform3fv(u.uScD, q.d); gl.uniform3fv(u.uScT, q.t); gl.uniform3fv(u.uScE, q.e);
@@ -348,6 +348,10 @@ function _nsWaterDraw(ctx, layout, w, h, land) {
   if (atoll) {   // the light on the land and the bottom: the sky's, the Sun's, the Moon's
     const zm = (z[0] + z[1] + z[2]) / 3, tl = _glowSunTint(el).map((v, i) => Math.pow(v / 255, 2.2) * [1, 0.45 + 0.55 * low, 0.2 + 0.8 * low][i] * up * (0.4 + 0.75 * low) * light);
     gl.uniform3f(u.uAmb, 0.55 * z[0] + 0.4 * zm, 0.55 * z[1] + 0.4 * zm, 0.55 * z[2] + 0.4 * zm); gl.uniform3fv(u.uSunL, tl); gl.uniform3fv(u.uMoonL, mE.map(v => v * 0.12));
+  }
+  if (atoll && !land) {   // the New Year's fireworks, render-nightsky-fireworks.js
+    if (fire) { _nsWaterTex('tFw', gl.RGBA8, NS_FW_W, NS_FW_H, gl.RGBA, gl.UNSIGNED_BYTE, _nsFw.cv, gl.CLAMP_TO_EDGE); gl.generateMipmap(gl.TEXTURE_2D); P.names.forEach((n, i) => { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, S.tex[n]); }); }
+    gl.uniform1f(u.uFwOn, fire ? NS_FW_GAIN : 0);
   }
   gl.uniform3f(u.uBody, (0.1 + 0.2 * night) * z[0] + 0.004 * Ed, (0.22 + 0.3 * night) * z[1] + 0.03 * Ed, (0.24 + 0.3 * night) * z[2] + 0.045 * Ed);
   // The planets and the stars to magnitude 1.6, as far as they are shown

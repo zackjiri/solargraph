@@ -531,10 +531,11 @@ function _nsAtollInit() {
   const S = _nsWater, gl = S.gl;
   if (S.progs.land) return true;
   try {
-    const names = ['tLut', 'tMoon', 'tMw', 'tProf', 'tPalm', 'tSil', 'tIsle'], Q = { asea: _nsWaterProg(_nsWaterFS(true), ['tLut', 'tMoon', 'tMw', 'tW0', 'tW1', 'tW2', 'tProf', 'tSil', 'tIsle']),
+    const names = ['tLut', 'tMoon', 'tMw', 'tProf', 'tPalm', 'tSil', 'tIsle'], Q = { asea: _nsWaterProg(_nsWaterFS(true), ['tLut', 'tMoon', 'tMw', 'tW0', 'tW1', 'tW2', 'tProf', 'tSil', 'tIsle', 'tFw']),
       land: _nsWaterProg(_nsLandFS(), names), land2: _nsWaterProg(_nsLandFS(1), names), land3: _nsWaterProg(_nsLandFS(2), [...names, 'tPpl', 'tPplS']),
       ppl: _nsWaterProg(_nsPplFS(), []), prof: _nsWaterProg(_nsProfFS(), []), isle: _nsWaterProg(_nsIsleFS(), []), palm: _nsWaterProg(_nsPalmFS(), ['tProf']), sil: _nsWaterProg(_nsSilFS(), ['tProf', 'tPalm']) };
     _nsWaterTiles(Q.asea);
+    _nsWaterTex('tFw', gl.RGBA8, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
     _nsWaterTex('tProf', gl.RGBA16F, 4096, 2, gl.RGBA, gl.FLOAT, null, gl.REPEAT); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); _nsWaterTarget('tProf');
     gl.viewport(0, 0, 4096, 2); gl.useProgram(Q.prof.pr); gl.drawArrays(gl.TRIANGLES, 0, 3);
     const bake = (name, P, W, H, fmt, filter) => {

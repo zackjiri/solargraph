@@ -1016,6 +1016,7 @@ function _nightSkySyncControls() {
   _nightSkyBuildTimeScale();
   _nightSkyTrackSky();   // equatorial video: the camera follows the sky to the new instant
   if (typeof _nsTrSync === 'function') _nsTrSync();   // star trails: the strip's lines, the exposure's length
+  _nsFwWatch();   // New Year's midnight, render-nightsky-fireworks.js
   if (nightSkyActive && !_nightSkyAnimSkipDraw()) drawNightSky();
 }
 // Playback at a slow speed: the Planetarium is drawn again only once the sky has turned by
@@ -1035,6 +1036,7 @@ function _nightSkyAnimSkipDraw() {
   if (typeof _nsTr !== 'undefined' && _nsTr.state === 'exposing') return false;
   if (typeof _locPick !== 'undefined' && _locPick.open) return (_nightSkyAnimSkipped = true);   // under the SELECT window
   if (nightSkySubmode !== 'planetarium') return false;
+  if (_nsFwOn()) return false;   // the New Year's fireworks
   if (_nsWater.drawn && _nsWaterShown()) return false;   // water in view: its waves move at any speed
   const cv = document.getElementById('nightSkyCanvas');
   if (!cv) return false;
@@ -4441,6 +4443,9 @@ function _nightSkyDrawPlanetarium(ctx, w, h, fieldPass) {
   // lines, the paths, the horizon, the names and the marks are drawn over it. Without it the
   // grids and lines lie under the stars.
   const overlay = !fieldPass && typeof _nsAllskyWillDraw === 'function' && _nsAllskyWillDraw();
+  // The Atoll's islets stand in front of an all-sky photo, which is the sky, and under a framed one,
+  // which has a landscape of its own
+  const landUnder = overlay && _nightSkyActiveFrame.kind !== 'allsky';
   const lines = () => {
     if (showGrid) _nightSkyDrawPlanetGrid(ctx, layout);
     if (showEquatorial) _nightSkyDrawPlanetEquatorialGrid(ctx, layout);
@@ -4503,6 +4508,7 @@ function _nightSkyDrawPlanetarium(ctx, w, h, fieldPass) {
     if (showMoon) _nightSkyDrawPlanetMoon(ctx, layout);   // after the Sun, so it covers it in an eclipse
     if (overlay) {
       _nightSkyDrawCatalogTrails(ctx, layout);   // with the objects, under the photo
+      if (landUnder) { _nsFwDraw(ctx, layout); _nsAtollDraw(ctx, layout, w, h); }
       _nsAllskyDraw(ctx, w, h, _nsAllsky.moving);
       lines();
       if (showDso) limited(() => _dsoDrawPlanetarium(ctx, layout, 'labels'));
@@ -4511,7 +4517,7 @@ function _nightSkyDrawPlanetarium(ctx, w, h, fieldPass) {
     names();
   }
   if (overlay) paths();
-  _nsAtollDraw(ctx, layout, w, h);   // the islets, in front of the sky and its objects, render-nightsky-atoll.js
+  if (!landUnder) { _nsFwDraw(ctx, layout); _nsAtollDraw(ctx, layout, w, h); }   // the islets, in front of the sky and its objects, render-nightsky-atoll.js
   _nightSkyDrawPlanetHorizon(ctx, layout);   // the line with the Az/Alt grid, the letters with Labels
   _nightSkyDrawPlanetGridLabels(ctx, layout);
   _nightSkyDrawPlanetBodyLabels(ctx, layout);
@@ -4881,6 +4887,7 @@ function drawNightSky() {
   if (typeof _nsMetReadout === 'function') _nsMetReadout();   // render-nightsky-meteors.js
   _nightSkyBortleSyncIfChanged();   // a new Location or its map tile come in: the Bortle scale row follows
   _nsWaterSync();   // render-nightsky-water.js
+  _nsFwPrepare();
   _nsStarsBegin();   // render-nightsky-stars.js
   if (nightSkySubmode === 'sungraph') { if (_nsSgActive()) _nsSgDraw(); if (typeof _nsEqChips === 'function') _nsEqChips(); _nsStarsEnd(); return; }   // render-nightsky-sungraph.js
   const cv = document.getElementById('nightSkyCanvas');
@@ -4909,6 +4916,7 @@ function drawNightSky() {
     // still loading - the locked point's readout doesn't depend on it.
     if (_nightSkyPicker.lock && !_nightSkyCursorOnSky) _nightSkyPickerShowLockReadout();
   }
+  _nsFwNext();
   _nsStarsEnd();   // the twinkling stars over the sky just drawn
   if (nightSkyTopView === 'visualization') _nightSkyUpdateStatusPanel();
   _nightSkyUpdateMagReadout();   // the twilight limit moves with the time
