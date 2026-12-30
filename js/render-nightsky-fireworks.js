@@ -13,7 +13,7 @@
 //  - Everything is worked out from the time since the start, in metres in an upright plane at the
 //    islet: x to the right, y above the sea (_nsFwPaint). It is drawn twice: into the sky, and into a
 //    small picture (tFw), which the sea's shader mirrors in its waves (NS_FW_MIRROR).
-// None with the system's reduced motion.
+// None with the system's reduced motion, except in the New Year macro (render-newyear.js), which was started for them.
 const NS_FW_AZ = 29.5, NS_FW_DIST = 1290, NS_FW_END = 23, NS_FW_PACE = 0.72;   // deg, metres, seconds
 const NS_FW_HALF = 350, NS_FW_TOP = 700, NS_FW_W = 768, NS_FW_H = 768, NS_FW_GAIN = 7, NS_FW_TREES = 7;   // the picture: x to +-HALF, y to TOP (m), px
 const NS_FW_RED = [255, 62, 58], NS_FW_GOLD = [255, 178, 74], NS_FW_WHITE = [255, 240, 214], NS_FW_BLUE = [84, 100, 255], NS_FW_GREEN = [70, 235, 120], NS_FW_VIOLET = [190, 90, 255], NS_FW_PINK = [255, 110, 170];
@@ -55,7 +55,7 @@ const _nsFw = { t0: null, jd: null, cv: null, shots: null, puffs: null, smoke: n
 
 function _nsFwOn() { return _nsFw.t0 !== null; }
 function _nsFwT() { return NS_FW_PACE * (performance.now() - _nsFw.t0) / 1000; }
-function _nsFwStart() { if (!_nsStarsCalm.matches) _nsFw.t0 = performance.now(); }
+function _nsFwStart() { if (!_nsStarsCalm.matches || typeof _nyr !== 'undefined' && _nyr.on) _nsFw.t0 = performance.now(); }
 // At every change of the time (_nightSkySyncControls)
 function _nsFwWatch() {
   const F = _nsFw, jd = _skyToJulianDateUT(nightSkyYear, nightSkyMonth, nightSkyDay, nightSkyHourUT) + (typeof timeZoneHours !== 'undefined' ? timeZoneHours : 0) / 24, was = F.jd;

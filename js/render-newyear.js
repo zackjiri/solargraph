@@ -26,6 +26,9 @@ const NYR_FW_VIEWS = [[-10], [0, 1.4, 0.72], [1.2, 1.4, 0.72], [6.5, 1, 0.7], [2
 const NYR_FW_SIZE = { top: 0.46, side: 0.25 };   // the bursts as seen, from the horizon and from the middle, radians
 const NYR_PAIR = { az: 26, el: -0.75, x: 0.24, y: 0.7, from: 23, to: 34, zoom: 17, end: 38 };   // the couple, its place in the view, seconds of the show; on to the largest zoom till the end
 const NYR_MET = { t: 35.3, T: 2, glow: 3.2, flare: 0.57, from: [25.9, 3], to: [29.3, 1] };   // the meteor: s of the show, how long it flies and its trail glows on, where on its way it flares, its way (az, el)
+// What the film shows, whatever was chosen, remembered or restored by the browser before
+const NYR_SHOWN = { Stars: 1, MilkyWay: 1, DeepSky: 0, Lines: 0, Names: 0, Grid: 0, Equatorial: 0, Ecliptic: 0, Moon: 1, Sun: 1, Planets: 1, Meteors: 0 };   // #chkNightSky…
+const NYR_ZONE_PARTS = { dateLine: true, sameDate: false, hatch: true, labels: true, dst: false, night: true };   // SELECT's time zones
 const NYR_END = 40.5;                               // seconds after the midnight
 const NYR_WAIT_MS = 900000;                      // the longest wait for the Atoll and its things: a slow computer says so (_nysTick), Escape ends it
 const _nyr = { on: false, n: 0, step: null, cap: Infinity, cv: null, figs: {}, was: null, met: false, lock: null, wake: null };
@@ -85,7 +88,8 @@ async function _nyrStart() {
     if (nightSkySubmode !== 'planetarium') { _nightSkySubmodeIndex = NIGHTSKY_SUBMODE_VALUES.indexOf('planetarium'); _nightSkyCommitSubmode(); }
     _nightSkyStopAnim();
     await _tzLoad(); await wait(100);   // the Time zone of the start has been set by now
-    const midnight = _skyToJulianDateUT(new Date().getFullYear(), 12, 31, 24 - NYR_TZ);
+    const year = new Date(Date.now() - 31 * 86400000).getFullYear();   // through January the New Year just past
+    const midnight = _skyToJulianDateUT(year, 12, 31, 24 - NYR_TZ);
     _nyrSetJD(midnight - 5.4 / 24);
     _nyrSettings();
     _nightSkySyncControls();
@@ -178,7 +182,7 @@ async function _nyrViews(live, wait, until, midnight) {
     const cv = document.getElementById('nightSkyCanvas'), w = cv.width / (cv._res || 1), h = cv.height / (cv._res || 1), R = _nightSkyPlanetLayout(w, h).scale * _NIGHTSKY_PLANET_BASE_FOCAL;
     if (fw !== undefined && fw < 20) zoom *= _nyrFwZoom(w, h, R);   // in its shares
     _nyrCamera(az, H === null ? -90 : (H - 0.5) * h / (R * zoom) * 180 / Math.PI, zoom);
-    if (fw !== undefined && !_nsStarsCalm.matches) F.t0 = performance.now() - 1000 * fw / NS_FW_PACE;
+    if (fw !== undefined) F.t0 = performance.now() - 1000 * fw / NS_FW_PACE;
     try { drawNightSky(); } finally { F.t0 = null; }
     await drawn(); await step(ms);
   };
@@ -215,7 +219,22 @@ async function _nyrViews(live, wait, until, midnight) {
 // The switches: only on this page, nothing of it is remembered
 function _nyrSettings() {
   _nyr.was = { time: _nightSkyTimeCollapsed, status: _nightSkyStatusCollapsed, speed: _nightSkyAnimSpeedIdx };
-  for (const id of ['chkNightSkyGrid', 'chkNightSkyNames', 'chkNightSkyMeteors']) { const c = document.getElementById(id); if (c.checked) c.click(); }
+  if (_nsEq.shown.length) _nsEqOff();
+  if (_nightSkyPicker.active) _nightSkyPickerSetActive(false);
+  for (const id in NYR_SHOWN) { const c = document.getElementById('chkNightSky' + id); if (c.checked !== !!NYR_SHOWN[id]) c.click(); }
+  if (showNightSkySunPath) document.getElementById('btnNightSkySunPath').click();
+  if (showNightSkyMoonPath) document.getElementById('btnNightSkyMoonPath').click();
+  if (showNightSkyFaintPlanets) _nightSkySetFaintPlanets(false);
+  if (nightSkyStarScale !== 0) document.querySelector('#nightSkyStarScale [data-scale="0"]').click();
+  // SELECT: the globe with the time zones, the local time in cities, the night and the places
+  const L = _locPick;
+  L.flat = false; L.layerDefaulted = true;
+  if (L.lp) _locPickSetLp(false);
+  if (L.dl) _locPickDlSet(false);
+  Object.assign(L.zoneParts, NYR_ZONE_PARTS);
+  _locPickZoneSetText('time'); _locPickZoneSetPlace('cities'); _locPickDlNightSet(true);
+  if (!L.zones) document.getElementById('btnLocPickZones').click();
+  _locPlacesSetOn(true, true);
   _nightSkySetTimeCollapsed(true); _nightSkySetStatusCollapsed(true);   // the couple comes where the time strip is
   const W = _nsWater;
   W.held = false; W.atoll = true; W.waves = NS_WAVES.find(q => q[1] === 'Calm')[0];
