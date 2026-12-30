@@ -324,7 +324,7 @@ function _nsWaterPace(u, w, h) {
 }
 // Draws the water into ctx (w x h CSS px), all the way under the sky's edge; true when drawn.
 // land: the atoll's passes over the sky (render-nightsky-atoll.js), true the land, 2 and 3 the land round
-// its things once more, 'obj2' and 'obj3' the things over it
+// its things once more, 'obj2' and 'obj3' the things over it, 'shd2' the telescope's shadow for the land (2)
 function _nsWaterDraw(ctx, layout, w, h, land) {
   const S = _nsWater, s = _nightSkyAtmState(), C = _nightSkyPlanet3D, now = performance.now();
   // the waves' own time: real seconds while the time plays
@@ -338,7 +338,7 @@ function _nsWaterDraw(ctx, layout, w, h, land) {
   const atoll = _nsAtollOn() && _nsAtollInit();
   if (land && !atoll) return false;
   const win = !!land && land !== true, obj = typeof land === 'string';   // in a window; the things alone
-  const P = land ? S.progs[obj ? land : land === 2 ? 'land2' : 'land'] : atoll ? S.progs.asea : S.progs.sea, u = P.u, el = s.sun.el, light = s.ecl ? s.ecl.U : 1;   // light: the uncovered share in a solar eclipse
+  const P = land ? S.progs[obj ? land : 'land'] : atoll ? S.progs.asea : S.progs.sea, u = P.u, el = s.sun.el, light = s.ecl ? s.ecl.U : 1;   // light: the uncovered share in a solar eclipse
   const Y = nightSkyYear, Mo = nightSkyMonth, D = nightSkyDay, H = nightSkyHourUT;
   const tkey = [Y, Mo, D, H, LAT, hemisphere, LONG, lonHemisphere, _nightSkyBortleKey()].join('|');   // as _glowDraw's: the same table
   const slot = _glowSlot('ns'), lut = _glowBuildLut(s, tkey, slot), T = slot.lut;
@@ -384,7 +384,8 @@ function _nsWaterDraw(ctx, layout, w, h, land) {
   gl.uniform3fv(u.uMoonV, s.moon ? s.moon.v : [0, 0, -1]); gl.uniform3fv(u.uMoonE, mE);
   const Ed = Math.max(0, s.sun.v[2]) * light, z = fire ? S.zen.map((v, i) => v + _nsFw.light[i]) : S.zen;   // the light coming up through the water
   if (land) {   // where the telescope looks
-    gl.uniform1i(u.uFine, win ? 1 : 0);
+    gl.uniform1i(u.uFine, !win ? 0 : land === 2 || land === 'obj2' || land === 'shd2' ? 2 : 3);
+    if (win) gl.uniform2i(u.uWin, S.win[0], S.win[1]);
     gl.uniform2f(u.uVD, Math.sin(S.ppl.sun * Math.PI / 180), Math.cos(S.ppl.sun * Math.PI / 180));
     const q = _nsScopeAxes(s, land === true); gl.uniform3fv(u.uScA, q.a); gl.uniform3fv(u.uScD, q.d); gl.uniform3fv(u.uScT, q.t); gl.uniform3fv(u.uScE, q.e);
   }
@@ -415,6 +416,11 @@ function _nsWaterDraw(ctx, layout, w, h, land) {
     if (S.cv.width !== W || S.cv.height !== Hh) { S.cv.width = W; S.cv.height = Hh; }
     gl.viewport(0, 0, W, Hh); gl.uniform1f(u.uPx, S.px); gl.uniform1f(u.uH, Hh);
     if (!_nsAtollOn() || land) _glLoadMark(null);   // drawn: the load came to its end
+  }
+  if (land === 'shd2') {
+    gl.bindFramebuffer(gl.FRAMEBUFFER, S.fbo.tShd); gl.viewport(0, 0, 2 * S.win[2], 3 * S.win[3]);
+    gl.drawArrays(gl.TRIANGLES, 0, 3); gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    return true;
   }
   if (win) gl.enable(gl.SCISSOR_TEST);
   if (obj) { gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); } else { gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); }

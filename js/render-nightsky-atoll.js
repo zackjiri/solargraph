@@ -150,11 +150,11 @@ const NS_ATOLL_FOAM = `  // foam: the ocean breaking on the outer reef, a thin l
   c = mix(c, vec3(0.8) * (uAmb + (0.06 + 0.74 * smoothstep(0.0, 0.45, uSunV.z)) * uSunL + uMoonL), fo * 0.85);
 `;
 // Shared by the land and the things on it: the looks into a pixel, and their sum as the screen shows it
-const NS_ATOLL_PIXEL = `ivec2 looks(out vec2 p0, out float px) {
-  p0 = vec2(gl_FragCoord.x, uH - gl_FragCoord.y) * uPx; px = uKInv * uPx; int nx = px > 4e-4 ? 2 : 1, ny = px > 1.2e-3 ? 3 : px > 4e-4 ? 2 : 1;
+const NS_ATOLL_PIXEL = `ivec2 looks(vec2 at, out vec2 p0, out float px) {   // at: the pixel's middle; 2 x 3 looks at most
+  p0 = vec2(at.x, uH - at.y) * uPx; px = uKInv * uPx; int nx = px > 4e-4 ? 2 : 1, ny = px > 1.2e-3 ? 3 : px > 4e-4 ? 2 : 1;
 #ifdef THINGS
   if (uFine > 0) { vec2 s = vec2(p0.x - uAt.x, uAt.y - p0.y) * uKInv; float th = length(s); vec3 d = normalize((th > 1e-6 ? sin(th) / th : 1.0) * (s.x * uRt + s.y * uUp) + cos(th) * uFw);
-    if (px < 1.5e-3 && dot(d, normalize(vec3(mix(OS, OC, 0.5), -1.9))) > (TA > 100.0 ? 0.99985 : 0.9986)) { nx = max(nx, 2); ny = max(ny, px < 2e-4 ? 2 : 3); } }   // finer about the telescope
+    if (px < 1.5e-3 && dot(d, normalize(vec3(uFine == 2 ? mix(TS, TC, 0.5) : mix(OS, OC, 0.5), -1.9))) > (uFine == 2 ? 0.9986 : 0.99985)) { nx = max(nx, 2); ny = max(ny, px < 2e-4 ? 2 : 3); } }   // finer about the telescope
 #endif
   return ivec2(nx, ny);
 }
@@ -165,9 +165,11 @@ vec4 shown(vec4 sum, ivec2 n) {
   return vec4(pow(clamp(c, 0.0, 1.0), vec3(1.0 / 2.2)) * al, al);
 }`;
 // The islets: a ray through the ring's band against the canopy; drawn over the sky, the Sun and the stars
-// things: 1 with the shadow of the telescope and the chair, 2 with the couple's. uFine: 1 in the window
-// round them (_nsAtollThings), with their shadow and more looks to a pixel; 0 the whole view, without.
-// They themselves are drawn over it (_nsObjFS).
+// The land's own program is things 2, the couple's constants; 1 the telescope and the chair, for _nsObjFS and
+// _nsShdFS. uFine: 2 in the window round the telescope, 3 round the couple (_nsAtollThings), with their
+// shadow and more looks to a pixel; 0 the whole view, without. They themselves are drawn over it (_nsObjFS).
+// The telescope's shadow is worked out before, a texel for each look (_nsShdFS), and only read here, as
+// with it inside Windows took many seconds more over this program.
 const _nsLandFS = (things) => { const f = _nsWaterFS(true).replace('es', 'es' + (things ? '\n#define THINGS' : '') + (things === 2 ? '\n#define PEOPLE' : '')); return f.slice(0, f.indexOf('// the glitter of a light from L')) + `
 float top(vec2 P, float q) { return sand(q) + trees(P, q); }
 float marchN(vec2 er, float sp, float ta, float tb) {
@@ -190,7 +192,8 @@ float march(vec2 er, float sp, float ta, float tb, int n) {
   return e;
 }
 #ifdef THINGS
-uniform int uFine;
+uniform int uFine; uniform ivec2 uWin; uniform sampler2D tShd; ivec2 gSub;   // the window's corner; the look within its pixel
+const vec2 TS = vec2(6.4, 49.0), TC = vec2(4.7, 48.4);   // the telescope, the chair
 // at the tip of the sand, in their real size: a refractor on an equatorial mount set to the latitude, and a wooden beach chair
 uniform vec3 uScA, uScD, uScT, uScE;   // the mount's polar and declination axes, the tube, its eyepiece
 #ifdef PEOPLE
@@ -199,7 +202,7 @@ const vec2 PF = vec2(0.96593, 0.25882);   // the way they look: azimuth 75
 uniform vec2 uVD;   // the way their picture is taken; for the shadow the Sun's azimuth
 const float TA = 132.0, TB = 136.5;
 #else
-const vec2 OS = vec2(6.4, 49.0), OC = vec2(4.7, 48.4), CF = vec2(-0.9, -0.436);   // where they stand, where the chair looks
+const vec2 OS = TS, OC = TC, CF = vec2(-0.9, -0.436);   // where they stand, where the chair looks
 const float TA = 46.8, TB = 51.0;
 #endif
 float bx(vec3 p, vec3 b) { vec3 q = abs(p) - b; return length(max(q, 0.0)) + min(max(q.x, max(q.y, q.z)), 0.0); }
@@ -434,9 +437,10 @@ vec3 landCol(vec2 er, float sp, float t, float px) {
   float sh = mix(1.0, mix(0.25, 1.0, smoothstep(0.0, 0.8, up)) * (0.6 + 0.8 * (0.6 * an(vec2(sx * 0.45, z * 0.7)) + 0.4 * an(vec2(sx * 1.3, z * 1.9 + 5.0)))) * mix(1.0, 0.55 + 0.9 * an(vec2(sx * 3.4 + 0.6 * sin(z * 3.0), z * 3.6)), 0.8 * fine), veg);
   float dl = max(dot(n, uSunV), 0.0) * smoothstep(-0.02, 0.03, uSunV.z) + 0.25 * veg * max(dot(er, uSunV.xy), 0.0) * smoothstep(0.7, 1.0, up);
 #ifdef THINGS
-  if (uFine > 0 && nr && length(P - OS) < 8.0) {   // the two things' shadows
-    vec2 tg = thingsG(); if (dl > 0.0) dl *= mix(1.0, thingsSh(vec3(P, gd + 0.01), uSunV, tg), smoothstep(7.8, 5.5, length(P - OS)));
-    sh *= 1.0 - 0.35 * exp(-dot(P - OC, P - OC) * 5.0) - 0.2 * exp(-dot(P - OS, P - OS) * 5.0);
+  vec2 qs = P - (uFine == 2 ? TS : OS), qc = P - (uFine == 2 ? TC : OC);
+  if (uFine > 0 && nr && length(qs) < 8.0) {   // the two things' shadows
+    if (dl > 0.0) dl *= mix(1.0, uFine == 2 ? texelFetch(tShd, (ivec2(gl_FragCoord.xy) - uWin) * ivec2(2, 3) + gSub, 0).r : thingsSh(vec3(P, gd + 0.01), uSunV, thingsG()), smoothstep(7.8, 5.5, length(qs)));
+    sh *= 1.0 - 0.35 * exp(-dot(qc, qc) * 5.0) - 0.2 * exp(-dot(qs, qs) * 5.0);
   }
 #endif
   return mix(s, g, veg) * sh * (uAmb * (0.65 + 0.35 * n.z) + uSunL * dl + uMoonL * max(dot(n, uMoonV), 0.0));
@@ -478,10 +482,23 @@ void look(vec2 p, float px, inout vec4 sum, inout float t0, inout vec3 c0) {
     sum += vec4(mix(c, sky(vec3(er, 0.004)), 1.0 - exp(-t / 13000.0)), 1.0);
 }
 void main() {
-  vec2 p0; float px; ivec2 n = looks(p0, px); o = vec4(0.0);
+  vec2 p0; float px; ivec2 n = looks(gl_FragCoord.xy, p0, px);
   vec4 sum = vec4(0.0); float t0 = -1.0; vec3 c0 = vec3(0.0);
-  for (int k = uZ; k < n.x * n.y; k++) look(p0 + (vec2((float(k % n.x) + 0.5) / float(n.x), (float(k / n.x) + 0.5) / float(n.y)) - 0.5) * uPx, px, sum, t0, c0);
+  for (int k = uZ; k < n.x * n.y; k++) { gSub = ivec2(k % n.x, k / n.x); look(p0 + (vec2((float(k % n.x) + 0.5) / float(n.x), (float(k / n.x) + 0.5) / float(n.y)) - 0.5) * uPx, px, sum, t0, c0); }
   o = shown(sum, n);
+}`; };
+// The light the ground gets past the telescope and the chair, 2 x 3 texels to a pixel of their window: one
+// for each look of the land's (looks), the same ray to the same ground
+const _nsShdFS = () => { const f = _nsLandFS(1); return f.slice(0, f.indexOf('// one look: its colour')) + `
+void main() {
+  o = vec4(1.0);
+  ivec2 q = ivec2(gl_FragCoord.xy), sub = ivec2(q.x % 2, q.y % 3); vec2 p0; float px; ivec2 n = looks(vec2(q / ivec2(2, 3) + uWin) + 0.5, p0, px);
+  if (sub.x >= n.x || sub.y >= n.y) return;
+  vec2 p = p0 + (vec2((float(sub.x) + 0.5) / float(n.x), (float(sub.y) + 0.5) / float(n.y)) - 0.5) * uPx, s = vec2(p.x - uAt.x, uAt.y - p.y) * uKInv; float th = length(s); if (th > 2.96) return;
+  vec2 l = s * (th > 1e-6 ? sin(th) / th : 1.0); vec3 d = l.x * uRt + l.y * uUp + cos(th) * uFw; float hl = length(d.xy), sp = d.z / max(hl, 1e-4); if (sp > 0.32 || sp < -0.12) return;
+  vec2 er = d.xy / hl; vec4 pn = texelFetch(tProf, ivec2(int(fract(atan(er.x, er.y) / (2.0 * PI)) * 4096.0), 1), 0); if (pn.y <= 1.0 || sp >= pn.x + 0.02) return;
+  float t = marchN(er, sp, max(pn.w - 3.0, 22.0), pn.w + 170.0); vec2 P = er * t; if (t < 0.0 || length(P - OS) >= 8.0) return;
+  o = vec4(thingsSh(vec3(P, sand(isleT(P).x) + 0.01), uSunV, thingsG()));
 }`; };
 // The sea round the atoll, every loop from uZ
 const _nsAseaFS = () => _nsWaterFS(true).replace(/for \(int (\w) = (-?\d+);/g, 'for (int $1 = uZ + ($2);');
@@ -504,7 +521,7 @@ void look(vec2 p, float px, inout vec4 sum) {
   if (t < 0.0 || at < t) sum += vec4(a.rgb * a.a, a.a);
 }
 void main() {
-  vec2 p0; float px; ivec2 n = looks(p0, px); vec4 sum = vec4(0.0);
+  vec2 p0; float px; ivec2 n = looks(gl_FragCoord.xy, p0, px); vec4 sum = vec4(0.0);
   for (int k = uZ; k < n.x * n.y; k++) look(p0 + (vec2((float(k % n.x) + 0.5) / float(n.x), (float(k / n.x) + 0.5) / float(n.y)) - 0.5) * uPx, px, sum);
   o = shown(sum, n);
 }`; };
@@ -572,6 +589,7 @@ void main() {
 // Too much for this computer: off for this page, and remembered as off, so that the next start does not
 // try it again by itself; the switch does
 const NS_ATOLL_WAIT_MS = 60000;
+const NS_ATOLL_STEPS = 32, NS_THINGS_STEPS = 4;   // the bar's: the land (6 programs, 26 slices of its pictures), then the programs of its things
 function _nsAtollGiveUp() {
   _nsWater.atollFailed = true;
   try { localStorage.setItem(NS_ATOLL_KEY, '0'); } catch (e) { /* blocked */ }
@@ -589,7 +607,7 @@ function _nsAtollInit() {
 function _nsAtollLoad() {
   const S = _nsWater;
   if (S.atollLoad) return S.atollLoad;
-  const n = S.n, alive = _nsWaterLive(n), N = 12, of = 6 + 1 + 2 * N + 1;
+  const n = S.n, alive = _nsWaterLive(n), N = 12, of = NS_ATOLL_STEPS + NS_THINGS_STEPS;
   let t0 = Infinity;
   const live = () => { alive(); if (performance.now() - t0 > NS_ATOLL_WAIT_MS) throw new Error('it took too long'); };
   let done = 0;
@@ -603,9 +621,9 @@ function _nsAtollLoad() {
       gl = S.gl;
       _glLoadMark('atoll'); t0 = performance.now();
       const Q = await _glPrograms(gl, SKGL_VS, { asea: [_nsAseaFS(), ['tLut', 'tMoon', 'tMw', 'tW0', 'tW1', 'tW2', 'tProf', 'tSil', 'tIsle', 'tFw']],
-        land: [_nsLandFS(2), [...NS_ATOLL_TEX, 'tPplS']], prof: [_nsProfFS(), []], isle: [_nsIsleFS(), []], palm: [_nsPalmFS(), ['tProf']], sil: [_nsSilFS(), ['tProf', 'tPalm']] }, live, tick);
+        land: [_nsLandFS(2), [...NS_ATOLL_TEX, 'tPplS', 'tShd']], prof: [_nsProfFS(), []], isle: [_nsIsleFS(), []], palm: [_nsPalmFS(), ['tProf']], sil: [_nsSilFS(), ['tProf', 'tPalm']] }, live, tick);
       _nsWaterTiles(Q.asea);
-      for (const t of ['tFw', 'tPplS']) _nsWaterTex(t, gl.RGBA8, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
+      for (const t of ['tFw', 'tPplS', 'tShd']) _nsWaterTex(t, gl.RGBA8, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
       // P's picture of W x H px in k slices, one a step
       const bake = async (name, P, W, H, fmt, filter, wrap, k) => {
         _nsWaterTex(name, fmt, W, H, gl.RGBA, fmt === gl.RGBA8 ? gl.UNSIGNED_BYTE : gl.FLOAT, null, wrap); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, filter); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filter); _nsWaterTarget(name);
@@ -626,7 +644,9 @@ function _nsAtollLoad() {
       await bake('tSil', Q.sil, 4096, 128, gl.RGBA8, gl.LINEAR, gl.REPEAT, N);
       S.ppl = { sun: 0, shadow: null, job: false };
       Object.assign(S.progs, Q); S.since = performance.now(); _glLoadDone();
-      _nsThingsLoad();
+      _nsThingsLoad();   // the same bar runs on
+      if (nightSkyActive) _nightSkyDrawSoon();
+      return;
     } catch (e) {
       if (S.n !== n) return;
       console.warn('Planetarium: no atoll, ' + e.message);
@@ -644,10 +664,10 @@ function _nsAtollLoad() {
 function _nsThingsLoad() {
   const S = _nsWater;
   if (S.thingsLoad) return;
-  const gl = S.gl, n = S.n, live = _nsWaterLive(n), t0 = performance.now(), of = 5;
+  const gl = S.gl, n = S.n, live = _nsWaterLive(n), t0 = performance.now();
   let at = 0;
-  const tick = (d) => _busySet('night', 'things', performance.now() - t0 < NS_ATOLL_WAIT_MS ? 'PREPARING ATOLL' : null, at + d, of);
-  const hide = setTimeout(() => { if (S.n === n) _busySet('night', 'things', null); }, NS_ATOLL_WAIT_MS);
+  const tick = (d) => _busySet('night', 'atoll', performance.now() - t0 < NS_ATOLL_WAIT_MS ? 'PREPARING ATOLL' : null, NS_ATOLL_STEPS + at + d, NS_ATOLL_STEPS + NS_THINGS_STEPS);
+  const hide = setTimeout(() => { if (S.n === n) _busySet('night', 'atoll', null); }, NS_ATOLL_WAIT_MS);
   tick(0);
   S.thingsLoad = (async () => {
     const part = async (load) => {
@@ -669,13 +689,13 @@ function _nsThingsLoad() {
       S.progs.obj3 = Q.obj3; S.since = performance.now();
     });
     if (S.n !== n) return;
-    at = 3; tick(0);
+    at = 2; tick(0);
     await part(async () => {
-      Object.assign(S.progs, await _glPrograms(gl, SKGL_VS, { obj2: [_nsObjFS(1), ['tProf', 'tIsle']], land2: [_nsLandFS(1), NS_ATOLL_TEX] }, live, tick));
+      Object.assign(S.progs, await _glPrograms(gl, SKGL_VS, { obj2: [_nsObjFS(1), ['tProf', 'tIsle']], shd2: [_nsShdFS(), ['tProf', 'tIsle']] }, live, tick));
       S.since = performance.now();
     });
     if (S.n !== n) return;
-    clearTimeout(hide); _busySet('night', 'things', null);
+    clearTimeout(hide); _busySet('night', 'atoll', null);
   })();
 }
 // What the telescope looks at: the object picked last (or found by the search) until it sets; else
@@ -760,6 +780,16 @@ function _nsAtollDraw(ctx, layout, w, h) {
 // each takes on the canvas of W x H px, from points round it (metres from the eye)
 const NS_ATOLL_THINGS = [[2, [[-1.8, 48.7, -4.2], [14.4, 48.7, -4.2], [6.4, 40.8, -3], [6.4, 57, -3], [-1.8, 48.7, 0.4], [14.4, 48.7, 0.4]]],
   [3, [[50.7, 124.4, -3.6], [66.8, 116.5, -3.6], [55, 112.4, -3.3], [62.5, 128.5, -2.2], [50.7, 124.4, 0.4], [66.8, 116.5, 0.4]]]];
+// The picture for the telescope's shadow, 2 x 3 texels a pixel of the window, made larger as needed;
+// before the draw binds its textures, as this takes the place of one of them
+function _nsShdTarget() {
+  const S = _nsWater, gl = S.gl, [, , w, h] = S.win, z = S.shdSize;
+  if (!S.fbo.tShd || z[0] < 2 * w || z[1] < 3 * h) {
+    S.shdSize = S.fbo.tShd ? [Math.max(z[0], 2 * w), Math.max(z[1], 3 * h)] : [2 * w, 3 * h];
+    _nsWaterTex('tShd', gl.R8, ...S.shdSize, gl.RED, gl.UNSIGNED_BYTE, null);
+    if (!S.fbo.tShd) { _nsWaterTarget('tShd'); gl.bindFramebuffer(gl.FRAMEBUFFER, null); }
+  }
+}
 function _nsAtollThings(ctx, layout, w, h, W, Hh, kInv) {
   const S = _nsWater, gl = S.gl, C = _nightSkyPlanet3D;
   for (const [k, pts] of NS_ATOLL_THINGS) {
@@ -772,9 +802,13 @@ function _nsAtollThings(ctx, layout, w, h, W, Hh, kInv) {
     }
     x0 = Math.max(0, Math.floor(x0) - 2); y0 = Math.max(0, Math.floor(y0) - 2); x1 = Math.min(W, Math.ceil(x1) + 2); y1 = Math.min(Hh, Math.ceil(y1) + 2);
     const seen = x1 > x0 && y1 > y0; if (k === 2) S.scopeSeen = seen;
-    if (!S.progs['obj' + k] || (k === 2 && !S.progs.land2)) continue;   // still being prepared
+    if (!S.progs['obj' + k]) continue;   // still being prepared
     if (seen && k === 3) _nsPplSync(1.8 / 134 / kInv / S.px);
-    if (seen) { gl.scissor(x0, y0, x1 - x0, y1 - y0); _nsWaterDraw(ctx, layout, w, h, k); gl.scissor(x0, y0, x1 - x0, y1 - y0); _nsWaterDraw(ctx, layout, w, h, 'obj' + k); }
+    if (seen) {
+      S.win = [x0, y0, x1 - x0, y1 - y0];
+      if (k === 2) { _nsShdTarget(); _nsWaterDraw(ctx, layout, w, h, 'shd2'); }
+      gl.scissor(x0, y0, x1 - x0, y1 - y0); _nsWaterDraw(ctx, layout, w, h, k); gl.scissor(x0, y0, x1 - x0, y1 - y0); _nsWaterDraw(ctx, layout, w, h, 'obj' + k);
+    }
   }
 }
 document.getElementById('btnNightSkyAtoll').addEventListener('click', () => {
