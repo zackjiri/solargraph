@@ -9,23 +9,26 @@
 //     reflection and on, close to where it sinks behind the palms.
 //  3. After the sunset at 300x to the right, out and up over the sky, then in on the islet of the fireworks.
 //  4. From 23:59:50 at 1x: the last ten seconds as figures that grow over the view and burst, the view
-//     closing in on the foot of the fireworks.
-//  5. The fireworks: their fountains near by, out for the bursts and their mirror in the sea, and from
-//     before the finale in on the couple, at the lower left; then one meteor.
+//     coming a little nearer to the foot of the fireworks.
+//  5. The fireworks: their fountains, then slowly out until the bursts just fill the view (_nyrFwZoom).
+//     While the most is in the air the view all but stands: a zoom together with the light on the sea and
+//     the land is restless and the heaviest to draw. From the finale on slowly in on the couple, at the
+//     lower left; then one meteor.
 // The camera goes by the sky's time, not by a clock of its own: on a slow computer it is late with
 // neither the sunset nor the midnight. It never stands still. Nothing can be operated meanwhile
-// (_nyrLock); Escape ends the macro there.
+// (_nyrLock); Escape, or a tap or click on the pill, ends the macro there.
 const NYR_LAT = 6.12, NYR_LON = 102.23, NYR_TZ = 8;
 const NYR_SUN = { before: 32, after: 1 };        // seconds at 60x before and after the sunset
 const NYR_SUN_VIEWS = [[0, 0.5], [15, 6, 0.34], [27.5, 18, 0.63], [33, 20, 0.66]];   // s at 60x, the zoom, the horizon's place from the top
 const NYR_TURN = { from: 60, v: 4 };             // the ground's turn while the Atoll is prepared: deg before the Sun, deg/s
 const NYR_FW = { zoom: 2.5, el: 13 };            // the view at 23:59:50
-const NYR_FW_VIEWS = [[-10, 2.5], [0, 6.8, 0.72], [2.2, 8, 0.7], [7.2, 1.85, 0.53], [13, 1.55, 0.5]];   // s of the show, the zoom, the horizon
-const NYR_PAIR = { az: 26, el: -0.75, x: 0.24, y: 0.7, from: 13, to: 26, zoom: 17, end: 37 };   // the couple, its place in the view, seconds of the show; on to the largest zoom till the end
+const NYR_FW_VIEWS = [[-10], [0, 1.4, 0.72], [1.2, 1.4, 0.72], [6.5, 1, 0.7], [20, 0.96, 0.7]];   // s of the show, the zoom in shares of _nyrFwZoom, the horizon (the first: NYR_FW)
+const NYR_FW_SIZE = { top: 0.46, side: 0.25 };   // the bursts as seen, from the horizon and from the middle, radians
+const NYR_PAIR = { az: 26, el: -0.75, x: 0.24, y: 0.7, from: 18, to: 31.5, zoom: 17, end: 37 };   // the couple, its place in the view, seconds of the show; on to the largest zoom till the end
 const NYR_MET = { t: 32.6, T: 1.3, light: 0.85, from: [26.3, 2.3], to: [29.2, 1.2] };   // the meteor: s of the show, how long, how bright, its way (az, el)
-const NYR_END = 38;                              // seconds after the midnight
+const NYR_END = 38;                               // seconds after the midnight
 const NYR_WAIT_MS = 90000;                       // the longest wait for the Atoll and its things
-const _nyr = { on: false, n: 0, step: null, cap: Infinity, cv: null, figs: {}, was: null, met: false, lock: null };
+const _nyr = { on: false, n: 0, step: null, cap: Infinity, cv: null, figs: {}, was: null, met: false, lock: null, wake: null };
 
 const _nyrGo = (t, a, b) => { const u = Math.max(0, Math.min(1, (t - a) / (b - a))); return u * u * (3 - 2 * u); };   // sets off sooner than _nyrEase
 // From d at the speed v (per s) to 0 at rest after T s
@@ -66,7 +69,7 @@ async function _nyrStart() {
   const n = ++_nyr.n;
   _nyr.on = true;
   _nysOpen(); _nysSet('page', 1);
-  _nyrLock(true);
+  _nyrLock(true); _nyrAwake(true);
   const live = () => { if (_nyr.n !== n || !_nyr.on) throw new Error('stopped'); };
   const wait = async (ms) => { await new Promise(r => setTimeout(r, ms)); live(); };
   const until = async (f, ms) => { const t0 = performance.now(); while (!f() && performance.now() - t0 < ms) await wait(50); live(); };
@@ -171,7 +174,8 @@ async function _nyrViews(live, wait, until, midnight) {
   // H: the horizon's place from the top, null for the ground under the feet; fw: s of the fireworks
   const view = async (jd, az, H, zoom, fw, ms) => {
     place(); _nyrSetJD(jd);
-    const cv = document.getElementById('nightSkyCanvas'), h = cv.height / (cv._res || 1), R = _nightSkyPlanetLayout(cv.width / (cv._res || 1), h).scale * _NIGHTSKY_PLANET_BASE_FOCAL;
+    const cv = document.getElementById('nightSkyCanvas'), w = cv.width / (cv._res || 1), h = cv.height / (cv._res || 1), R = _nightSkyPlanetLayout(w, h).scale * _NIGHTSKY_PLANET_BASE_FOCAL;
+    if (fw !== undefined && fw < 20) zoom *= _nyrFwZoom(w, h, R);   // in its shares
     _nyrCamera(az, H === null ? -90 : (H - 0.5) * h / (R * zoom) * 180 / Math.PI, zoom);
     if (fw !== undefined && !_nsStarsCalm.matches) F.t0 = performance.now() - 1000 * fw / NS_FW_PACE;
     try { drawNightSky(); } finally { F.t0 = null; }
@@ -188,9 +192,9 @@ async function _nyrViews(live, wait, until, midnight) {
     await view(set + 0.5 / 24, (sun + fw + 360) / 2, 0.9, 1.5);
     await view(set + 1.5 / 24, fw, 0.9, 0.9, undefined, 400);   // the stars' looks are made in the pauses
     await view(midnight - 15 * s, fw, 0.75, 2.5, undefined, 400);
-    await view(midnight + 0.2 * s, fw, 0.72, 6.8, 0.2);
-    await view(midnight + 10 * s, fw, 0.53, 1.85, 8.3);
-    await view(midnight + 19 * s, fw, 0.5, 1.55, 14.6);
+    await view(midnight + 0.2 * s, fw, 0.72, 1.4, 0.2);
+    await view(midnight + 10 * s, fw, 0.7, 1, 8.3);
+    await view(midnight + 19 * s, fw, 0.7, 0.96, 14.6);
     await view(midnight + 30 * s, NYR_PAIR.az, 0.45, NYR_PAIR.zoom, 21);
     await view(midnight + 36 * s, NYR_PAIR.az, 0.45, NIGHTSKY_PLANET_ZOOM_MAX);
     await until(() => !W.ppl || !W.ppl.job, 8000);   // the couple's large picture
@@ -235,6 +239,9 @@ async function _nyrGlobe(live) {
   }
 }
 
+// The largest zoom with all the bursts in the view, the horizon at 0.7 of the height; R: px per radian at 1x
+function _nyrFwZoom(w, h, R) { return Math.max(1.5, Math.min(0.65 * h / (NYR_FW_SIZE.top * R), 0.47 * w / (NYR_FW_SIZE.side * R), 5)); }
+
 // ── The film: before each step of the time (_nightSkyAnimFrame) ─────────────────────────────────
 function _nyrStep(K) {
   if (!nightSkyActive || nightSkyTopView !== 'visualization' || nightSkySubmode !== 'planetarium' || _locPick.open) { _nyrStop(); return; }
@@ -260,7 +267,7 @@ function _nyrStep(K) {
     return;
   }
   _nyrSpeed(1); _nyr.cap = Infinity;
-  const t = -left, V = NYR_FW_VIEWS.map((q, i) => i ? q : [q[0], NYR_FW.zoom, 0.5 + NYR_FW.el * Math.PI / 180 * R * NYR_FW.zoom / h]);   // t: s of the show
+  const t = -left, fit = _nyrFwZoom(w, h, R), V = NYR_FW_VIEWS.map((q, i) => i ? [q[0], q[1] * fit, q[2]] : [q[0], NYR_FW.zoom, 0.5 + NYR_FW.el * Math.PI / 180 * R * NYR_FW.zoom / h]);   // t: s of the show
   const z = Math.exp(_nyrWay(V, t, 1, lg));
   _nyrCamera(azFw, elAt(_nyrWay(V, t, 2), z), z);
   if (t > NYR_PAIR.from) {
@@ -373,7 +380,7 @@ function _nyrStop(played) {
   if (_nyr.cv) { _nyr.cv.remove(); _nyr.cv = null; }
   _nyr.figs = {};
   if (_nyr.met) _nyrMeteor(-1);
-  _nyrLock(false);
+  _nyrLock(false); _nyrAwake(false);
   const q = _nyr.was; _nyr.was = null;
   if (!q) return;
   if (!played) { _nightSkySetTimeCollapsed(q.time); _nightSkySetStatusCollapsed(q.status); }
@@ -381,27 +388,52 @@ function _nyrStop(played) {
 }
 // While it plays nothing can be operated: a sheet over the whole page takes the pointer, the keys are
 // stopped before anything hears them (the browser's own, F11 or a reload, still work), and a pill
-// between the two rows of the header says so. Escape ends the macro.
+// between the two rows of the header says so. Escape, or a tap or click on it, ends the macro.
 function _nyrLock(on) {
+  document.body.classList.toggle('newyear-on', on);   // SELECT without its panel of layers (css/style.css)
   if (!on) { if (_nyr.lock) { _nyr.lock.remove(); _nyr.lock = null; } return; }
   if (_nyr.lock) return;
   const el = _nyr.lock = document.createElement('div');
   el.id = 'newYearLock';
-  el.innerHTML = '<div class="busy-pill" role="status"><span class="dot"></span><span class="label">MACRO PLAYING · CONTROLS LOCKED · ESC TO STOP</span></div>';
+  el.innerHTML = '<div class="busy-pill" role="status"><span class="dot"></span><span class="label">MACRO PLAYING · CONTROLS LOCKED · ' + _nysStopText() + '</span></div>';
   document.body.appendChild(el);
   if (document.activeElement) document.activeElement.blur();
   _nyrLockPlace();
+}
+// The display stays on while the macro plays (Screen Wake Lock: https or localhost only; the system may
+// refuse it, as with a low battery, and lets it go when the page is hidden)
+async function _nyrAwake(on) {
+  const was = _nyr.wake;
+  if (!on) { _nyr.wake = null; if (was) was.release().catch(() => {}); return; }
+  if (!navigator.wakeLock || document.hidden || (was && !was.released)) return;
+  try {
+    const w = await navigator.wakeLock.request('screen');
+    if (_nyr.on && (!_nyr.wake || _nyr.wake.released)) _nyr.wake = w; else w.release().catch(() => {});
+  } catch (e) { /* refused: the display goes by its own settings */ }
 }
 function _nyrLockPlace() {
   if (_nyr.lock) _nyr.lock.firstChild.style.top = Math.max(13, document.querySelector('header').getBoundingClientRect().bottom - 5) + 'px';
 }
 {
+  let down = false;   // pressed on what stops the macro
+  // on the pill, in the eclipse on its line of text; with room round it for a finger
+  const onStop = (e) => {
+    const el = _nys.el ? _nys.el.querySelector('.esc') : _nyr.lock && _nyr.lock.firstChild, b = el && el.getBoundingClientRect();
+    return !!b && e.clientX > b.left - 14 && e.clientX < b.right + 14 && e.clientY > b.top - 12 && e.clientY < b.bottom + 12;
+  };
   const hold = (e) => {
     if ((!_nyr.on && !_nys.el) || !e.isTrusted) return;
     if (e.type.startsWith('key')) {
       if (e.ctrlKey || e.metaKey || e.altKey || /^F\d+$/.test(e.key)) return;
       if (e.type === 'keydown' && e.key === 'Escape') _nyrStop();
     }
+    if (e.type === 'pointerdown') down = e.isPrimary && e.button === 0 && onStop(e);
+    if (e.type === 'pointermove') document.documentElement.classList.toggle('newyear-stop', onStop(e));
+    if (e.type === 'pointerup' && down) {
+      down = false;
+      if (onStop(e)) setTimeout(() => { if (_nyr.on || _nys.el) _nyrStop(); }, 60);   // a moment later, so that the rest of the tap still meets the lock
+    }
+    if (_nyr.on && (e.type === 'click' || e.type === 'touchend')) _nyrAwake(true);   // some browsers give it only after a touch
     e.stopImmediatePropagation();
     if (e.cancelable) e.preventDefault();
   };
@@ -409,7 +441,7 @@ function _nyrLockPlace() {
     window.addEventListener(type, hold, { capture: true, passive: false });
   window.addEventListener('resize', _nyrLockPlace);
   // back from another tab: the time goes on from where it stood
-  document.addEventListener('visibilitychange', () => { if (_nyr.step && _nyr.cap !== Infinity && !document.hidden) _nightSkyReanchorAnim(); });
+  document.addEventListener('visibilitychange', () => { if (_nyr.on) _nyrAwake(true); if (_nyr.step && _nyr.cap !== Infinity && !document.hidden) _nightSkyReanchorAnim(); });
   if (new URLSearchParams(location.search).has('newyear')) window.addEventListener('load', () => {
     const go = () => { if (!_nys.el) return; if (_routeBusy) setTimeout(go, 100); else _nyrStart(); };   // no eclipse: stopped already
     setTimeout(go, 800);   // after the address's view (render-route.js)
