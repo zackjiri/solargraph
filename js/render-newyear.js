@@ -287,6 +287,8 @@ function _nyrStep(K) {
 // meteors.js), but drawn here: at the largest zoom a trail as wide as theirs would be a band.
 // As a bright one looks on video: a white head at a steady speed, behind it a white tail which turns green
 // (oxygen) within a moment, a flare past the middle, and a green trail which goes out slowly, from its ends inward.
+// It burns unevenly (_nsMetBurn): where it lost more, the trail is brighter, wider and lasts longer.
+const NYR_BURN = [[0.11, 0.25, 0.05], [0.23, 0.4, 0.07], [0.33, 0.2, 0.03], [0.415, 0.65, 0.07], [0.515, 0.25, 0.035], [0.58, 0.6, 0.085], [0.71, 0.3, 0.035], [0.79, 0.45, 0.06], [0.9, 0.25, 0.04]];
 function _nyrMeteor(t) {
   const M = NYR_MET, on = t >= 0 && t < M.T + M.glow;
   if (!on && !_nyr.met) return;
@@ -298,14 +300,15 @@ function _nyrMeteor(t) {
   const A = _nightSkyPlanetProject(L, ...M.from), B = _nightSkyPlanetProject(L, ...M.to), dx = B.x - A.x, dy = B.y - A.y, len = Math.hypot(dx, dy) || 1, nx = -dy / len, ny = dx / len;
   const at = (s) => [A.x + dx * s, A.y + dy * s], z = Math.max(0.8, Math.min(1.5, Math.min(cv.width, cv.height) / k / 800)), hd = Math.min(1, t / M.T);   // hd: where the head is, in shares of the way
   const bump = (s, w) => Math.exp(-(((s - M.flare) / w) ** 2));
-  const head = (s) => _nyrGo(s, -0.06, 0.3) * (1 - _nyrGo(s, 0.72, 1.02)) * 0.8 + 0.5 * bump(s, 0.07);   // how bright it is as it passes s
+  const burn = (s) => _nsMetBurn(NYR_BURN, s);
+  const head = (s) => _nyrGo(s, -0.06, 0.3) * (1 - _nyrGo(s, 0.72, 1.02)) * 0.8 * (0.35 + 0.65 * burn(s)) + 0.5 * bump(s, 0.07);   // how bright it is as it passes s
   // the trail at s: its white and its green
   const trail = (s) => {
     const a = (hd - s) * M.T + Math.max(0, t - M.T); if (a < 0) return [0, 0];
-    const g = _nyrGo(s, 0.02, 0.5) * (1 - 0.8 * _nyrGo(s, 0.7, 1)) * 1.15 + 0.3 * bump(s, 0.12);
-    return [head(s) * Math.exp(-a / 0.17), Math.max(0, g * (1 - Math.exp(-a / 0.2)) * Math.exp(-a / 1.5) - 0.09)];
+    const m = burn(s), g = (_nyrGo(s, 0.02, 0.45) * (1 - 0.7 * _nyrGo(s, 0.7, 1)) * 1.1 + 0.2 * bump(s, 0.12)) * m;
+    return [head(s) * Math.exp(-a / 0.17), Math.max(0, g * (1 - Math.exp(-a / 0.2)) * Math.exp(-a / (0.85 + 0.6 * m)) - 0.09)];
   };
-  const N = 48, T = []; for (let i = 0; i <= N; i++) T.push(trail(hd * i / N));
+  const N = 120, T = []; for (let i = 0; i <= N; i++) T.push(trail(hd * i / N));
   const p = at(0), q = at(hd);
   c.globalCompositeOperation = 'lighter';
   // one band along the way, w: half its width (px), al: how strong
@@ -313,10 +316,10 @@ function _nyrMeteor(t) {
     if (hd <= 0.004) return;
     const G = c.createLinearGradient(p[0], p[1], q[0], q[1]);
     T.forEach(([W, g], i) => { const m = W + g, u = m > 0 ? W / m : 0; G.addColorStop(i / N, `rgba(${Math.round(104 + 151 * u)},${Math.round(255 - 9 * u)},${Math.round(84 + 154 * u)},${Math.min(1, al * (white ? W : m)).toFixed(3)})`); });
+    const wd = (i) => { const [W, g] = T[i]; return w * Math.min(1, 0.15 + 2.6 * i / N) * (0.3 + 0.8 * Math.min(1.25, W + g)); };
     c.fillStyle = G; c.beginPath(); c.moveTo(p[0], p[1]);
-    for (const [s, e] of [[0.3, 0.7], [0.6, 1], [0.96, 1]]) { const v = at(hd * s); c.lineTo(v[0] + nx * w * e, v[1] + ny * w * e); }
-    c.lineTo(q[0], q[1]);
-    for (const [s, e] of [[0.96, 1], [0.6, 1], [0.3, 0.7]]) { const v = at(hd * s); c.lineTo(v[0] - nx * w * e, v[1] - ny * w * e); }
+    for (let i = 1; i <= N; i++) { const v = at(hd * i / N), e = wd(i); c.lineTo(v[0] + nx * e, v[1] + ny * e); }
+    for (let i = N; i > 0; i--) { const v = at(hd * i / N), e = wd(i); c.lineTo(v[0] - nx * e, v[1] - ny * e); }
     c.fill();
   };
   band(4.2 * z, 0.12); band(2.2 * z, 0.28); band(1.1 * z, 1); band(1.6 * z, 0.45, true);

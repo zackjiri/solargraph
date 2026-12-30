@@ -153,7 +153,7 @@ function _nsMetMake(R) {
 }
 // How a meteor of magnitude mag looks. b: 0 a faint one, 1 a bright one (0 mag), up to 2 a fireball (-4 and more).
 // F: where on its way it is brightest; p: how steeply it gets there; wake: s, how long the light behind the head
-// lasts; glow, glowT: the green trail, how strong and how long (s); flares: [where, how strong, how wide, puffs];
+// lasts; burn: how unevenly a bright one burns; glow, glowT: the green trail, how strong and how long (s); flares: [where, how strong, how wide, puffs];
 // rip: unsteady light; C: its colours, paler the fainter it is, as the eye sees no colour in a faint light.
 function _nsMetLook(mag, v, code, T) {
   const go = (x, a, b) => { const u = Math.max(0, Math.min(1, (x - a) / (b - a))); return u * u * (3 - 2 * u); }, rnd = (a, b) => a + (b - a) * Math.random();
@@ -163,21 +163,31 @@ function _nsMetLook(mag, v, code, T) {
   const flares = [], n = b < 0.75 ? 0 : b < 1.3 ? (pick > 0.62 ? 1 : 0) : 1 + (pick > 0.5) + (pick > 0.85);
   for (let i = 0; i < n; i++) flares.push([i ? rnd(0.35, 0.9) : Math.min(0.92, F + rnd(-0.04, 0.12)), rnd(0.35, 0.7) * Math.min(1.5, b), rnd(0.02, 0.045),
     b < 1.25 ? null : [0, 1, 2, 3].map(() => [rnd(-0.03, 0.035), rnd(-0.5, 0.5), rnd(0.7, 1.3), rnd(0.25, 0.5)])]);
+  const burn = b < 0.75 ? null : [];   // the pieces it loses (_nsMetBurn), unevenly far apart
+  if (burn) for (let c = rnd(0.06, 0.2); c < 0.95; c += rnd(0.06, 0.2)) burn.push([c, rnd(0.15, 0.75), rnd(0.035, 0.1)]);
   let k = NS_MET_COLORS.length - 2; while (k > 0 && v < NS_MET_COLORS[k][0]) k--;
   const A = NS_MET_COLORS[k], B = NS_MET_COLORS[k + 1], u = Math.max(0, Math.min(1, (v - A[0]) / (B[0] - A[0]))), sat = 0.12 + 0.88 * go(b, 0.1, 1);
   const C = (NS_MET_OWN[code] || [1, 2, 3].map(i => A[i].map((c, q) => c + (B[i][q] - c) * u))).map(c => c.map(q => 250 + (q - 250) * sat));
   const glow = fast * go(b, 0.7, 1.7), glowT = 0.35 + 0.85 * Math.max(0, b - 0.7), wake = Math.min(0.2, (0.055 + 0.07 * Math.min(1.4, b)) * (1.35 - 0.35 * fast));
-  return { b, F, p: rnd(0.6, 1) + 0.25 * (b > 0.9), wake, glow, glowT, flares, C, rip: b < 0.6 ? 0 : rnd(0, 0.12), rf: rnd(5, 11), rp: rnd(0, 6.28),
-    after: Math.max(4 * wake, glow > 0.05 ? glowT * Math.log(glow / 0.05) + 0.3 : 0, n && b >= 1.25 ? 0.9 : 0) };
+  return { b, F, p: rnd(0.6, 1) + 0.25 * (b > 0.9), wake, glow, glowT, flares, burn, C, rip: b < 0.6 || burn ? 0 : rnd(0, 0.12), rf: rnd(5, 11), rp: rnd(0, 6.28),
+    after: Math.max(4 * wake, glow > 0.05 ? 1.25 * glowT * Math.log(1.3 * glow / 0.05) + 0.3 : 0, n && b >= 1.25 ? 0.9 : 0) };
 }
 function _nsMetAt(m, t) {
   const k = m.v * t, p = [m.B[0] - m.d[0] * k, m.B[1] - m.d[1] * k, m.B[2] - m.d[2] * k], n = Math.hypot(p[0], p[1], p[2]) || 1;
   return [p[0] / n, p[1] / n, p[2] / n];
 }
+// How unevenly it burns: it loses its matter in pieces, each let go at once and burnt up on the way on, so the light
+// rises steeply and falls slowly after it. E: [where, how much, how long it lasts]; about 0.6 to 1.5
+function _nsMetBurn(E, u) {
+  let m = 0.65;
+  for (const [c, h, w] of E) m += h * Math.exp(-(((u - c) / (u < c ? 0.5 * w : w)) ** 2));
+  return m * (1 + 0.07 * Math.sin(61 * u + 5 * Math.sin(17 * u)) + 0.05 * Math.sin(143 * u + 1.7));   // and a fine grain
+}
 // Light along the flight (u: 0 to 1), about 1 at its brightest, more in a flare
 function _nsMetLight(K, u) {
   if (u <= 0 || u >= 1) return 0;
   let l = Math.pow(u / K.F, K.p) * Math.pow((1 - u) / (1 - K.F), K.p * (1 - K.F) / K.F) * (1 - K.rip * (0.5 + 0.5 * Math.sin(6.28 * K.rf * u + K.rp)));
+  if (K.burn) l *= _nsMetBurn(K.burn, u);
   for (const [c, h, w] of K.flares) l += h * Math.exp(-(((u - c) / w) ** 2)) * Math.min(1, 12 * (1 - u));
   return l;
 }
@@ -214,12 +224,12 @@ function _nsMetDrawOne(ctx, layout, m, dark, w) {
   const css = (c) => dark ? c.map(Math.round).join(',') : '0,0,0', mix = (a, b, u) => a.map((q, i) => q + (b[i] - q) * u);
   const head = (u) => mix(K.C[0], K.C[1], Math.max(0, Math.min(1, (u - 0.1) / 0.45)));
   // from the head back to where it is dark, the points closer together near the head
-  const back = K.glow > 0.05 ? 0 : Math.max(0, m.t - 5 * K.wake), N = K.b < 0.5 ? 10 : 26, P = [];
+  const back = K.glow > 0.05 ? 0 : Math.max(0, m.t - 5 * K.wake), N = K.b < 0.5 ? 10 : K.burn && _nsMet.list.length < 80 ? 56 : 22, P = [];   // less detail in a storm
   for (let i = 0; i <= N && end > back; i++) {
-    const t = end - (end - back) * (i / N) ** 1.8, q = at(t), L = P[P.length - 1];
+    const t = end - (end - back) * (i / N) ** (K.glow > 0.05 ? 1.25 : 1.8), q = at(t), L = P[P.length - 1];
     if (!q.visible || L && Math.hypot(q.x - L.x, q.y - L.y) > w) break;
     const u = t / m.T, a = m.t - t, l = _nsMetLight(K, u);
-    const white = l * Math.exp(-a / K.wake), g = K.glow ? Math.max(0, K.glow * Math.min(1.2, l) * (1 - 0.75 * Math.max(0, (u - 0.75) / 0.25)) * (1 - Math.exp(-a / 0.2)) * Math.exp(-a / K.glowT) - 0.04) : 0;
+    const white = l * Math.exp(-a / K.wake), g = K.glow ? Math.max(0, K.glow * Math.min(1.35, l) * (1 - 0.75 * Math.max(0, (u - 0.75) / 0.25)) * (1 - Math.exp(-a / 0.2)) * Math.exp(-a / (K.glowT * (0.65 + 0.45 * Math.min(1.35, l)))) - 0.04) : 0;
     P.push({ x: q.x, y: q.y, u, a, white: white * q.alpha, g: g * q.alpha });
   }
   const A = P[0], Z = P[P.length - 1], dx = A ? Z.x - A.x : 0, dy = A ? Z.y - A.y : 0, len = Math.hypot(dx, dy);
@@ -229,7 +239,7 @@ function _nsMetDrawOne(ctx, layout, m, dark, w) {
       const G = ctx.createLinearGradient(A.x, A.y, Z.x, Z.y);
       let o = 0;
       P.forEach((q, i) => { o = Math.max(o, Math.min(1, ((q.x - A.x) * dx + (q.y - A.y) * dy) / (len * len))); G.addColorStop(o, `rgba(${col[i]},${Math.min(1, al * (q.white + q.g)).toFixed(3)})`); });
-      const wd = (q) => r * (0.4 + 0.6 * Math.min(1, q.white + q.g));
+      const wd = (q) => r * (0.3 + 0.75 * Math.min(1.3, q.white + q.g));
       ctx.fillStyle = G; ctx.beginPath();
       P.forEach((q, i) => { const e = wd(q); if (i) ctx.lineTo(q.x + nx * e, q.y + ny * e); else ctx.moveTo(q.x + nx * e, q.y + ny * e); });
       for (let i = N; i >= 0; i--) if (P[i]) { const q = P[i], e = wd(q); ctx.lineTo(q.x - nx * e, q.y - ny * e); }
