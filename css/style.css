@@ -1044,6 +1044,10 @@
   #nightSkyBortleRow:has(+ #nightSkyWaterRow:not([style*="none"])) { border-radius: 0; }
   .ns-water-line { flex: 0 0 100%; display: flex; align-items: center; justify-content: space-between; min-width: 0; }
   .ns-water-waves { padding-left: 12px; box-sizing: border-box; }
+  /* Waves Off: track and pill red, as the Mag slider's held by Equipment */
+  .ns-water-waves.off input[type=range]::-webkit-slider-runnable-track { background: #e04848; }
+  .ns-water-waves.off input[type=range]::-moz-range-track { background: #e04848; }
+  .ns-water-waves.off .nightsky-mag-thumb { background: #e04848; color: #fff; }
   :is(#btnNightSkyWater, #btnNightSkyAtoll).on { background: #7cc8ff; }
   :is(#btnNightSkyWater, #btnNightSkyAtoll):disabled { opacity: 0.35; cursor: default; }
   .ns-water-line:has(button:disabled) .nightsky-sun-label { opacity: 0.45; }
