@@ -205,6 +205,7 @@ function _nsMetDraw() {
 // Every frame while the time plays (_nightSkyAnimFrame), then until the last one is gone. None over a
 // presented photo, during a star trails exposure or under the SELECT window.
 function _nsMetTick(ts) {
+  if (typeof _nyr !== 'undefined' && _nyr.met) return;   // the New Year macro's own one (render-newyear.js)
   const L = _nsMet.list, dt = _nsMet.ts === null ? 0 : Math.max(0, Math.min(1, (ts - _nsMet.ts) / 1000));
   _nsMet.ts = ts;
   const on = _nsMetOn() && !_nightSkyActiveFrame && !(typeof _locPick !== 'undefined' && _locPick.open)

@@ -1648,7 +1648,7 @@ function _nightSkyAdvanceAnim(ts) {
   if (_nightSkyAnimStart === null) _nightSkyAnimStart = ts;
   const elapsed = (ts - _nightSkyAnimStart) / 1000;
   const clamp = _nightSkyClampTimeJD(_skyToJulianDateUT(nightSkyYear, nightSkyMonth, nightSkyDay, nightSkyHourUT),
-    _nightSkyAnimStartJD + (_nightSkyAnimRateHps() * elapsed) / 24);
+    Math.min(_nightSkyAnimStartJD + (_nightSkyAnimRateHps() * elapsed) / 24, typeof _nyr !== 'undefined' ? _nyr.cap : Infinity));   // cap: render-newyear.js
   const r = _skyFromJulianDateUT(clamp.jd);
   nightSkyYear = r.year; nightSkyMonth = r.month; nightSkyDay = r.day; nightSkyHourUT = r.hourUT;
   if (clamp.stopped) _nightSkyStopAnim();   // end of the video window, or the locked point reached the horizon
@@ -1656,6 +1656,7 @@ function _nightSkyAdvanceAnim(ts) {
 }
 function _nightSkyAnimFrame(ts) {
   if (!_nightSkyAnimActive) { _nightSkyAnimRAF = null; return; }
+  if (typeof _nyr !== 'undefined' && _nyr.step) _nyr.step();   // the New Year macro's camera, render-newyear.js
   _nightSkyAdvanceAnim(ts);
   _nsMetTick(ts);   // render-nightsky-meteors.js
   _nightSkyAnimRAF = requestAnimationFrame(_nightSkyAnimFrame);
