@@ -4519,6 +4519,7 @@ function _nightSkyDrawPlanetarium(ctx, w, h, fieldPass) {
   }
   if (overlay) paths();
   if (!landUnder) { _nsFwDraw(ctx, layout); _nsAtollDraw(ctx, layout, w, h); }   // the islets, in front of the sky and its objects, render-nightsky-atoll.js
+  if (!fieldPass) _nsBonSync(layout, w, h);   // render-nightsky-bonfire.js
   _nightSkyDrawPlanetHorizon(ctx, layout);   // the line with the Az/Alt grid, the letters with Labels
   _nightSkyDrawPlanetGridLabels(ctx, layout);
   _nightSkyDrawPlanetBodyLabels(ctx, layout);

@@ -13,9 +13,16 @@
 // One hour of sky time brings one hour's meteors at any speed of Play; each flies in real time.
 // Outbursts and storms (out in the data) come on top at their own moment, so the same year, night and
 // place decide what is seen of them: the Leonids of 1966 over Arizona, not over Europe.
+// Look (_nsMetLook): a faint one is a short, thin, white streak; with brightness come colour by velocity, a
+// wake, an unsteady light, flares and, behind the fast ones, a green trail which glows on.
 // They have their own canvas over the sky's (#nightSkyMeteorCanvas), so the sky is not drawn again.
-const NS_MET_TAIL = 0.4;         // s, how long the trail behind the head takes to fade
 const NS_MET_MAX = 300;          // at most this many at once
+// Colours at full brightness by velocity (km/s): where it lights up, its head, the wake just behind it. Slow ones
+// are yellow to orange (sodium), fast ones begin green (oxygen, high up) and turn blue-white (magnesium, iron).
+const NS_MET_COLORS = [[20, [255, 208, 140], [255, 224, 170], [255, 170, 92]], [35, [255, 232, 186], [255, 244, 218], [255, 206, 140]],
+  [50, [214, 255, 214], [250, 252, 246], [226, 240, 214]], [66, [150, 255, 176], [232, 244, 255], [178, 246, 206]]];
+const NS_MET_OWN = { GEM: [[240, 255, 206], [250, 255, 232], [255, 226, 160]], PER: [[140, 255, 160], [255, 240, 236], [214, 246, 206]] };   // Geminids are whiter than their speed, Perseids go from green to a warm white
+const NS_MET_GLOW = [104, 255, 84];   // the trail which glows on behind a bright fast one (oxygen)
 const _nsMet = { list: [], ts: null, raf: 0, act: null, actKey: null, rates: null, ratesAt: -1e9, ratesKey: null, text: null };
 function _nsMetOn() {
   return nightSkyActive && nightSkyTopView === 'visualization' && nightSkySubmode === 'planetarium'
@@ -142,14 +149,45 @@ function _nsMetMake(R) {
   const mid = top - dh / 2, dist = Math.sqrt((E * z) ** 2 + 2 * E * mid + mid * mid) - E * z;
   const len = Math.min(180, dh / Math.max(0.08, R.dir[2]));
   return { d: R.dir, B: v.map((q, k) => q * dist + R.dir[k] * len / 2), v: s.v, T: len / s.v, t: 0, mag, code: s.code,
-    vis: _nightSkyVisFactor(mag, _nightSkyAzOf(v), el), train: seen < 0 && s.v > 45 ? 1.2 - 0.4 * seen : 0 };
+    vis: _nightSkyVisFactor(mag, _nightSkyAzOf(v), el), look: _nsMetLook(seen, s.v, s.code, len / s.v) };
+}
+// How a meteor of magnitude mag looks. b: 0 a faint one, 1 a bright one (0 mag), up to 2 a fireball (-4 and more).
+// F: where on its way it is brightest; p: how steeply it gets there; wake: s, how long the light behind the head
+// lasts; glow, glowT: the green trail, how strong and how long (s); flares: [where, how strong, how wide, puffs];
+// rip: unsteady light; C: its colours, paler the fainter it is, as the eye sees no colour in a faint light.
+function _nsMetLook(mag, v, code, T) {
+  const go = (x, a, b) => { const u = Math.max(0, Math.min(1, (x - a) / (b - a))); return u * u * (3 - 2 * u); }, rnd = (a, b) => a + (b - a) * Math.random();
+  const b = go(-mag, -4, 0) + go(-mag, 0, 4), fast = go(v, 38, 58), pick = Math.random();
+  // a faint one is a crumb or a loose cluster of dust: brightest anywhere past a third; a bright solid one lasts nearly to its end
+  const F = b < 0.4 ? rnd(0.38, 0.7) : pick < 0.25 ? rnd(0.5, 0.6) : rnd(0.66, 0.84) + 0.04 * (1 - fast);
+  const flares = [], n = b < 0.75 ? 0 : b < 1.3 ? (pick > 0.62 ? 1 : 0) : 1 + (pick > 0.5) + (pick > 0.85);
+  for (let i = 0; i < n; i++) flares.push([i ? rnd(0.35, 0.9) : Math.min(0.92, F + rnd(-0.04, 0.12)), rnd(0.35, 0.7) * Math.min(1.5, b), rnd(0.02, 0.045),
+    b < 1.25 ? null : [0, 1, 2, 3].map(() => [rnd(-0.03, 0.035), rnd(-0.5, 0.5), rnd(0.7, 1.3), rnd(0.25, 0.5)])]);
+  let k = NS_MET_COLORS.length - 2; while (k > 0 && v < NS_MET_COLORS[k][0]) k--;
+  const A = NS_MET_COLORS[k], B = NS_MET_COLORS[k + 1], u = Math.max(0, Math.min(1, (v - A[0]) / (B[0] - A[0]))), sat = 0.12 + 0.88 * go(b, 0.1, 1);
+  const C = (NS_MET_OWN[code] || [1, 2, 3].map(i => A[i].map((c, q) => c + (B[i][q] - c) * u))).map(c => c.map(q => 250 + (q - 250) * sat));
+  const glow = fast * go(b, 0.7, 1.7), glowT = 0.35 + 0.85 * Math.max(0, b - 0.7), wake = Math.min(0.2, (0.055 + 0.07 * Math.min(1.4, b)) * (1.35 - 0.35 * fast));
+  return { b, F, p: rnd(0.6, 1) + 0.25 * (b > 0.9), wake, glow, glowT, flares, C, rip: b < 0.6 ? 0 : rnd(0, 0.12), rf: rnd(5, 11), rp: rnd(0, 6.28),
+    after: Math.max(4 * wake, glow > 0.05 ? glowT * Math.log(glow / 0.05) + 0.3 : 0, n && b >= 1.25 ? 0.9 : 0) };
 }
 function _nsMetAt(m, t) {
   const k = m.v * t, p = [m.B[0] - m.d[0] * k, m.B[1] - m.d[1] * k, m.B[2] - m.d[2] * k], n = Math.hypot(p[0], p[1], p[2]) || 1;
   return [p[0] / n, p[1] / n, p[2] / n];
 }
-// Light along the flight, 0 to 1: a quicker end than beginning
-function _nsMetLight(u) { return u <= 0 || u >= 1 ? 0 : Math.pow(u / 0.65, 0.7) * Math.pow((1 - u) / 0.35, 0.7 * 0.35 / 0.65); }
+// Light along the flight (u: 0 to 1), about 1 at its brightest, more in a flare
+function _nsMetLight(K, u) {
+  if (u <= 0 || u >= 1) return 0;
+  let l = Math.pow(u / K.F, K.p) * Math.pow((1 - u) / (1 - K.F), K.p * (1 - K.F) / K.F) * (1 - K.rip * (0.5 + 0.5 * Math.sin(6.28 * K.rf * u + K.rp)));
+  for (const [c, h, w] of K.flares) l += h * Math.exp(-(((u - c) / w) ** 2)) * Math.min(1, 12 * (1 - u));
+  return l;
+}
+// A soft round light
+function _nsMetSpot(c, x, y, R, rgb, a) {
+  if (a <= 0.004) return;
+  const G = c.createRadialGradient(x, y, 0, x, y, R);
+  for (const [o, f] of [[0, 1], [0.12, 0.72], [0.3, 0.33], [0.55, 0.1], [0.8, 0.02], [1, 0]]) G.addColorStop(o, `rgba(${rgb},${Math.min(1, a * f).toFixed(3)})`);
+  c.fillStyle = G; c.beginPath(); c.arc(x, y, R, 0, 6.2832); c.fill();
+}
 function _nsMetCanvas() {
   const cv = document.getElementById('nightSkyMeteorCanvas'), sky = document.getElementById('nightSkyCanvas');
   if (cv.width !== sky.width || cv.height !== sky.height) { cv.width = sky.width; cv.height = sky.height; cv.style.width = sky.style.width; cv.style.height = sky.style.height; }
@@ -165,42 +203,55 @@ function _nsMetDraw() {
   const layout = _nightSkyPlanetLayout(w, h), dark = !document.body.classList.contains('light');
   ctx.save();
   _nightSkyClipToSky(ctx, layout);
-  ctx.lineCap = 'round';
-  for (const m of _nsMet.list) {
-    // slow meteors a little yellow, fast ones a little blue-green
-    const f = Math.max(0, Math.min(1, (m.v - 30) / 40)), rgb = dark ? [255 - 45 * f, 244 + 9 * f, 214 + 34 * f].map(Math.round).join(',') : '0,0,0';
-    const size = _nightSkyStarSize(m.mag), alpha = _nightSkyStarAlpha(m.mag) * m.vis, at = (t) => _nightSkyPlanetProjectRaw(layout, _nsMetAt(m, t));
-    const stroke = (t0, t1, n, look) => {
-      let a = at(t0);
-      for (let i = 1; i <= n; i++) {
-        const t = t0 + (t1 - t0) * i / n, b = at(t);
-        if (a.visible && b.visible && Math.hypot(b.x - a.x, b.y - a.y) < w) {
-          const [al, wd] = look(i / n, t);
-          if (al > 0.004) {
-            ctx.strokeStyle = 'rgba(' + rgb + ',' + Math.min(1, al * b.alpha).toFixed(3) + ')'; ctx.lineWidth = wd;
-            ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
-          }
-        }
-        a = b;
-      }
-    };
-    if (m.train && m.t > m.T * 0.4) {   // a bright fast one leaves a glow for a second or two
-      const g = m.t < m.T ? 1 : Math.max(0, 1 - (m.t - m.T) / m.train);
-      stroke(m.T * 0.3, Math.min(m.t, m.T * 0.95), 10, (u, t) => [0.3 * g * g * _nsMetLight(t / m.T), size * 0.9]);
-    }
-    const tail = NS_MET_TAIL;
-    if (m.t < m.T + tail) {
-      const t1 = Math.min(m.t, m.T);
-      stroke(Math.max(0, m.t - tail), t1, 18, (u, t) => { const age = 1 - (m.t - t) / tail; return [alpha * Math.pow(age, 1.5) * _nsMetLight(t / m.T), Math.max(0.7, size * 1.3 * (0.35 + 0.65 * age * _nsMetLight(t / m.T)))]; });
-      const lit = m.t < m.T ? _nsMetLight(m.t / m.T) : 0, p = lit > 0 && m.mag < 1.5 ? at(m.t) : null;
-      if (p && p.visible) {
-        const R = size * (1.5 + Math.min(3, 0.6 * (1.5 - m.mag))), g = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, R), al = alpha * lit * p.alpha;
-        g.addColorStop(0, 'rgba(' + rgb + ',' + al.toFixed(3) + ')'); g.addColorStop(0.35, 'rgba(' + rgb + ',' + (al * 0.35).toFixed(3) + ')'); g.addColorStop(1, 'rgba(' + rgb + ',0)');
-        ctx.fillStyle = g; ctx.beginPath(); ctx.arc(p.x, p.y, R, 0, 2 * Math.PI); ctx.fill();
-      }
-    }
-  }
+  if (dark) ctx.globalCompositeOperation = 'lighter';
+  for (const m of _nsMet.list) _nsMetDrawOne(ctx, layout, m, dark, w);
   ctx.restore();
+}
+// One meteor: the trail as a filled band with the light along it as a gradient (strokes one after another
+// would show their joints), then its flares and its head
+function _nsMetDrawOne(ctx, layout, m, dark, w) {
+  const K = m.look, end = Math.min(m.t, m.T), at = (t) => _nightSkyPlanetProjectRaw(layout, _nsMetAt(m, t)), size = _nightSkyStarSize(m.mag), alpha = _nightSkyStarAlpha(m.mag) * m.vis;
+  const css = (c) => dark ? c.map(Math.round).join(',') : '0,0,0', mix = (a, b, u) => a.map((q, i) => q + (b[i] - q) * u);
+  const head = (u) => mix(K.C[0], K.C[1], Math.max(0, Math.min(1, (u - 0.1) / 0.45)));
+  // from the head back to where it is dark, the points closer together near the head
+  const back = K.glow > 0.05 ? 0 : Math.max(0, m.t - 5 * K.wake), N = K.b < 0.5 ? 10 : 26, P = [];
+  for (let i = 0; i <= N && end > back; i++) {
+    const t = end - (end - back) * (i / N) ** 1.8, q = at(t), L = P[P.length - 1];
+    if (!q.visible || L && Math.hypot(q.x - L.x, q.y - L.y) > w) break;
+    const u = t / m.T, a = m.t - t, l = _nsMetLight(K, u);
+    const white = l * Math.exp(-a / K.wake), g = K.glow ? Math.max(0, K.glow * Math.min(1.2, l) * (1 - 0.75 * Math.max(0, (u - 0.75) / 0.25)) * (1 - Math.exp(-a / 0.2)) * Math.exp(-a / K.glowT) - 0.04) : 0;
+    P.push({ x: q.x, y: q.y, u, a, white: white * q.alpha, g: g * q.alpha });
+  }
+  const A = P[0], Z = P[P.length - 1], dx = A ? Z.x - A.x : 0, dy = A ? Z.y - A.y : 0, len = Math.hypot(dx, dy);
+  if (len > 0.5) {
+    const nx = -dy / len, ny = dx / len, col = P.map(q => css(mix(mix(head(q.u), K.C[2], Math.min(1, 0.8 * q.a / K.wake)), NS_MET_GLOW, q.g / (q.g + q.white + 1e-6))));
+    const band = (r, al) => {
+      const G = ctx.createLinearGradient(A.x, A.y, Z.x, Z.y);
+      let o = 0;
+      P.forEach((q, i) => { o = Math.max(o, Math.min(1, ((q.x - A.x) * dx + (q.y - A.y) * dy) / (len * len))); G.addColorStop(o, `rgba(${col[i]},${Math.min(1, al * (q.white + q.g)).toFixed(3)})`); });
+      const wd = (q) => r * (0.4 + 0.6 * Math.min(1, q.white + q.g));
+      ctx.fillStyle = G; ctx.beginPath();
+      P.forEach((q, i) => { const e = wd(q); if (i) ctx.lineTo(q.x + nx * e, q.y + ny * e); else ctx.moveTo(q.x + nx * e, q.y + ny * e); });
+      for (let i = N; i >= 0; i--) if (P[i]) { const q = P[i], e = wd(q); ctx.lineTo(q.x - nx * e, q.y - ny * e); }
+      ctx.fill();
+    };
+    if (K.b > 0.6) band(size * 1.7, 0.16 * alpha);
+    band(Math.max(0.6, size * (0.4 + 0.03 * K.b)), alpha * (K.b < 0.5 ? 1.3 : 1));
+  }
+  // the clouds left by the flares of a fireball: white, then a moment of its wake's colour
+  for (const [c, h, , puffs] of K.flares) for (const [s, off, k, al] of puffs || []) {
+    const e = m.t - (c + s) * m.T; if (e < 0) continue;
+    const q = at((c + s) * m.T), R = size * 4 * k * (1 + 0.6 * Math.min(1, e)), up = Math.min(1, e / 0.06) * h * al * alpha * q.alpha;
+    if (!q.visible) continue;
+    _nsMetSpot(ctx, q.x + off * R * 0.5, q.y - off * R * 0.35, R, css(K.C[1]), 0.8 * up * Math.exp(-e / 0.16));
+    _nsMetSpot(ctx, q.x + off * R * 0.5, q.y - off * R * 0.35, 1.2 * R, css(K.glow > 0.3 ? NS_MET_GLOW : K.C[2]), 0.25 * up * (1 - Math.exp(-e / 0.16)) * Math.exp(-e / 0.45));
+  }
+  const l = m.t < m.T ? _nsMetLight(K, m.t / m.T) : 0, q = l > 0 ? at(m.t) : null;
+  if (q && q.visible) {
+    const c = css(head(m.t / m.T)), al = alpha * q.alpha;
+    if (K.b > 0.45) _nsMetSpot(ctx, q.x, q.y, size * (1.6 + 1.7 * K.b * Math.min(1.8, l)), c, 0.55 * al * Math.min(1, l) * Math.min(1, K.b));
+    _nsMetSpot(ctx, q.x, q.y, Math.max(1.4, size * (0.75 + 0.2 * K.b)), css(mix(head(m.t / m.T), [255, 255, 255], Math.min(1, 0.7 * K.b))), 1.4 * al * Math.min(1.2, l));
+  }
 }
 // Every frame while the time plays (_nightSkyAnimFrame), then until the last one is gone. None over a
 // presented photo, during a star trails exposure or under the SELECT window.
@@ -213,7 +264,7 @@ function _nsMetTick(ts) {
   if (!on) { if (L.length) { L.length = 0; _nsMetDraw(); } _nsMet.ts = null; return; }
   const had = L.length;
   for (const m of L) m.t += dt;
-  _nsMet.list = L.filter(m => m.t < m.T + Math.max(NS_MET_TAIL, m.train));
+  _nsMet.list = L.filter(m => m.t < m.T + m.look.after);
   if (_nightSkyAnimActive && _skyDataLoaded) {
     const hours = dt * _nightSkyAnimRateHps();
     for (const R of _nsMetRates()) {

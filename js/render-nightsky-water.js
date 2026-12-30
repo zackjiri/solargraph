@@ -413,6 +413,7 @@ function _nsWaterDraw(ctx, layout, w, h, land, box) {
     gl.uniform2f(u.uVD, Math.sin(S.ppl.sun * Math.PI / 180), Math.cos(S.ppl.sun * Math.PI / 180));
     const q = _nsScopeAxes(s, land === true); gl.uniform3fv(u.uScA, q.a); gl.uniform3fv(u.uScD, q.d); gl.uniform3fv(u.uScT, q.t); gl.uniform3fv(u.uScE, q.e);
   }
+  if (land) gl.uniform3fv(u.uBon, _nsBonLight());   // render-nightsky-bonfire.js
   if (atoll) {   // the light on the land and the bottom: the sky's, the Sun's, the Moon's
     const zm = (z[0] + z[1] + z[2]) / 3, tl = _glowSunTint(el).map((v, i) => Math.pow(v / 255, 2.2) * [1, 0.45 + 0.55 * low, 0.2 + 0.8 * low][i] * up * (0.4 + 0.75 * low) * light);
     gl.uniform3f(u.uAmb, 0.55 * z[0] + 0.4 * zm, 0.55 * z[1] + 0.4 * zm, 0.55 * z[2] + 0.4 * zm); gl.uniform3fv(u.uSunL, tl); gl.uniform3fv(u.uMoonL, mE.map(v => v * 0.12));

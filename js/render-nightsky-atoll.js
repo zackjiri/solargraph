@@ -223,6 +223,16 @@ uniform vec3 uScA, uScD, uScT, uScE;   // the mount's polar and declination axes
 const vec2 OS = vec2(58.74, 120.44), OC = OS, CF = vec2(0.4384, 0.8988);   // a couple on the farther spit, at azimuth 26; CF: the way we look at them
 const vec2 PF = vec2(0.96593, 0.25882);   // the way they look: azimuth 75
 uniform vec2 uVD;   // the way their picture is taken; for the shadow the Sun's azimuth
+// The fire beside them at night (render-nightsky-bonfire.js): uBon its light, FP its middle.
+// What falls on a face n at p; soft, as the flames are as large as they are near
+uniform vec3 uBon; const vec3 FP = vec3(59.786, 118.706, 0.78);
+vec3 fireL(vec3 p, vec3 n, float soft) { vec3 v = FP - p; float d2 = dot(v, v); return uBon * max(dot(n, v) / sqrt(d2) + soft, 0.0) / (1.0 + soft) / (d2 + 0.9); }
+// how much of it gets to the sand at p past the two
+float fireSh(vec2 p) {
+  vec2 d = FP.xy - p, e = vec2(PF.y, -PF.x); float l = length(d), s = 1.0; d /= max(l, 1e-3);
+  for (int i = uZ; i < 2; i++) { vec2 c = OS + (i == 0 ? -0.37 * e - 0.12 * PF : 0.345 * e + 0.12 * PF) - p; float k = dot(c, d); if (k > 0.0 && k < l) { float w = 0.05 + 0.10 * k; s *= 1.0 - 0.8 * (1.0 - smoothstep(0.17 - w, 0.17 + w, abs(c.x * d.y - c.y * d.x))); } }
+  return s;
+}
 const float TA = 132.0, TB = 136.5;
 #else
 const vec2 OS = TS, OC = TC, CF = vec2(-0.9, -0.436);   // where they stand, where the chair looks
@@ -418,7 +428,7 @@ vec4 ppl(vec2 er, float sp, float px, out float t) {
   vec4 N = pplTx(tPpl, q, lod, 1.0) / A.a; vec3 c = A.rgb / A.a, n = normalize(N.xyz * 2.0 - 1.0), dn = normalize(vec3(er, sp)); c *= c; float ao = N.w, day = smoothstep(-0.02, 0.03, uSunV.z);
   vec3 am = uAmb * (0.62 + 0.38 * n.z) + vec3(0.40, 0.34, 0.24) * (uSunL * max(uSunV.z, 0.0) * 0.9 + 0.35 * uAmb + 0.3 * uMoonL) * (0.62 - 0.38 * n.z);
   float rim = pow(1.0 - max(-dot(n, dn), 0.0), 2.5) * max(dot(dn, uSunV), 0.0) * day;   // the light round their edges against the sun
-  return vec4(c * (am * ao + uSunL * (max(dot(n, uSunV), 0.0) * day * mix(1.0, ao, 0.5) + 0.35 * rim) + uMoonL * max(dot(n, uMoonV), 0.0)), A.a);
+  return vec4(c * (am * ao + uSunL * (max(dot(n, uSunV), 0.0) * day * mix(1.0, ao, 0.5) + 0.35 * rim) + uMoonL * max(dot(n, uMoonV), 0.0) + fireL(vec3(er * t, uEye + t * sp), n, 0.35) * mix(1.0, ao, 0.6)), A.a);
 }
 #else
 float thingsSh(vec3 p, vec3 l, vec2 g) { return 1.0; }   // landCol asks for it only for the couple; theirs is toolSh (_nsShdFS)
@@ -465,7 +475,11 @@ vec3 landCol(vec2 er, float sp, float t, float px) {
     sh *= 1.0 - 0.35 * exp(-dot(qc, qc) * 5.0) - 0.2 * exp(-dot(qs, qs) * 5.0);
   }
 #endif
-  return mix(s, g, veg) * sh * (uAmb * (0.65 + 0.35 * n.z) + uSunL * dl + uMoonL * max(dot(n, uMoonV), 0.0));
+  vec3 fl = vec3(0.0);
+#ifdef PEOPLE
+  if (uBon.r > 0.0 && nr && length(P - FP.xy) < 40.0) fl = fireL(vec3(P, gd), n, 0.35) * fireSh(P);
+#endif
+  return mix(s, g, veg) * sh * (uAmb * (0.65 + 0.35 * n.z) + uSunL * dl + uMoonL * max(dot(n, uMoonV), 0.0) + fl);
 }
 vec3 palmCol(vec2 er, vec4 pm) {
   vec3 c = pm.x > 0.9 ? mix(vec3(0.028, 0.060, 0.016), vec3(0.135, 0.205, 0.05), pm.z) : pm.x > 0.4 ? mix(vec3(0.09, 0.12, 0.03), vec3(0.20, 0.12, 0.05), pm.z) : mix(vec3(0.07, 0.055, 0.04), vec3(0.27, 0.23, 0.18), pm.z);

@@ -12,27 +12,27 @@
 //     coming a little nearer to the foot of the fireworks.
 //  5. The fireworks: their fountains, then slowly out until the bursts just fill the view (_nyrFwZoom).
 //     While the most is in the air the view all but stands: a zoom together with the light on the sea and
-//     the land is restless and the heaviest to draw. From the finale on slowly in on the couple, at the
-//     lower left; then one meteor.
+//     the land is restless and the heaviest to draw. When the finale falls apart, at 0:00:23, in on the couple, at
+//     the lower left, hardly at first and then faster; then one meteor.
 // The camera goes by the sky's time, not by a clock of its own: on a slow computer it is late with
 // neither the sunset nor the midnight. It never stands still. Nothing can be operated meanwhile
 // (_nyrLock); Escape, or a tap or click on the pill, ends the macro there.
 const NYR_LAT = 6.12, NYR_LON = 102.23, NYR_TZ = 8;
-const NYR_SUN = { before: 32, after: 1 };        // seconds at 60x before and after the sunset
-const NYR_SUN_VIEWS = [[0, 0.5], [15, 6, 0.34], [27.5, 18, 0.63], [33, 20, 0.66]];   // s at 60x, the zoom, the horizon's place from the top
-const NYR_TURN = { from: 60, v: 4 };             // the ground's turn while the Atoll is prepared: deg before the Sun, deg/s
+const NYR_SUN = { before: 30.5, after: 1 };       // seconds at 60x before and after the sunset
+const NYR_SUN_VIEWS = [[0, 0.5], [15, 6, 0.34], [26.3, 18, 0.63], [31.5, 20, 0.66]];   // s at 60x, the zoom, the horizon's place from the top
+const NYR_TURN = { from: 52, wait: 14, v: 2 };   // the ground's turn: from how far before the Sun (deg); while the Atoll is waited for no farther than this, and no faster (deg/s)
 const NYR_FW = { zoom: 2.5, el: 13 };            // the view at 23:59:50
-const NYR_FW_VIEWS = [[-10], [0, 1.4, 0.72], [1.2, 1.4, 0.72], [6.5, 1, 0.7], [20, 0.96, 0.7]];   // s of the show, the zoom in shares of _nyrFwZoom, the horizon (the first: NYR_FW)
+const NYR_FW_VIEWS = [[-10], [0, 1.4, 0.72], [1.2, 1.4, 0.72], [6.5, 1, 0.7], [23, 0.96, 0.7]];   // s of the show, the zoom in shares of _nyrFwZoom, the horizon (the first: NYR_FW)
 const NYR_FW_SIZE = { top: 0.46, side: 0.25 };   // the bursts as seen, from the horizon and from the middle, radians
-const NYR_PAIR = { az: 26, el: -0.75, x: 0.24, y: 0.7, from: 18, to: 31.5, zoom: 17, end: 37 };   // the couple, its place in the view, seconds of the show; on to the largest zoom till the end
-const NYR_MET = { t: 32.6, T: 1.3, light: 0.85, from: [26.3, 2.3], to: [29.2, 1.2] };   // the meteor: s of the show, how long, how bright, its way (az, el)
-const NYR_END = 38;                               // seconds after the midnight
+const NYR_PAIR = { az: 26, el: -0.75, x: 0.24, y: 0.7, from: 23, to: 34, zoom: 17, end: 38 };   // the couple, its place in the view, seconds of the show; on to the largest zoom till the end
+const NYR_MET = { t: 35.3, T: 2, glow: 3.2, flare: 0.57, from: [25.9, 3], to: [29.3, 1] };   // the meteor: s of the show, how long it flies and its trail glows on, where on its way it flares, its way (az, el)
+const NYR_END = 40.5;                               // seconds after the midnight
 const NYR_WAIT_MS = 900000;                      // the longest wait for the Atoll and its things: a slow computer says so (_nysTick), Escape ends it
 const _nyr = { on: false, n: 0, step: null, cap: Infinity, cv: null, figs: {}, was: null, met: false, lock: null, wake: null };
 
 const _nyrGo = (t, a, b) => { const u = Math.max(0, Math.min(1, (t - a) / (b - a))); return u * u * (3 - 2 * u); };   // sets off sooner than _nyrEase
-// From d at the speed v (per s) to 0 at rest after T s
-const _nyrLand = (t, T, d, v) => { const u = Math.max(0, Math.min(1, t / T)); return (1 + 2 * u) * (1 - u) * (1 - u) * d + u * (1 - u) * (1 - u) * T * v; };
+// From d at the speed v (per s) to 0 at rest after T s; it gathers and loses speed smoothly, with no jerk at either end
+const _nyrLand = (t, T, d, v) => { const u = Math.max(0, Math.min(1, t / T)); return d * (1 - u * u * u * (u * (6 * u - 15) + 10)) + v * T * u * (1 - u * u * (6 - u * (8 - 3 * u))); };
 // Column k of the views at the time t, a smooth way through all of them without overshoot
 function _nyrWay(V, t, k, f) {
   const n = V.length, y = V.map(q => f ? f(q[k]) : q[k]);
@@ -96,14 +96,15 @@ async function _nyrStart() {
     await wait(900);
     await _nyrGlobe(live);   // SELECT, opened under the eclipse
     _locPickApplyHere(NYR_LAT, NYR_LON, 'Kota Bharu');
-    await wait(2600);
+    await wait(2600);   // long enough to take in the globe and the place picked
     _locPickSetOpen(false);
     applyTimeZone(NYR_TZ);
 
     const { set, sun } = _nyrSunset(midnight), start = set - NYR_SUN.before / 1440, dusk = set + NYR_SUN.after / 1440;
     _nyrSetJD(start);
     // the ground turns under the feet from the first moment; what was not loaded in time is waited for here
-    const t0 = performance.now(), turn = () => sun - NYR_TURN.from + NYR_TURN.v * (performance.now() - t0) / 1000;
+    // it sets off from rest, slowly, and slows down again if the wait is long
+    const t0 = performance.now(), Q = NYR_TURN, gone = (t) => Q.wait * (1 - Math.exp(-Q.v / Q.wait * t * t * t / (t * t + 6))), turned = () => (performance.now() - t0) / 1000, turn = () => sun - Q.from + gone(turned());
     _nyrCamera(turn(), -90, NIGHTSKY_PLANET_ZOOM_MIN);
     _nightSkySyncControls(); drawNightSky();
     const spin = () => { if (_nyr.n !== n || !_nyr.on || _nyr.step) return; _nyrCamera(turn(), -90, NIGHTSKY_PLANET_ZOOM_MIN); drawNightSky(); requestAnimationFrame(spin); };
@@ -112,9 +113,8 @@ async function _nyrStart() {
     await until(() => !nightSkyAtmosphereOn ? !_rwLoad.on : W.failed || W.held || W.atollFailed || (W.progs && W.progs.land && W.progs.obj2 && W.progs.obj3), NYR_WAIT_MS);
     if (W.failed && W.why) _busyNote(_nsWaterOff()); else if (W.atollFailed) _busyNote(NS_ATOLL_OFF);   // told already under the eclipse, where it was not seen
     _nyr.cap = midnight - 10 / 86400;   // the time played waits there for the countdown: a slow frame at 300x must not jump over it
-    let d = ((turn() - sun) % 360 + 360) % 360 - 360;   // still to turn, to the right as so far
-    if (d > -30) d -= 360;
-    _nyr.step = () => _nyrStep({ start, set, dusk, midnight, sun, turn: d });
+    const at = turned(), v = (gone(at + 0.01) - gone(at)) / 0.01;   // how fast it turns now
+    _nyr.step = () => _nyrStep({ start, set, dusk, midnight, sun, turn: gone(at) - Q.from, v });
     _nyrSpeed(60);
     _nightSkyStartAnim();
   } catch (e) {
@@ -186,9 +186,9 @@ async function _nyrViews(live, wait, until, midnight) {
     place();
     const { set, sun } = _nyrSunset(midnight), fw = NS_FW_AZ;
     for (let n = 10; n >= 1; n--) { _nyrFig(n); await step(); }
-    await view(set - 32 / 1440, sun - 60, null, NIGHTSKY_PLANET_ZOOM_MIN);
-    await view(set - 17 / 1440, sun, 0.34, 6);
-    await view(set - 5 / 1440, sun, 0.63, 18);
+    await view(set - 32 / 1440, sun - 52, null, NIGHTSKY_PLANET_ZOOM_MIN);
+    await view(set - 15.5 / 1440, sun, 0.34, 6);
+    await view(set - 4.2 / 1440, sun, 0.63, 18);
     await view(set, sun, 0.66, 20);
     await view(set + 0.5 / 24, (sun + fw + 360) / 2, 0.9, 1.5);
     await view(set + 1.5 / 24, fw, 0.9, 0.9, undefined, 400);   // the stars' looks are made in the pauses
@@ -256,12 +256,12 @@ function _nyrStep(K) {
   };
   if (jd < K.dusk) {
     const t = (jd - K.start) * 1440, [el, z] = atSun(t);
-    _nyrCamera(K.sun + _nyrLand(t, 14, K.turn, NYR_TURN.v), el, z);
+    _nyrCamera(K.sun + _nyrLand(t, 14, K.turn, K.v), el, z);
     return;
   }
   if (left > 10.05) {
     const s = (jd - K.dusk) * 86400, u = s / (s + left - 10), r = left - 10, [el0, z0] = atSun((K.dusk - K.start) * 1440);
-    _nyrSpeed(s < 60 ? 120 : s < 240 ? 180 : r > 400 ? 300 : r > 200 ? 180 : r > 80 ? 120 : r > 20 ? 60 : 20);   // up to 300x and down again
+    _nyrSpeed(s < 60 ? 120 : s < 240 ? 180 : r > 150 ? 300 : r > 60 ? 180 : r > 20 ? 120 : r > 8 ? 60 : 20);   // up to 300x and down again
     const el = u < 0.55 ? _nyrMix(el0, 32, _nyrGo(u, 0.04, 0.55)) : _nyrMix(32, NYR_FW.el, _nyrGo(u, 0.55, 1));
     const z = u < 0.45 ? _nyrMix(lg(z0), lg(0.9), _nyrGo(u, 0, 0.45)) : _nyrMix(lg(0.9), lg(NYR_FW.zoom), _nyrGo(u, 0.45, 1));
     _nyrCamera(_nyrMix(K.sun, azFw, _nyrGo(u, 0, 1)), el, Math.exp(z));
@@ -272,8 +272,8 @@ function _nyrStep(K) {
   const z = Math.exp(_nyrWay(V, t, 1, lg));
   _nyrCamera(azFw, elAt(_nyrWay(V, t, 2), z), z);
   if (t > NYR_PAIR.from) {
-    // the couple goes from where it stands in the view to its place at the lower left
-    const e = _nyrGo(t, NYR_PAIR.from, NYR_PAIR.to), on = _nyrGo(t, NYR_PAIR.to - 3, NYR_PAIR.end);
+    // the couple goes from where it stands in the view to its place at the lower left: hardly at first, then faster
+    const e = _nyrGo(Math.pow(Math.max(0, (t - NYR_PAIR.from) / (NYR_PAIR.to - NYR_PAIR.from)), 1.5), 0, 1), on = _nyrGo(t, NYR_PAIR.to - 3, NYR_PAIR.end);
     const p = _nightSkyPlanetProject(_nightSkyPlanetLayout(w, h), NYR_PAIR.az, NYR_PAIR.el);
     _nightSkyPlanet3D.zoom = Math.exp(_nyrMix(lg(z), lg(NYR_PAIR.zoom), e) + on * lg(NIGHTSKY_PLANET_ZOOM_MAX / NYR_PAIR.zoom));
     _nightSkyUpdatePlanetCamera(); _nightSkyPlanetZoomSyncSlider();
@@ -284,31 +284,56 @@ function _nyrStep(K) {
   if (t > NYR_END) { _nyrStop(true); _nightSkyStopAnim(); }
 }
 // One meteor when the fireworks are over; t: s since it lit up. On the meteors' canvas (render-nightsky-
-// meteors.js), but drawn here: at the largest zoom a trail as wide as theirs would be a band
+// meteors.js), but drawn here: at the largest zoom a trail as wide as theirs would be a band.
+// As a bright one looks on video: a white head at a steady speed, behind it a white tail which turns green
+// (oxygen) within a moment, a flare past the middle, and a green trail which goes out slowly, from its ends inward.
 function _nyrMeteor(t) {
-  const M = NYR_MET, on = t >= 0 && t < M.T + 1.5;
+  const M = NYR_MET, on = t >= 0 && t < M.T + M.glow;
   if (!on && !_nyr.met) return;
   _nyr.met = on;
   const cv = _nsMetCanvas(), c = cv.getContext('2d'), k = document.getElementById('nightSkyCanvas')._res || 1, L = _nightSkyPlanetLayout(cv.width / k, cv.height / k);
   c.setTransform(k, 0, 0, k, 0, 0); c.clearRect(0, 0, cv.width, cv.height);
   cv.style.display = on ? 'block' : 'none';
   if (!on) return;
-  const A = _nightSkyPlanetProject(L, ...M.from), B = _nightSkyPlanetProject(L, ...M.to), at = (u) => [_nyrMix(A.x, B.x, u), _nyrMix(A.y, B.y, u)];
-  const len = Math.hypot(B.x - A.x, B.y - A.y) || 1, nx = -(B.y - A.y) / len, ny = (B.x - A.x) / len;
-  // from u0, thin and dark, to u1: half its width there wd (px), its light al
-  const streak = (u0, u1, wd, al) => {
-    const p = at(u0), q = at(u1), g = c.createLinearGradient(p[0], p[1], q[0], q[1]);
-    g.addColorStop(0, 'rgba(190,225,255,0)'); g.addColorStop(0.6, `rgba(205,232,255,${0.35 * al})`); g.addColorStop(1, `rgba(245,250,255,${al})`);
-    c.fillStyle = g; c.beginPath(); c.moveTo(p[0], p[1]); c.lineTo(q[0] + nx * wd, q[1] + ny * wd); c.lineTo(q[0] - nx * wd, q[1] - ny * wd); c.fill();
+  const A = _nightSkyPlanetProject(L, ...M.from), B = _nightSkyPlanetProject(L, ...M.to), dx = B.x - A.x, dy = B.y - A.y, len = Math.hypot(dx, dy) || 1, nx = -dy / len, ny = dx / len;
+  const at = (s) => [A.x + dx * s, A.y + dy * s], z = Math.max(0.8, Math.min(1.5, Math.min(cv.width, cv.height) / k / 800)), hd = Math.min(1, t / M.T);   // hd: where the head is, in shares of the way
+  const bump = (s, w) => Math.exp(-(((s - M.flare) / w) ** 2));
+  const head = (s) => _nyrGo(s, -0.06, 0.3) * (1 - _nyrGo(s, 0.72, 1.02)) * 0.8 + 0.5 * bump(s, 0.07);   // how bright it is as it passes s
+  // the trail at s: its white and its green
+  const trail = (s) => {
+    const a = (hd - s) * M.T + Math.max(0, t - M.T); if (a < 0) return [0, 0];
+    const g = _nyrGo(s, 0.02, 0.5) * (1 - 0.8 * _nyrGo(s, 0.7, 1)) * 1.15 + 0.3 * bump(s, 0.12);
+    return [head(s) * Math.exp(-a / 0.17), Math.max(0, g * (1 - Math.exp(-a / 0.2)) * Math.exp(-a / 1.5) - 0.09)];
   };
-  const u = Math.min(1, t / M.T), lit = t < M.T ? _nsMetLight(u) : 0;
-  if (t > 0.3 * M.T) streak(0.1, Math.min(0.92, u), 0.9, 0.22 * Math.pow(Math.max(0, 1 - Math.max(0, t - 0.7 * M.T) / 1.6), 2));   // what glows on for a moment
-  if (lit > 0) {
-    streak(Math.max(0, u - 0.38), u, 1.7, M.light * lit);
-    const [x, y] = at(u), R = 5 + 6 * lit, g = c.createRadialGradient(x, y, 0, x, y, R);
-    g.addColorStop(0, `rgba(255,255,255,${M.light * lit})`); g.addColorStop(0.22, `rgba(225,240,255,${0.6 * M.light * lit})`); g.addColorStop(1, 'rgba(180,215,255,0)');
-    c.fillStyle = g; c.beginPath(); c.arc(x, y, R, 0, 6.2832); c.fill();
+  const N = 48, T = []; for (let i = 0; i <= N; i++) T.push(trail(hd * i / N));
+  const p = at(0), q = at(hd);
+  c.globalCompositeOperation = 'lighter';
+  // one band along the way, w: half its width (px), al: how strong
+  const band = (w, al, white) => {
+    if (hd <= 0.004) return;
+    const G = c.createLinearGradient(p[0], p[1], q[0], q[1]);
+    T.forEach(([W, g], i) => { const m = W + g, u = m > 0 ? W / m : 0; G.addColorStop(i / N, `rgba(${Math.round(104 + 151 * u)},${Math.round(255 - 9 * u)},${Math.round(84 + 154 * u)},${Math.min(1, al * (white ? W : m)).toFixed(3)})`); });
+    c.fillStyle = G; c.beginPath(); c.moveTo(p[0], p[1]);
+    for (const [s, e] of [[0.3, 0.7], [0.6, 1], [0.96, 1]]) { const v = at(hd * s); c.lineTo(v[0] + nx * w * e, v[1] + ny * w * e); }
+    c.lineTo(q[0], q[1]);
+    for (const [s, e] of [[0.96, 1], [0.6, 1], [0.3, 0.7]]) { const v = at(hd * s); c.lineTo(v[0] - nx * w * e, v[1] - ny * w * e); }
+    c.fill();
+  };
+  band(4.2 * z, 0.12); band(2.2 * z, 0.28); band(1.1 * z, 1); band(1.6 * z, 0.45, true);
+  const spot = (...a) => _nsMetSpot(c, ...a);
+  // the flare: uneven puffs beside its way, white, then a faint green for a moment
+  for (const [s, off, R, a] of [[-0.035, 0.4, 0.05, 0.3], [-0.012, -0.5, 0.062, 0.42], [0.008, 0.35, 0.075, 0.55], [0.028, -0.15, 0.06, 0.45], [0.05, 0.1, 0.045, 0.3]]) {
+    const e = t - (M.flare + s) * M.T; if (e < -0.05) continue;
+    const v = at(M.flare + s), r = R * len * (1 + 0.5 * Math.min(1, Math.max(0, e))), up = _nyrGo(e, -0.05, 0.08), o = off * 0.3 * R * len;
+    spot(v[0] + nx * o, v[1] + ny * o, r, '255,246,236', a * up * Math.exp(-Math.max(0, e) / 0.2));
+    spot(v[0] + nx * o, v[1] + ny * o, 1.25 * r, '120,255,120', 0.22 * a * up * (1 - Math.exp(-Math.max(0, e) / 0.2)) * Math.exp(-Math.max(0, e) / 0.6));
   }
+  if (t < M.T) {   // the head
+    const b = head(hd) * (0.94 + 0.06 * Math.sin(47 * t)), fl = bump(hd, 0.05);
+    spot(q[0], q[1], (9 + 13 * b + 22 * fl) * z, '255,236,226', 0.75 * b);
+    spot(q[0], q[1], (2.6 + 1.6 * b) * z, '255,255,255', 1.6 * b);
+  }
+  c.globalCompositeOperation = 'source-over';
 }
 
 // ── The countdown ───────────────────────────────────────────────────────────────────────────────
@@ -396,7 +421,7 @@ function _nyrLock(on) {
   if (_nyr.lock) return;
   const el = _nyr.lock = document.createElement('div');
   el.id = 'newYearLock';
-  el.innerHTML = '<div class="busy-pill" role="status"><span class="dot"></span><span class="label">MACRO PLAYING · CONTROLS LOCKED · ' + _nysStopText() + '</span></div>';
+  el.innerHTML = '<div class="busy-pill" role="status"><span class="dot"></span><span class="label">MACRO PLAYING · CONTROLS LOCKED · <span class="stop"></span></span></div>';
   document.body.appendChild(el);
   if (document.activeElement) document.activeElement.blur();
   _nyrLockPlace();
@@ -413,23 +438,31 @@ async function _nyrAwake(on) {
   } catch (e) { /* refused: the display goes by its own settings */ }
 }
 function _nyrLockPlace() {
-  if (_nyr.lock) _nyr.lock.firstChild.style.top = Math.max(13, document.querySelector('header').getBoundingClientRect().bottom - 5) + 'px';
+  if (!_nyr.lock) return;
+  _nyr.lock.firstChild.style.top = Math.max(_appFsOn ? 18 : 13, document.querySelector('header').getBoundingClientRect().bottom - 5) + 'px';
+  _nyr.lock.querySelector('.stop').textContent = _appFsOn && !matchMedia('(pointer: coarse)').matches ? 'ESC TWICE TO STOP' : _nysStopText();   // the first one leaves the fullscreen
 }
 {
-  let down = false;   // pressed on what stops the macro
+  let down = false, downFs = false;   // pressed on what stops the macro; on the fullscreen's button
   // on the pill, in the eclipse on its line of text; with room round it for a finger
   const onStop = (e) => {
     const el = _nys.el ? _nys.el.querySelector('.esc') : _nyr.lock && _nyr.lock.firstChild, b = el && el.getBoundingClientRect();
     return !!b && e.clientX > b.left - 14 && e.clientX < b.right + 14 && e.clientY > b.top - 12 && e.clientY < b.bottom + 12;
   };
+  // the readout's Fullscreen button (render-fullscreen.js) is the one thing that works meanwhile
+  const onFs = (e) => {
+    const b = _nyr.on && !_nys.el && document.getElementById('btnFullscreen').getBoundingClientRect();
+    return !!b && b.width > 0 && e.clientX > b.left - 3 && e.clientX < b.right + 3 && e.clientY > b.top - 3 && e.clientY < b.bottom + 3;
+  };
   const hold = (e) => {
     if ((!_nyr.on && !_nys.el) || !e.isTrusted) return;
     if (e.type.startsWith('key')) {
       if (e.ctrlKey || e.metaKey || e.altKey || /^F\d+$/.test(e.key)) return;
-      if (e.type === 'keydown' && e.key === 'Escape') _nyrStop();
+      if (e.type === 'keydown' && e.key === 'Escape') { if (_appFsOn && !_nys.el) _appFsSet(false); else _nyrStop(); }
     }
-    if (e.type === 'pointerdown') down = e.isPrimary && e.button === 0 && onStop(e);
-    if (e.type === 'pointermove') document.documentElement.classList.toggle('newyear-stop', onStop(e));
+    if (e.type === 'pointerdown') { down = e.isPrimary && e.button === 0 && onStop(e); downFs = e.isPrimary && e.button === 0 && !down && onFs(e); }
+    if (e.type === 'pointermove') document.documentElement.classList.toggle('newyear-stop', onStop(e) || onFs(e));
+    if (e.type === 'pointerup' && downFs) { downFs = false; if (onFs(e)) _appFsSet(!_appFsOn); }
     if (e.type === 'pointerup' && down) {
       down = false;
       if (onStop(e)) setTimeout(() => { if (_nyr.on || _nys.el) _nyrStop(); }, 60);   // a moment later, so that the rest of the tap still meets the lock
