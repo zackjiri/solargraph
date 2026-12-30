@@ -3430,6 +3430,8 @@
   #newYearSplash .diamond.off { opacity: 0; transform: scale(0.25); transition: opacity 0.9s ease-in, transform 0.9s ease-in; }
   #newYearSplash .text { left: 0; right: 0; bottom: 9vmin; display: flex; flex-direction: column; align-items: center; gap: 10px; font-family: var(--mono); color: #dfe9f5; }
   #newYearSplash .pct { font-size: 22px; letter-spacing: 0.12em; }
+  #newYearSplash .slow { font-size: 11px; letter-spacing: 0.06em; color: #ffd83c; }
+  #newYearSplash .slow:empty { display: none; }
   #newYearSplash .esc { font-size: 11px; letter-spacing: 0.1em; opacity: 0.65; }
   #nightSkyMeteorCanvas { position: absolute; inset: 0; display: none; z-index: 10; pointer-events: none; }
   /* Display "Meteor showers": a line per active shower, its name and rate */
