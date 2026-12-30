@@ -20,7 +20,7 @@
 const NS_WATER_WAVES_KEY = 'solargraphyWaterWaves';
 const NS_WATER_EYE = 3, NS_WATER_STARS = 24, NS_WATER_WIND = 0.7;
 const NS_WATER_TILES = [{ N: 128, L: 131, lo: 3.6, hi: 26, rot: 0.31 }, { N: 128, L: 17.3, lo: 0.52, hi: 3.6, rot: 1.13 }, { N: 256, L: 2.77, lo: 0.03, hi: 0.52, rot: 2.21 }];
-const _nsWater = { on: false, waves: 0.6, t: 50, last: null, failed: false, gl: null, cv: null, progs: null, tex: {}, fbo: {}, keys: {}, bright: null, drawn: false, shown: '', atoll: false, atollFailed: false,
+const _nsWater = { on: false, waves: 0.15, t: 50, last: null, failed: false, gl: null, cv: null, progs: null, tex: {}, fbo: {}, keys: {}, bright: null, drawn: false, shown: '', atoll: false, atollFailed: false,
   ready: false, load: null, n: 0, since: 0, px: SKGL_PX, timed: {}, out: false, held: _glLoadHung === 'water' };   // px: canvas px per pixel (_nsWaterPace); n: the contexts lost; held: left off after a load that hung
 try {
   const v = parseFloat(localStorage.getItem(NS_WATER_WAVES_KEY)); if (v >= 0 && v <= 1) _nsWater.waves = v;
