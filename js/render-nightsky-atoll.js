@@ -440,7 +440,7 @@ vec3 landCol(vec2 er, float sp, float t, float px) {
   float veg = smoothstep(0.12, 0.5, tr), up = clamp((z - gd) / max(tr, 0.6), 0.0, 1.0), sx = dot(P, vec2(er.y, -er.x)), fine = exp(-t * px * 5.0);
   float hue = 0.45 * an(P * 0.06 + 2.0) + 0.3 * an(P * 0.6 + z * 0.9) + 0.25 * mix(0.5, an(vec2(sx * 5.0, z * 5.0)), fine);
   vec3 s = vec3(0.96, 0.83, 0.61) * (0.93 + 0.10 * an(P * 0.4) + 0.10 * (an(P * vec2(3.0, 7.0)) - 0.5) * fine);
-  s *= mix(0.62, 1.0, smoothstep(0.04, 0.26, gd + 0.05 * sin(uT * 0.8 + an(P * 0.05) * 9.0)));   // wet by the last waves
+  s *= mix(0.62, 1.0, smoothstep(0.04, 0.26, gd + 0.05 * sin(an(P * 0.05) * 9.0)));   // wet by the last waves; it stands still, as the land is kept as a picture (_nsAtollDraw)
   s = mix(s, vec3(0.17, 0.12, 0.07), 0.55 * smoothstep(0.52, 0.72, an(P * 1.6)) * exp(-pow((q - 7.5 - 2.5 * an(P * 0.12)) / 0.6, 2.0)));   // weed along the tide line
   s *= mix(1.0, 0.55 + 0.45 * smoothstep(0.35, 0.6, an(P * 0.55 + 40.0)), smoothstep(7.0, 12.0, q));   // the trees' shade
   vec3 g = mix(vec3(0.028, 0.058, 0.016), vec3(0.125, 0.165, 0.045), hue);

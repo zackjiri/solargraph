@@ -20,10 +20,11 @@
 const NS_WATER_WAVES_KEY = 'solargraphyWaterWaves';
 const NS_WATER_EYE = 3, NS_WATER_STARS = 24, NS_WATER_WIND = 0.7;
 const NS_WATER_TILES = [{ N: 128, L: 131, lo: 3.6, hi: 26, rot: 0.31 }, { N: 128, L: 17.3, lo: 0.52, hi: 3.6, rot: 1.13 }, { N: 256, L: 2.77, lo: 0.03, hi: 0.52, rot: 2.21 }];
-const _nsWater = { on: false, waves: 0.15, t: 50, last: null, failed: false, gl: null, cv: null, progs: null, tex: {}, fbo: {}, keys: {}, bright: null, drawn: false, shown: '', atoll: false, atollFailed: false,
+const NS_WAVES = [[0, 'Off'], [0.15, 'Calm'], [0.6, 'Light'], [1, 'Ripples']];   // the Waves slider's four positions
+const _nsWater = { on: false, waves: NS_WAVES[1][0], t: 50, last: null, failed: false, gl: null, cv: null, progs: null, tex: {}, fbo: {}, keys: {}, bright: null, drawn: false, shown: '', atoll: false, atollFailed: false,
   ready: false, load: null, n: 0, since: 0, px: SKGL_PX, timed: {}, out: false, held: _glLoadHung === 'water' };   // px: canvas px per pixel (_nsWaterPace); n: the contexts lost; held: left off after a load that hung
 try {
-  const v = parseFloat(localStorage.getItem(NS_WATER_WAVES_KEY)); if (v >= 0 && v <= 1) _nsWater.waves = v;
+  const v = parseFloat(localStorage.getItem(NS_WATER_WAVES_KEY)); if (v >= 0 && v <= 1) _nsWater.waves = NS_WAVES.reduce((a, b) => Math.abs(b[0] - v) < Math.abs(a[0] - v) ? b : a)[0];   // the nearest position
 } catch (e) { /* blocked: the defaults */ }
 
 function _nsWaterCan() { return !_nsWater.failed && _glowShown(); }
@@ -467,10 +468,11 @@ function _nsWaterSync() {
   document.getElementById('nightSkyAtollLine').title = S.atollFailed ? 'The atoll was too much for this graphics card; reload the page to try it again' : !on ? 'Atoll needs Water'
     : 'A coral atoll round you on the water: a lagoon with sandy shallows, islets with palms, and a beach to the north. Zoom in there';
   const pill = document.getElementById('nightSkyWavesVal'), inp = document.getElementById('nightSkyWaves');
-  inp.value = String(S.waves);
-  pill.textContent = !_nsWaterMoves() ? 'Off' : S.waves < 0.25 ? 'Calm' : S.waves < 0.75 ? 'Light' : 'Ripples';
-  pill.style.left = (100 * S.waves) + '%';   // over the input's thumb, whatever the pill's width (wider on a phone)
-  pill.style.transform = `translateX(${-100 * S.waves}%)`;
+  const at = NS_WAVES.findIndex(q => q[0] === S.waves), part = at / (NS_WAVES.length - 1);
+  inp.value = String(at); inp.setAttribute('aria-valuetext', NS_WAVES[at][1]);
+  pill.textContent = NS_WAVES[at][1];
+  pill.style.left = (100 * part) + '%';   // over the input's thumb, whatever the pill's width (wider on a phone)
+  pill.style.transform = `translateX(${-100 * part}%)`;
   inp.setAttribute('aria-valuetext', pill.textContent);
 }
 document.getElementById('btnNightSkyWater').addEventListener('click', () => {
@@ -480,7 +482,7 @@ document.getElementById('btnNightSkyWater').addEventListener('click', () => {
   if (nightSkyActive) drawNightSky();
 });
 document.getElementById('nightSkyWaves').addEventListener('input', (e) => {
-  _nsWater.waves = Math.max(0, Math.min(1, parseFloat(e.target.value)));
+  _nsWater.waves = NS_WAVES[Number(e.target.value)][0];
   try { localStorage.setItem(NS_WATER_WAVES_KEY, String(_nsWater.waves)); } catch (err) { /* blocked: this page only */ }
   _nsWaterSync();
   if (nightSkyActive) drawNightSky();
