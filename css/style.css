@@ -3435,6 +3435,7 @@
   #newYearSplash .slow { font-size: 11px; letter-spacing: 0.06em; color: #ffd83c; }
   #newYearSplash .slow:empty { display: none; }
   #newYearSplash .esc { font-size: 11px; letter-spacing: 0.1em; opacity: 0.65; }
+  #nightSkyBonfire { position: absolute; left: 0; top: 0; display: none; z-index: 10; pointer-events: none; }   /* render-nightsky-bonfire.js */
   #nightSkyMeteorCanvas { position: absolute; inset: 0; display: none; z-index: 10; pointer-events: none; }
   /* Display "Meteor showers": a line per active shower, its name and rate */
   #nightSkyMeteorSubrow { flex-direction: column; align-items: stretch; gap: 2px; font-family: var(--mono); font-size: 10px; color: var(--dim); }
