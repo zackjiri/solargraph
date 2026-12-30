@@ -18,7 +18,8 @@
 const NS_WATER_WAVES_KEY = 'solargraphyWaterWaves';
 const NS_WATER_EYE = 3, NS_WATER_STARS = 24, NS_WATER_WIND = 0.7;
 const NS_WATER_TILES = [{ N: 128, L: 131, lo: 3.6, hi: 26, rot: 0.31 }, { N: 128, L: 17.3, lo: 0.52, hi: 3.6, rot: 1.13 }, { N: 256, L: 2.77, lo: 0.03, hi: 0.52, rot: 2.21 }];
-const _nsWater = { on: false, waves: 0.6, t: 50, last: null, failed: false, gl: null, cv: null, progs: null, tex: {}, fbo: {}, keys: {}, bright: null, drawn: false, shown: '', atoll: false, atollFailed: false };
+const _nsWater = { on: false, waves: 0.6, t: 50, last: null, failed: false, gl: null, cv: null, progs: null, tex: {}, fbo: {}, keys: {}, bright: null, drawn: false, shown: '', atoll: false, atollFailed: false,
+  ready: false, load: null, n: 0, since: 0, px: SKGL_PX, timed: {}, out: false, held: _glLoadHung === 'water' };   // px: canvas px per pixel (_nsWaterPace); n: the contexts lost; held: left off after a load that hung
 try {
   const v = parseFloat(localStorage.getItem(NS_WATER_WAVES_KEY)); if (v >= 0 && v <= 1) _nsWater.waves = v;
 } catch (e) { /* blocked: the defaults */ }
@@ -178,16 +179,6 @@ function _nsWaterSpectrum(T, seed) {
   return out;
 }
 
-function _nsWaterProg(src, names) {
-  const gl = _nsWater.gl, sh = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); return s; };
-  const pr = gl.createProgram(), f = sh(gl.FRAGMENT_SHADER, src), u = {};
-  gl.attachShader(pr, sh(gl.VERTEX_SHADER, SKGL_VS)); gl.attachShader(pr, f); gl.linkProgram(pr);
-  if (!gl.getProgramParameter(pr, gl.LINK_STATUS)) throw new Error(gl.getShaderInfoLog(f) || gl.getProgramInfoLog(pr));
-  gl.useProgram(pr);
-  for (let i = 0, n = gl.getProgramParameter(pr, gl.ACTIVE_UNIFORMS); i < n; i++) { const a = gl.getActiveUniform(pr, i).name; u[a.replace('[0]', '')] = gl.getUniformLocation(pr, a); }
-  names.forEach((n, i) => gl.uniform1i(u[n], i));
-  return { pr, u, names };
-}
 function _nsWaterTarget(name) {   // a texture to draw into
   const S = _nsWater, gl = S.gl, f = S.fbo[name] = gl.createFramebuffer();
   gl.bindFramebuffer(gl.FRAMEBUFFER, f);
@@ -198,42 +189,74 @@ function _nsWaterTiles(P) {
   const gl = _nsWater.gl;
   gl.useProgram(P.pr); gl.uniform3fv(P.u.uL, NS_WATER_TILES.map(T => T.L)); gl.uniform3fv(P.u.uRot, NS_WATER_TILES.map(T => T.rot));
 }
+// The context when the water is ready, else null: its loading started, the drawing asked for again
+// once it is in
 function _nsWaterInit() {
   const S = _nsWater;
   if (S.failed) return null;
-  if (S.gl) return S.gl;
-  try {
-    if (!S.cv) {
-      S.cv = document.createElement('canvas');
-      S.cv.addEventListener('webglcontextlost', (e) => { e.preventDefault(); S.gl = null; S.failed = true; if (nightSkyActive) _nightSkyDrawSoon(); });
-      S.cv.addEventListener('webglcontextrestored', () => { S.failed = false; if (nightSkyActive) _nightSkyDrawSoon(); });
-    }
-    const gl = S.cv.getContext('webgl2', { alpha: true, antialias: false, depth: false, stencil: false });
-    if (!gl) throw new Error('no WebGL 2');
-    const full = !!gl.getExtension('EXT_color_buffer_float');
-    if (!full && !gl.getExtension('EXT_color_buffer_half_float')) throw new Error('no float render targets');
-    S.gl = gl;
-    S.progs = { sea: _nsWaterProg(_nsWaterFS(), ['tLut', 'tMoon', 'tMw', 'tW0', 'tW1', 'tW2']),
-      wave: _nsWaterProg(NS_WATER_WAVE_FS, ['tIn']), fft: _nsWaterProg(NS_WATER_FFT_FS, ['tIn']), out: _nsWaterProg(NS_WATER_OUT_FS, ['tIn']) };
-    _nsWaterTiles(S.progs.sea);
-    gl.bindVertexArray(gl.createVertexArray());
-    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
-    S.tex = {}; S.fbo = {}; S.keys = {};
-    const an = gl.getExtension('EXT_texture_filter_anisotropic');
-    NS_WATER_TILES.forEach((T, n) => {
-      _nsWaterTex('spec' + n, gl.RGBA32F, T.N, T.N, gl.RGBA, gl.FLOAT, _nsWaterSpectrum(T, 11 + 101 * n));
-      for (const p of ['a', 'b']) if (!S.tex[p + T.N]) { _nsWaterTex(p + T.N, full ? gl.RG32F : gl.RGBA16F, T.N, T.N, full ? gl.RG : gl.RGBA, gl.FLOAT, null); _nsWaterTarget(p + T.N); }
-      _nsWaterTex('tW' + n, gl.RGBA16F, T.N, T.N, gl.RGBA, gl.FLOAT, null, gl.REPEAT);
-      if (an) gl.texParameterf(gl.TEXTURE_2D, an.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(16, gl.getParameter(an.MAX_TEXTURE_MAX_ANISOTROPY_EXT)));
-      _nsWaterTarget('tW' + n);
-    });
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    for (const n of ['tMoon', 'tMw']) _nsWaterTex(n, gl.RGBA8, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
-  } catch (e) {
-    console.warn('Planetarium: no water, ' + e.message);
-    S.failed = true; S.gl = null;
+  if (!S.ready) _nsWaterLoad();
+  return S.ready ? S.gl : null;
+}
+// A context lost right after something of it came on: the card gave up over the work (Windows resets
+// one that takes about 2 s). The atoll goes first, then the water is drawn coarser, then no water.
+function _nsWaterLost() {
+  const S = _nsWater, soon = !S.ready || performance.now() - S.since < 20000;
+  if (soon) {
+    if (_nsAtollOn()) _nsAtollGiveUp();
+    else if (S.px < 4) S.px *= 2;
+    else S.out = true;
   }
-  return S.gl;
+  Object.assign(S, { n: S.n + 1, gl: null, ready: false, failed: true, load: null, atollLoad: null, thingsLoad: null, progs: null, timed: {} });
+  for (const p of ['water', 'atoll', 'things']) _busySet('night', p, null);
+  if (nightSkyActive) _nightSkyDrawSoon();
+}
+const _nsWaterLive = (n) => () => { if (_nsWater.n !== n) throw new Error('the context was lost'); };
+function _nsWaterLoad() {
+  const S = _nsWater;
+  if (S.load) return S.load;
+  const n = S.n, live = _nsWaterLive(n), of = 4 + NS_WATER_TILES.length, tick = (d) => _busySet('night', 'water', 'PREPARING WATER', d, of);
+  return S.load = (async () => {
+    try {
+      if (!S.cv) {
+        S.cv = document.createElement('canvas');
+        S.cv.addEventListener('webglcontextlost', (e) => { e.preventDefault(); _nsWaterLost(); });
+        S.cv.addEventListener('webglcontextrestored', () => { if (S.out) return; S.failed = false; if (nightSkyActive) _nightSkyDrawSoon(); });
+      }
+      const gl = S.cv.getContext('webgl2', { alpha: true, antialias: false, depth: false, stencil: false });
+      if (!gl) throw new Error('no WebGL 2');
+      const full = !!gl.getExtension('EXT_color_buffer_float');
+      if (!full && !gl.getExtension('EXT_color_buffer_half_float')) throw new Error('no float render targets');
+      _glLoadMark('water');
+      tick(0);
+      const progs = await _glPrograms(gl, SKGL_VS, { sea: [_nsWaterFS(), ['tLut', 'tMoon', 'tMw', 'tW0', 'tW1', 'tW2']],
+        wave: [NS_WATER_WAVE_FS, ['tIn']], fft: [NS_WATER_FFT_FS, ['tIn']], out: [NS_WATER_OUT_FS, ['tIn']] }, live, tick);
+      S.gl = gl; S.progs = progs;
+      _nsWaterTiles(S.progs.sea);
+      gl.bindVertexArray(gl.createVertexArray());
+      gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+      S.tex = {}; S.fbo = {}; S.keys = {};
+      const an = gl.getExtension('EXT_texture_filter_anisotropic');
+      for (const [i, T] of NS_WATER_TILES.entries()) {
+        const spec = _nsWaterSpectrum(T, 11 + 101 * i);
+        await _glPause(); live();
+        _nsWaterTex('spec' + i, gl.RGBA32F, T.N, T.N, gl.RGBA, gl.FLOAT, spec);
+        for (const p of ['a', 'b']) if (!S.tex[p + T.N]) { _nsWaterTex(p + T.N, full ? gl.RG32F : gl.RGBA16F, T.N, T.N, full ? gl.RG : gl.RGBA, gl.FLOAT, null); _nsWaterTarget(p + T.N); }
+        _nsWaterTex('tW' + i, gl.RGBA16F, T.N, T.N, gl.RGBA, gl.FLOAT, null, gl.REPEAT);
+        if (an) gl.texParameterf(gl.TEXTURE_2D, an.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(16, gl.getParameter(an.MAX_TEXTURE_MAX_ANISOTROPY_EXT)));
+        _nsWaterTarget('tW' + i);
+        tick(5 + i);
+      }
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      for (const t of ['tMoon', 'tMw']) _nsWaterTex(t, gl.RGBA8, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
+      S.ready = true; S.since = performance.now(); _glLoadDone();
+    } catch (e) {
+      if (S.n !== n) return;
+      console.warn('Planetarium: no water, ' + e.message);
+      S.failed = true; S.gl = null; _glLoadMark(null);
+    }
+    _busySet('night', 'water', null);
+    if (nightSkyActive) _nightSkyDrawSoon();
+  })();
 }
 // wrap: gl.REPEAT for a filtered texture with mipmaps, left out for a table read by texel
 function _nsWaterTex(name, inner, w, h, fmt, type, data, wrap) {
@@ -282,6 +305,23 @@ function _nsWaterMoonTable(s) {
   }
   return { NA, NE, d: out };
 }
+// Before a program's first drawing: the time it takes at 1/16 of the pixels, less that of the
+// measuring itself. Where a whole picture would take over NS_WATER_SLOW_MS, the water gets coarser
+// pixels (S.px, up to 4 canvas px each) to come near NS_WATER_MS. The best of up to five tries
+// counts, so that a busy moment does not make the water coarse on a fast computer.
+const NS_WATER_SLOW_MS = 200, NS_WATER_MS = 80, NS_WATER_PROBE = 4;
+function _nsWaterPace(u, w, h) {
+  const S = _nsWater, gl = S.gl, W = Math.ceil(w / NS_WATER_PROBE), H = Math.ceil(h / NS_WATER_PROBE), px = new Uint8Array(4);
+  if (S.cv.width < W || S.cv.height < H) return;
+  gl.viewport(0, 0, W, H); gl.uniform1f(u.uPx, NS_WATER_PROBE); gl.uniform1f(u.uH, H);
+  const go = (draw) => { const t = performance.now(); if (draw) gl.drawArrays(gl.TRIANGLES, 0, 3); else gl.clear(gl.COLOR_BUFFER_BIT); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); return performance.now() - t; };
+  go(true);   // the first one also sets the program up
+  const own = Math.min(go(false), go(false));
+  let ms = 1e9;
+  for (let i = 0; i < 5 && ms > NS_WATER_SLOW_MS; i++) ms = Math.min(ms, (go(true) - own) * NS_WATER_PROBE ** 2);
+  if (ms > NS_WATER_SLOW_MS) S.px = Math.max(S.px, Math.min(4, Math.ceil(Math.sqrt(ms / NS_WATER_MS))));
+  S.paceMs = ms;
+}
 // Draws the water into ctx (w x h CSS px), all the way under the sky's edge; true when drawn.
 // land: the atoll's passes over the sky (render-nightsky-atoll.js), true the land, 2 and 3 its things
 function _nsWaterDraw(ctx, layout, w, h, land) {
@@ -289,7 +329,7 @@ function _nsWaterDraw(ctx, layout, w, h, land) {
   // the waves' own time: real seconds while the time plays
   if (land) { /* the same instant */ } else if (_nightSkyAnimActive || _nsFwOn()) { if (S.last !== null) S.t += Math.min(0.1, (now - S.last) / 1000); S.last = now; } else S.last = null;
   const kInv = 1 / (layout.scale * C.FOCAL);
-  S.drawn = false;
+  if (!land) S.drawn = false;
   if (!s || C.camEl - Math.hypot(w, h) / 2 * kInv > 0.02) return false;   // the horizon below the view
   const gl = _nsWaterInit();
   if (!gl) return false;
@@ -320,12 +360,12 @@ function _nsWaterDraw(ctx, layout, w, h, land) {
     _mwLevelWeights(Math.min(_nightSkySkyLimit(), _nightSkyAtmLimitAt([0, 0, 1])), W5);
   }
   const fire = atoll && _nsFwOn();
-  const W = Math.ceil(w / SKGL_PX), Hh = Math.ceil(h / SKGL_PX);
+  let W = Math.ceil(w / S.px), Hh = Math.ceil(h / S.px);
   if (S.cv.width !== W || S.cv.height !== Hh) { S.cv.width = W; S.cv.height = Hh; }
   gl.viewport(0, 0, W, Hh);
   gl.useProgram(P.pr);
   P.names.forEach((n, i) => { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, S.tex[n]); });
-  gl.uniform1f(u.uPx, SKGL_PX); gl.uniform1f(u.uH, Hh); gl.uniform1f(u.uKInv, kInv); gl.uniform2f(u.uAt, layout.cx, layout.cy);
+  gl.uniform1f(u.uPx, S.px); gl.uniform1f(u.uH, Hh); gl.uniform1f(u.uKInv, kInv); gl.uniform2f(u.uAt, layout.cx, layout.cy);
   gl.uniform3fv(u.uRt, C.RIGHT); gl.uniform3fv(u.uUp, C.UP); gl.uniform3fv(u.uFw, C.FWD);
   gl.uniform1f(u.uT, S.t); gl.uniform1f(u.uEye, NS_WATER_EYE); gl.uniform1f(u.uMss, 0.00015 * Math.pow(130, S.waves));   // the slopes' variance
   const sl = Math.hypot(s.sun.v[0], s.sun.v[1]) || 1;
@@ -365,13 +405,21 @@ function _nsWaterDraw(ctx, layout, w, h, land) {
   const A = new Float32Array(4 * NS_WATER_STARS), n = Math.min(NS_WATER_STARS, L.length);
   for (let i = 0; i < n; i++) A.set([..._skyDomeUnitVec(L[i][1].az, L[i][1].el), night * 0.00022 * Math.pow(10, -0.3 * L[i][0])], 4 * i);
   gl.uniform4fv(u.uStar, A); gl.uniform1i(u.uStars, n);
+  if (!(land > 1) && !S.timed[atoll ? (land ? 'land' : 'asea') : 'sea']) {
+    _nsWaterPace(u, w, h); S.timed[atoll ? (land ? 'land' : 'asea') : 'sea'] = true;
+    if (S.gl !== gl) return false;
+    W = Math.ceil(w / S.px); Hh = Math.ceil(h / S.px);
+    if (S.cv.width !== W || S.cv.height !== Hh) { S.cv.width = W; S.cv.height = Hh; }
+    gl.viewport(0, 0, W, Hh); gl.uniform1f(u.uPx, S.px); gl.uniform1f(u.uH, Hh);
+    if (!_nsAtollOn() || land) _glLoadMark(null);   // drawn: the load came to its end
+  }
   if (land > 1) gl.enable(gl.SCISSOR_TEST);
   gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
   gl.drawArrays(gl.TRIANGLES, 0, 3);
   gl.disable(gl.SCISSOR_TEST);
   if (land > 1) return true;
   if (land) _nsAtollThings(ctx, layout, w, h, W, Hh, kInv);
-  ctx.drawImage(S.cv, 0, 0, W * SKGL_PX, Hh * SKGL_PX);
+  ctx.drawImage(S.cv, 0, 0, W * S.px, Hh * S.px);
   return (S.drawn = true);
 }
 
@@ -385,14 +433,14 @@ function _nsWaterSync() {
   const row = document.getElementById('nightSkyWaterRow'), btn = document.getElementById('btnNightSkyWater');
   row.style.display = pl ? '' : 'none';
   btn.disabled = !can; btn.classList.toggle('on', on); btn.setAttribute('aria-checked', String(on));
-  document.getElementById('nightSkyWaterHead').title = S.failed ? 'Water needs WebGL 2, which this browser does not offer'
+  document.getElementById('nightSkyWaterHead').title = S.out ? 'The graphics card gave up over the water' : S.failed ? 'Water needs WebGL 2, which this browser does not offer'
     : !nightSkyAtmosphereOn ? 'Water needs Real world, whose sky it mirrors'
       : !can ? 'Water is drawn in the dark theme only'
         : 'Open water below the horizon in place of the ground, mirroring this sky; the waves move while the time plays';
   document.getElementById('nightSkyWavesLine').style.display = on ? '' : 'none';
   const ab = document.getElementById('btnNightSkyAtoll'), aon = on && _nsAtollOn();
   ab.disabled = !on || S.atollFailed; ab.classList.toggle('on', aon); ab.setAttribute('aria-checked', String(aon));
-  document.getElementById('nightSkyAtollLine').title = S.atollFailed ? 'The graphics card refused the atoll' : !on ? 'Atoll needs Water'
+  document.getElementById('nightSkyAtollLine').title = S.atollFailed ? 'The atoll was too much for this graphics card; reload the page to try it again' : !on ? 'Atoll needs Water'
     : 'A coral atoll round you on the water: a lagoon with sandy shallows, islets with palms, and a beach to the north. Zoom in there';
   const pill = document.getElementById('nightSkyWavesVal'), inp = document.getElementById('nightSkyWaves');
   inp.value = String(S.waves);
@@ -402,6 +450,7 @@ function _nsWaterSync() {
   inp.setAttribute('aria-valuetext', pill.textContent);
 }
 document.getElementById('btnNightSkyWater').addEventListener('click', () => {
+  _nsWater.held = false;
   _nsWater.on = !_nsWater.on;
   _nsWaterSync();
   if (nightSkyActive) drawNightSky();

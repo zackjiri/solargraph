@@ -15,10 +15,14 @@
 // the open water stays.
 const NS_ATOLL_KEY = 'solargraphyAtoll';
 try { _nsWater.atoll = localStorage.getItem(NS_ATOLL_KEY) === '1'; } catch (e) { /* blocked: off */ }
+if (_glLoadHung === 'atoll') { _nsWater.atoll = false; try { localStorage.setItem(NS_ATOLL_KEY, '0'); } catch (e) { /* blocked */ } }   // the last time the page hung over it; the switch brings it back
 function _nsAtollOn() { return _nsWater.atoll && !_nsWater.atollFailed; }
 
 // The ground: the ring, the near islet, their sand and trees, metres (x east, y north)
-const NS_ATOLL_SHAPE = `const vec2 AC = vec2(980.0, -1040.0);
+// uZ is always 0: the long marches start from it, so that a compiler cannot unroll them (Windows' tries to, which takes long)
+const NS_ATOLL_TEX = ['tLut', 'tMoon', 'tMw', 'tProf', 'tPalm', 'tSil', 'tIsle'];   // the land's textures
+const NS_ATOLL_SHAPE = `uniform int uZ;
+const vec2 AC = vec2(980.0, -1040.0);
 float ah(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 float an(vec2 p) { vec2 i = floor(p), f = p - i; f = f * f * (3.0 - 2.0 * f);
   return mix(mix(ah(i), ah(i + vec2(1, 0)), f.x), mix(ah(i + vec2(0, 1)), ah(i + vec2(1, 1)), f.x), f.y); }
@@ -150,7 +154,7 @@ const _nsLandFS = (things) => { const f = _nsWaterFS(true).replace('es', 'es' + 
 float top(vec2 P, float q) { return sand(q) + trees(P, q); }
 float marchN(vec2 er, float sp, float ta, float tb) {
   float t = ta, dt = (tb - ta) / 120.0, z; bool hit = false;
-  for (int i = 0; i < 120; i++, t += dt) { z = uEye + t * sp; if (z > 9.0 && sp > 0.0) break; bool end = z < 0.0; if (end) { dt -= t + uEye / sp; t = -uEye / sp; z = 0.0; } vec4 m = isleT(er * t); if (m.x > 0.0 && z < m.y) { hit = true; break; } if (end) break; }
+  for (int i = uZ; i < 120; i++, t += dt) { z = uEye + t * sp; if (z > 9.0 && sp > 0.0) break; bool end = z < 0.0; if (end) { dt -= t + uEye / sp; t = -uEye / sp; z = 0.0; } vec4 m = isleT(er * t); if (m.x > 0.0 && z < m.y) { hit = true; break; } if (end) break; }
   if (!hit) return -1.0;
   float a = t - dt, e = t;
   for (int i = 0; i < 7; i++) { float m = 0.5 * (a + e); vec4 k = isleT(er * m); if (k.x > 0.0 && uEye + m * sp < k.y) e = m; else a = m; }
@@ -158,7 +162,7 @@ float marchN(vec2 er, float sp, float ta, float tb) {
 }
 float march(vec2 er, float sp, float ta, float tb, int n) {
   float t = ta, dt = (tb - ta) / float(n), z; bool hit = false;
-  for (int i = 0; i < n; i++, t += dt) {
+  for (int i = uZ; i < n; i++, t += dt) {
     z = uEye + t * sp - drop(t); if (z < 0.0) break; if (z > 13.0) { if (sp > 0.0) break; continue; }
     float q = inland(er * t); if (q > 0.0 && z < top(er * t, q)) { hit = true; break; }
   }
@@ -375,17 +379,17 @@ vec4 ppl(vec2 er, float sp, float px, out float t) {
 float thingsSh(vec3 p, vec3 l, vec2 g) {   // the light a point gets past them
   vec3 A = vec3(OS, g.x + 0.9) - p, B = vec3(OC, g.y + 0.5) - p; float ta = max(dot(A, l), 0.0), tb = max(dot(B, l), 0.0);
   if (length(A - l * ta) > 1.2 && length(B - l * tb) > 0.95) return 1.0;   // passes by both
-  float t = 0.04, r = 1.0; for (int i = 0; i < 40; i++) { float h = things(p + l * t, g).x; r = min(r, 0.5 + 0.5 * h / (0.006 + 0.006 * t)); if (r <= 0.0 || t > 14.0) break; t += clamp(h, 0.012, 1.5); }
+  float t = 0.04, r = 1.0; for (int i = uZ; i < 40; i++) { float h = things(p + l * t, g).x; r = min(r, 0.5 + 0.5 * h / (0.006 + 0.006 * t)); if (r <= 0.0 || t > 14.0) break; t += clamp(h, 0.012, 1.5); }
   return smoothstep(0.0, 1.0, max(r, 0.0));
 }
 vec4 thingsHit(vec2 er, float sp, float px) {   // colour, distance (0: none)
   float t = TA, eps = max(0.0015, 0.32 * px * TA); vec2 g = thingsG(), h;
   vec3 dn = normalize(vec3(er, sp)), A = vec3(OS, g.x + 0.9 - uEye), B = vec3(OC, g.y + 0.5 - uEye);
   if (length(cross(dn, A)) > 1.2 && length(cross(dn, B)) > 0.95) return vec4(0.0);
-  for (int i = 0; i < 70; i++) { h = things(vec3(er * t, uEye + t * sp), g); if (h.x < eps) break; t += h.x * 0.9; if (t > TB) return vec4(0.0); }
+  for (int i = uZ; i < 70; i++) { h = things(vec3(er * t, uEye + t * sp), g); if (h.x < eps) break; t += h.x * 0.9; if (t > TB) return vec4(0.0); }
   if (h.x >= eps) return vec4(0.0);
   vec3 p = vec3(er * t, uEye + t * sp), n = vec3(0.0); float ep = max(0.003, eps * 0.7);
-  for (int i = 0; i < 4; i++) { vec3 e = 0.5773 * (2.0 * vec3(((i + 3) >> 1) & 1, (i >> 1) & 1, i & 1) - 1.0); n += e * things(p + e * ep, g).x; }
+  for (int i = uZ; i < 4; i++) { vec3 e = 0.5773 * (2.0 * vec3(((i + 3) >> 1) & 1, (i >> 1) & 1, i & 1) - 1.0); n += e * things(p + e * ep, g).x; }
   n = normalize(n);
   vec2 cq = p.xy - OC; float gr = an(vec2(dot(cq, vec2(-CF.y, CF.x)) * 60.0, (p.z - g.y) * 5.0 + dot(cq, CF) * 4.0));
   float sx = dot(cq, vec2(-CF.y, CF.x)), st = smoothstep(-0.12, 0.12, abs(fract(sx / 0.094) - 0.5) - 0.25);
@@ -502,9 +506,9 @@ void main() {
   for (int k = 0; k < uN; k++) {
     vec2 q = (gl_FragCoord.xy - vec2(nm ? uPW : 0.0, 0.0) + (uN > 1 ? vec2(float(k & 1), float(k >> 1)) * 0.5 - 0.25 : vec2(0.0))) / uPW * 2.1 - vec2(1.05, 0.03);
     vec3 a = vec3(OS + vec2(uVD.y, -uVD.x) * q.x, q.y), p; vec2 h; float y = -1.05;
-    for (int i = 0; i < 170; i++) { p = a + vec3(uVD * y, 0.0); h = things(p, vec2(0.0)); if (h.x < 0.0006 || y > 1.05) break; y += h.x * 0.85; }
+    for (int i = uZ; i < 170; i++) { p = a + vec3(uVD * y, 0.0); h = things(p, vec2(0.0)); if (h.x < 0.0006 || y > 1.05) break; y += h.x * 0.85; }
     if (h.x > 0.003 || y > 1.05) continue;
-    vec3 n = vec3(0.0); for (int i = 0; i < 4; i++) { vec3 e = 0.5773 * (2.0 * vec3(((i + 3) >> 1) & 1, (i >> 1) & 1, i & 1) - 1.0); n += e * things(p + e * 0.0018, vec2(0.0)).x; }
+    vec3 n = vec3(0.0); for (int i = uZ; i < 4; i++) { vec3 e = 0.5773 * (2.0 * vec3(((i + 3) >> 1) & 1, (i >> 1) & 1, i & 1) - 1.0); n += e * things(p + e * 0.0018, vec2(0.0)).x; }
     n = normalize(n); if (!nm) { sum += vec4(sqrt(pplCol(h.y, p, vec2(0.0))), 1.0); continue; }
     float ao = 1.0; for (int i = 1; i <= 3; i++) { float s = 0.018 * float(i * i); ao -= (s - min(things(p + n * s, vec2(0.0)).x / 0.8, s)) * (i == 1 ? 9.0 : i == 2 ? 3.2 : 1.2); }   // darker where parts meet
     sum += vec4(n * 0.5 + 0.5, clamp(ao, 0.25, 1.0));
@@ -521,44 +525,106 @@ void main() {
   float a = gl_FragCoord.x / 4096.0 * 6.283185307; vec2 er = vec2(sin(a), cos(a));
   float b = dot(er, AC), cc = dot(AC, AC), ta = b + sqrt(b * b - cc + 1870.0 * 1870.0), tb = b + sqrt(b * b - cc + 2630.0 * 2630.0), best = -1.0, at = 0.0, fr = 0.0, sr = 0.0;
   if (gl_FragCoord.y > 1.0) { ta = 22.0; tb = 330.0; }
-  for (int i = 0; i < 600; i++) { float t = mix(ta, tb, float(i) / 600.0), q = inland(er * t); if (q <= 0.0) continue;
+  for (int i = uZ; i < 600; i++) { float t = mix(ta, tb, float(i) / 600.0), q = inland(er * t); if (q <= 0.0) continue;
     if (sr == 0.0) sr = t; if (fr == 0.0 && q > 13.0) fr = t;
     float s = (sand(q) + trees(er * t, q) - 3.0 - t * t / 1.46e7) / t; if (s > best) { best = s; at = t; } }
   o = vec4(best, at, fr, sr);
 }`;
 
+// Too much for this computer: off for this page, and remembered as off, so that the next start does not
+// try it again by itself; the switch does
+const NS_ATOLL_WAIT_MS = 60000;
+function _nsAtollGiveUp() {
+  _nsWater.atollFailed = true;
+  try { localStorage.setItem(NS_ATOLL_KEY, '0'); } catch (e) { /* blocked */ }
+  _busyNote('ATOLL OFF: TOO MUCH FOR THIS GRAPHICS CARD');
+}
+// True when the land can be drawn; else its loading is started (in the background, gl-load.js) and the
+// water is drawn without it meanwhile
 function _nsAtollInit() {
-  const S = _nsWater, gl = S.gl;
-  if (S.progs.land) return true;
-  try {
-    const names = ['tLut', 'tMoon', 'tMw', 'tProf', 'tPalm', 'tSil', 'tIsle'], Q = { asea: _nsWaterProg(_nsWaterFS(true), ['tLut', 'tMoon', 'tMw', 'tW0', 'tW1', 'tW2', 'tProf', 'tSil', 'tIsle', 'tFw']),
-      land: _nsWaterProg(_nsLandFS(), names), land2: _nsWaterProg(_nsLandFS(1), names), land3: _nsWaterProg(_nsLandFS(2), [...names, 'tPpl', 'tPplS']),
-      ppl: _nsWaterProg(_nsPplFS(), []), prof: _nsWaterProg(_nsProfFS(), []), isle: _nsWaterProg(_nsIsleFS(), []), palm: _nsWaterProg(_nsPalmFS(), ['tProf']), sil: _nsWaterProg(_nsSilFS(), ['tProf', 'tPalm']) };
-    _nsWaterTiles(Q.asea);
-    _nsWaterTex('tFw', gl.RGBA8, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
-    _nsWaterTex('tProf', gl.RGBA16F, 4096, 2, gl.RGBA, gl.FLOAT, null, gl.REPEAT); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); _nsWaterTarget('tProf');
-    gl.viewport(0, 0, 4096, 2); gl.useProgram(Q.prof.pr); gl.drawArrays(gl.TRIANGLES, 0, 3);
-    const bake = (name, P, W, H, fmt, filter) => {
-      _nsWaterTex(name, fmt, W, H, gl.RGBA, fmt === gl.RGBA8 ? gl.UNSIGNED_BYTE : gl.FLOAT, null, name === 'tSil' ? gl.REPEAT : undefined); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, filter); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filter); _nsWaterTarget(name);
-      gl.viewport(0, 0, W, H); gl.useProgram(P.pr); P.names.forEach((n, i) => { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, S.tex[n]); }); gl.drawArrays(gl.TRIANGLES, 0, 3); gl.activeTexture(gl.TEXTURE0);
-    };
-    bake('tIsle', Q.isle, 2048, 1536, gl.RGBA16F, gl.LINEAR);
-    bake('tPalm', Q.palm, 21, 2450, gl.RGBA16F, gl.NEAREST);
-    bake('tSil', Q.sil, 4096, 128, gl.RGBA8, gl.LINEAR);
-    bake('tPpl', Q.ppl, 256, 128, gl.RGBA8, gl.LINEAR);
-    bake('tPplS', Q.ppl, 1024, 512, gl.RGBA8, gl.LINEAR);
-    bake('tPplB', Q.ppl, 256, 128, gl.RGBA8, gl.LINEAR);
-    S.ppl = { sun: 0, shadow: 180, job: false }; S.pplW = { tPpl: 128, tPplB: 128, tPplS: 512 };
-    S.progs.ppl = Q.ppl; _nsPplBake('tPpl', 128, 26, 4, 0, 128);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    Object.assign(S.progs, Q);
-    return true;
-  } catch (e) {
-    console.warn('Planetarium: no atoll, ' + e.message);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    S.atollFailed = true;
-    return false;
-  }
+  if (_nsWater.progs.land) return true;
+  _nsAtollLoad();
+  return false;
+}
+// The land's programs and its pictures, these in slices with a pause between them; then the
+// telescope and the couple (_nsThingsLoad)
+function _nsAtollLoad() {
+  const S = _nsWater;
+  if (S.atollLoad) return S.atollLoad;
+  const n = S.n, alive = _nsWaterLive(n), N = 12, of = 6 + 1 + 2 * N + 1;
+  let t0 = Infinity;
+  const live = () => { alive(); if (performance.now() - t0 > NS_ATOLL_WAIT_MS) throw new Error('it took too long'); };
+  let done = 0;
+  const tick = () => _busySet('night', 'atoll', 'PREPARING ATOLL', ++done, of);
+  _busySet('night', 'atoll', 'PREPARING ATOLL', 0, of);
+  return S.atollLoad = (async () => {
+    let gl = null;
+    try {
+      await _nsWaterLoad(); live();
+      if (!S.ready) { _busySet('night', 'atoll', null); return; }   // no water, no atoll
+      gl = S.gl;
+      _glLoadMark('atoll'); t0 = performance.now();
+      const Q = await _glPrograms(gl, SKGL_VS, { asea: [_nsWaterFS(true), ['tLut', 'tMoon', 'tMw', 'tW0', 'tW1', 'tW2', 'tProf', 'tSil', 'tIsle', 'tFw']],
+        land: [_nsLandFS(), NS_ATOLL_TEX], prof: [_nsProfFS(), []], isle: [_nsIsleFS(), []], palm: [_nsPalmFS(), ['tProf']], sil: [_nsSilFS(), ['tProf', 'tPalm']] }, live, tick);
+      _nsWaterTiles(Q.asea);
+      _nsWaterTex('tFw', gl.RGBA8, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
+      // P's picture of W x H px in k slices, one a step
+      const bake = async (name, P, W, H, fmt, filter, wrap, k) => {
+        _nsWaterTex(name, fmt, W, H, gl.RGBA, fmt === gl.RGBA8 ? gl.UNSIGNED_BYTE : gl.FLOAT, null, wrap); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, filter); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filter); _nsWaterTarget(name);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        for (let i = 0; i < k; i++) {
+          const x0 = Math.round(W * i / k), x1 = Math.round(W * (i + 1) / k);
+          gl.bindFramebuffer(gl.FRAMEBUFFER, S.fbo[name]); gl.viewport(0, 0, W, H); gl.useProgram(P.pr);
+          P.names.forEach((t, j) => { gl.activeTexture(gl.TEXTURE0 + j); gl.bindTexture(gl.TEXTURE_2D, S.tex[t]); });
+          gl.enable(gl.SCISSOR_TEST); gl.scissor(x0, 0, x1 - x0, H); gl.drawArrays(gl.TRIANGLES, 0, 3); gl.disable(gl.SCISSOR_TEST);
+          gl.activeTexture(gl.TEXTURE0); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.flush();
+          tick();
+          await _glPause(); live();   // the water may be drawn in between
+        }
+      };
+      await bake('tProf', Q.prof, 4096, 2, gl.RGBA16F, gl.LINEAR, gl.REPEAT, 1);
+      await bake('tIsle', Q.isle, 2048, 1536, gl.RGBA16F, gl.LINEAR, undefined, N);
+      await bake('tPalm', Q.palm, 21, 2450, gl.RGBA16F, gl.NEAREST, undefined, 1);
+      await bake('tSil', Q.sil, 4096, 128, gl.RGBA8, gl.LINEAR, gl.REPEAT, N);
+      S.ppl = { sun: 0, shadow: null, job: false };
+      Object.assign(S.progs, Q); S.since = performance.now(); _glLoadDone();
+      _nsThingsLoad();
+    } catch (e) {
+      if (S.n !== n) return;
+      console.warn('Planetarium: no atoll, ' + e.message);
+      if (gl) gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      _nsAtollGiveUp(); _glLoadMark(null);
+    }
+    _busySet('night', 'atoll', null);
+    if (nightSkyActive) _nightSkyDrawSoon();
+  })();
+}
+// The telescope with the chair and the couple: their programs and the couple's pictures. The land is drawn without them until then.
+function _nsThingsLoad() {
+  const S = _nsWater;
+  if (S.thingsLoad) return;
+  const gl = S.gl, n = S.n, live = _nsWaterLive(n), tick = (d) => _busySet('night', 'things', 'PREPARING ATOLL', d, 4);
+  tick(0);
+  S.thingsLoad = (async () => {
+    try {
+      const Q = await _glPrograms(gl, SKGL_VS, { land2: [_nsLandFS(1), NS_ATOLL_TEX], land3: [_nsLandFS(2), [...NS_ATOLL_TEX, 'tPpl', 'tPplS']], ppl: [_nsPplFS(), []] }, live, tick);
+      for (const [name, W] of [['tPpl', 128], ['tPplS', 512], ['tPplB', 128]]) {
+        _nsWaterTex(name, gl.RGBA8, 2 * W, W, gl.RGBA, gl.UNSIGNED_BYTE, null); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR); _nsWaterTarget(name);
+      }
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      S.pplW = { tPpl: 128, tPplB: 128, tPplS: 512 };
+      S.progs.ppl = Q.ppl;
+      for (let i = 0; i < 4; i++) { _nsPplBake('tPpl', 128, 26, 4, 32 * i, 32 * (i + 1)); gl.flush(); await _glPause(); live(); }
+      Object.assign(S.progs, Q); S.since = performance.now();
+    } catch (e) {
+      if (S.n !== n) return;
+      console.warn('Planetarium: the atoll without its telescope and couple, ' + e.message);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      S.thingsFailed = true;
+    }
+    _busySet('night', 'things', null);
+    if (nightSkyActive) _nightSkyDrawSoon();
+  })();
 }
 // What the telescope looks at: the object picked last (or found by the search) until it sets; else
 // the Sun by day and the brightest object above the horizon by night. Its unit vector.
@@ -597,7 +663,7 @@ function _nsPplBake(name, W, az, n, y0, y1) {
 function _nsPplSync(H) {
   const S = _nsWater, q = S.ppl, W = Math.max(128, Math.min(1024, 2 ** Math.ceil(Math.log2(2.4 * H))));
   q.sun = _nightSkySunAzEl(nightSkyYear, nightSkyMonth, nightSkyDay, nightSkyHourUT).az;
-  if (Math.abs(((q.sun - q.shadow) % 360 + 540) % 360 - 180) > (_nightSkyAnimActive ? 2 : 0.3)) { _nsPplBake('tPplS', 256, q.sun, 1, 0, 256); q.shadow = q.sun; }
+  if (q.shadow === null || Math.abs(((q.sun - q.shadow) % 360 + 540) % 360 - 180) > (_nightSkyAnimActive ? 2 : 0.3)) { _nsPplBake('tPplS', 256, q.sun, 1, 0, 256); q.shadow = q.sun; }
   if (W <= S.pplW.tPpl || q.job) return;
   let i = 0; const N = 24, step = () => {
     if (!S.gl || S.ppl !== q) return;   // the card was lost meanwhile
@@ -647,14 +713,15 @@ function _nsAtollThings(ctx, layout, w, h, W, Hh, kInv) {
   for (const [k, pts] of NS_ATOLL_THINGS) {
     let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
     for (const [px, py, pz] of pts) {
-      const l = Math.hypot(px, py, pz), dt = (a) => (a[0] * px + a[1] * py + a[2] * pz) / l, a = dt(C.RIGHT), b = dt(C.UP), th = Math.acos(Math.max(-1, Math.min(1, dt(C.FWD)))), q = th / Math.max(1e-6, Math.sin(th)) / kInv / SKGL_PX;
+      const l = Math.hypot(px, py, pz), dt = (a) => (a[0] * px + a[1] * py + a[2] * pz) / l, a = dt(C.RIGHT), b = dt(C.UP), th = Math.acos(Math.max(-1, Math.min(1, dt(C.FWD)))), q = th / Math.max(1e-6, Math.sin(th)) / kInv / S.px;
       if (th > 2) { x0 = 1e9; x1 = -1e9; break; }
-      const x = layout.cx / SKGL_PX + a * q, y = Hh - layout.cy / SKGL_PX + b * q;
+      const x = layout.cx / S.px + a * q, y = Hh - layout.cy / S.px + b * q;
       x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
     }
     x0 = Math.max(0, Math.floor(x0) - 2); y0 = Math.max(0, Math.floor(y0) - 2); x1 = Math.min(W, Math.ceil(x1) + 2); y1 = Math.min(Hh, Math.ceil(y1) + 2);
     const seen = x1 > x0 && y1 > y0; if (k === 2) S.scopeSeen = seen;
-    if (seen && k === 3) _nsPplSync(1.8 / 134 / kInv / SKGL_PX);
+    if (!S.progs['land' + k]) continue;   // still being prepared
+    if (seen && k === 3) _nsPplSync(1.8 / 134 / kInv / S.px);
     if (seen) { gl.scissor(x0, y0, x1 - x0, y1 - y0); _nsWaterDraw(ctx, layout, w, h, k); }
   }
 }

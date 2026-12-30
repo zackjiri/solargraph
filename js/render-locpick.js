@@ -1192,7 +1192,7 @@ function _locPickDraw() {
   if (V.flat && !_locPickMapOn()) V = _locPickView(w, h);   // no graphics card for the map: the globe
   _locPickMapSync(w, h);
   if (glOn) _locPickIndexSync(w, h, V);
-  else if (!V.flat) ctx.drawImage(_locPickDrawEarth(w, h, res, V), 0, 0);
+  else if (!V.flat && !_locPickGlHold()) ctx.drawImage(_locPickDrawEarth(w, h, res, V), 0, 0);
   ctx.setTransform(res, 0, 0, res, 0, 0);
   if (glOn) _locPickDrawLimb(ctx, V);
   if (!_nsGlobeTex) {

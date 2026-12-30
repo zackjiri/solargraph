@@ -13,15 +13,24 @@ const LP_DIR = 'data/lightpollution/';
 const LP_Q_MIN = 16.0, LP_Q_STEP = 0.05, LP_NODATA = 255;
 const _lp = { index: null, coarse: null, tiles: {}, loading: {}, failed: {} };
 
+// The files asked for since none was under way, for the bar in SELECT and in Night Sky (gl-load.js)
+const _lpWait = { done: 0, of: 0 };
+function _lpBusy(done, of) {
+  const W = _lpWait;
+  W.done += done; W.of += of;
+  if (W.done >= W.of) W.done = W.of = 0;
+  for (const place of ['globe', 'night']) _busySet(place, 'lp', W.of ? 'LOADING LIGHT POLLUTION' : null, W.done, W.of);
+}
 function _lpLoad(file) {
   if (_lp.failed[file]) return Promise.resolve(null);
   if (!_lp.loading[file]) {
+    _lpBusy(0, 1);
     _lp.loading[file] = new Promise((resolve) => {
       const sc = document.createElement('script');
       const own = document.querySelector('script[src*="lp-lookup.js"]');
       sc.src = LP_DIR + file + (own && own.src.indexOf('?') >= 0 ? own.src.slice(own.src.indexOf('?')) : '');
-      sc.onload = () => resolve(true);
-      sc.onerror = () => { _lp.failed[file] = true; resolve(null); };
+      sc.onload = () => { resolve(true); _lpBusy(1, 0); };
+      sc.onerror = () => { _lp.failed[file] = true; resolve(null); _lpBusy(1, 0); };
       document.head.appendChild(sc);
     });
   }

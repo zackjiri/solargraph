@@ -314,7 +314,7 @@ function _nsStarsPaint(now) {
   }
   if (S.maskOn) {
     c.globalCompositeOperation = 'destination-out'; c.globalAlpha = 1;
-    c.drawImage(S.mask, 0, 0, S.mask.width * SKGL_PX, S.mask.height * SKGL_PX);
+    c.drawImage(S.mask, 0, 0, S.mask.width * _nsWater.px, S.mask.height * _nsWater.px);
   }
   return true;
 }

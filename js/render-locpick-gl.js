@@ -20,7 +20,7 @@ const LPGL_SCALES = [1, 0.75, 0.55], LPGL_SLOW_MS = 24, LPGL_PACE_N = 20, LPGL_M
 const LPGL_LAYERS = 96, LPGL_TILE_N = 400;   // the light pollution's tiles: 10° of 1/40° cells
 const LPGL_LP_FINE_PX = 1.6;                 // the tiles once a coarse cell spans this many CSS px
 const LPGL_LABEL_PX = 160000, LPGL_SLICE_MS = 6;
-const _locPickGl = { off: false, on: false, gl: null, failed: false, cv: null, prog: null, u: null, tex: {}, key: null, lutKey: null,
+const _locPickGl = { load: null, n: 0, asked: 0, off: false, on: false, gl: null, failed: false, cv: null, prog: null, u: null, tex: {}, key: null, lutKey: null,
   level: 0, waits: [], tried: 0, settled: false, layers: new Map(), tick: 0, wantKey: null, want: [] };
 // The towns' lights in the night (over the time zones, the Eclipse map's too, and Daylight): the light pollution's coarse grid (0.1°) as a brightness
 // 0 to 1 in one filtered texture with its smaller copies, warm and added over the night's shade, more
@@ -267,44 +267,60 @@ void main() {
   }
   o = vec4(c * edge, edge);
 }`;
+// The context when the program is ready, else null: its loading started in the background (gl-load.js).
+// Meanwhile the disc is left out (_locPickGlHold), after LPGL_HOLD_MS the processor draws it.
+const LPGL_HOLD_MS = 8000;
+function _locPickGlHold() {
+  const S = _locPickGl;
+  return !!S.load && !S.gl && !S.failed && !S.off && performance.now() - S.asked < LPGL_HOLD_MS;
+}
 function _locPickGlInit() {
   const S = _locPickGl;
-  if (S.gl || S.failed) return S.gl;
-  try {
-    if (!S.cv) {
-      const cv = S.cv = document.createElement('canvas');
-      cv.id = 'locPickGl';
-      document.getElementById('locPickCanvas').before(cv);
-      cv.addEventListener('webglcontextlost', (e) => { e.preventDefault(); S.gl = null; S.failed = true; S.on = false; if (_locPick.open) _locPickRequest(); });
-      cv.addEventListener('webglcontextrestored', () => { S.failed = false; if (_locPick.open) _locPickRequest(); });
-    }
-    const gl = S.cv.getContext('webgl2', { alpha: true, antialias: false, depth: false, stencil: false });
-    if (!gl) throw new Error('no WebGL 2');
-    const sh = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); return s; };
-    const pr = gl.createProgram(), vs = sh(gl.VERTEX_SHADER, LPGL_VS), fs = sh(gl.FRAGMENT_SHADER, _locPickGlFS());
-    gl.attachShader(pr, vs); gl.attachShader(pr, fs); gl.linkProgram(pr);
-    if (!gl.getProgramParameter(pr, gl.LINK_STATUS)) throw new Error(gl.getShaderInfoLog(fs) || gl.getProgramInfoLog(pr));
-    gl.useProgram(pr);
-    gl.bindVertexArray(gl.createVertexArray());
-    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
-    S.u = {};
-    for (let i = 0, n = gl.getProgramParameter(pr, gl.ACTIVE_UNIFORMS); i < n; i++) { const a = gl.getActiveUniform(pr, i).name; S.u[a.replace('[0]', '')] = gl.getUniformLocation(pr, a); }
-    // a unit per texture, each with something in it: a sampler of the wrong type fails every draw
-    S.tex = {}; S.units = {};
-    ['tLand', 'tLut', 'tLpRgb', 'tDlPal', 'tDst', 'tDlYear', 'tBase', 'tStarts', 'tTree', 'tLp', 'tLpIdx', 'tLpTiles', 'tLights'].forEach((n, i) => {
-      S.units[n] = i; gl.uniform1i(S.u[n], i);
-      if (n === 'tLpTiles') return;
-      if (i < 5 || n === 'tLights') _locPickGlTex(gl, n, gl.RGBA8, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
-      else _locPickGlTex(gl, n, gl.R8UI, 1, 1, gl.RED_INTEGER, gl.UNSIGNED_BYTE, new Uint8Array(1));
-    });
-    _locPickGlTiles(gl, 1, 1);
-    Object.assign(S, { gl, landOf: null, tzOf: null, lpOf: null, lightsOf: null, lutKey: null, key: null, tilesOn: false, palKey: null, yearKey: null, year: null, dstKey: null });
-    S.layers.clear();
-  } catch (e) {
-    console.warn('Globe: drawn without the graphics card: ' + e.message);
-    S.failed = true; S.gl = null;
-  }
+  if (!S.gl && !S.failed) _locPickGlLoad();
   return S.gl;
+}
+function _locPickGlLoad() {
+  const S = _locPickGl;
+  if (S.load) return;
+  const n = S.n, live = () => { if (S.n !== n) throw new Error('the context was lost'); };
+  S.asked = performance.now();
+  setTimeout(() => { if (!S.gl && _locPick.open) _locPickRequest(); }, LPGL_HOLD_MS + 50);
+  S.load = (async () => {
+    try {
+      if (!S.cv) {
+        const cv = S.cv = document.createElement('canvas');
+        cv.id = 'locPickGl';
+        document.getElementById('locPickCanvas').before(cv);
+        cv.addEventListener('webglcontextlost', (e) => { e.preventDefault(); S.n++; S.load = null; S.gl = null; S.failed = true; S.on = false; _busySet('globe', 'gl', null); if (_locPick.open) _locPickRequest(); });
+        cv.addEventListener('webglcontextrestored', () => { S.failed = false; if (_locPick.open) _locPickRequest(); });
+      }
+      const gl = S.cv.getContext('webgl2', { alpha: true, antialias: false, depth: false, stencil: false });
+      if (!gl) throw new Error('no WebGL 2');
+      _busySet('globe', 'gl', 'PREPARING GLOBE');
+      const TX = ['tLand', 'tLut', 'tLpRgb', 'tDlPal', 'tDst', 'tDlYear', 'tBase', 'tStarts', 'tTree', 'tLp', 'tLpIdx', 'tLpTiles', 'tLights'];
+      const P = (await _glPrograms(gl, LPGL_VS, { globe: [_locPickGlFS(), TX] }, live, null, true)).globe;
+      gl.bindVertexArray(gl.createVertexArray());
+      gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+      S.u = P.u;
+      // a unit per texture, each with something in it: a sampler of the wrong type fails every draw
+      S.tex = {}; S.units = {};
+      TX.forEach((t, i) => {
+        S.units[t] = i;
+        if (t === 'tLpTiles') return;
+        if (i < 5 || t === 'tLights') _locPickGlTex(gl, t, gl.RGBA8, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
+        else _locPickGlTex(gl, t, gl.R8UI, 1, 1, gl.RED_INTEGER, gl.UNSIGNED_BYTE, new Uint8Array(1));
+      });
+      _locPickGlTiles(gl, 1, 1);
+      Object.assign(S, { gl, landOf: null, tzOf: null, lpOf: null, lightsOf: null, lutKey: null, key: null, tilesOn: false, palKey: null, yearKey: null, year: null, dstKey: null });
+      S.layers.clear();
+    } catch (e) {
+      if (S.n !== n) return;
+      console.warn('Globe: drawn without the graphics card: ' + e.message);
+      S.failed = true; S.gl = null;
+    }
+    _busySet('globe', 'gl', null);
+    if (_locPick.open) _locPickRequest();
+  })();
 }
 function _locPickGlTex(gl, name, fmt, w, h, f, type, data, linear) {
   const S = _locPickGl;

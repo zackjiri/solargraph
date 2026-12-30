@@ -4887,6 +4887,7 @@ function drawNightSky() {
   if (typeof _nsMetReadout === 'function') _nsMetReadout();   // render-nightsky-meteors.js
   _nightSkyBortleSyncIfChanged();   // a new Location or its map tile come in: the Bortle scale row follows
   _nsWaterSync();   // render-nightsky-water.js
+  _busySync('night');   // gl-load.js
   _nsFwPrepare();
   _nsStarsBegin();   // render-nightsky-stars.js
   if (nightSkySubmode === 'sungraph') { if (_nsSgActive()) _nsSgDraw(); if (typeof _nsEqChips === 'function') _nsEqChips(); _nsStarsEnd(); return; }   // render-nightsky-sungraph.js
@@ -5063,17 +5064,21 @@ document.getElementById('chkNightSkyBortle').addEventListener('change', (e) => _
 document.getElementById('btnNightSkyBortleDown').addEventListener('click', () => _nightSkyBortleSet(_nightSkySiteSQM().cls - 1));
 document.getElementById('btnNightSkyBortleUp').addEventListener('click', () => _nightSkyBortleSet(_nightSkySiteSQM().cls + 1));
 _nightSkyBortleSyncUI();
-document.getElementById('btnNightSkyAtmosphere').addEventListener('click', () => {
+document.getElementById('btnNightSkyAtmosphere').addEventListener('click', () => _rwSwitch(_nightSkyAtmosphereToggle));   // on once all of it is prepared (gl-load.js)
+function _nightSkyAtmosphereToggle() {
   nightSkyAtmosphereOn = !nightSkyAtmosphereOn;
   const btn = document.getElementById('btnNightSkyAtmosphere');
   btn.classList.toggle('on', nightSkyAtmosphereOn);
   btn.setAttribute('aria-checked', String(nightSkyAtmosphereOn));
-  if (nightSkyAtmosphereOn) _nsWater.on = true;   // Real world comes with its Water (render-nightsky-water.js)
+  if (nightSkyAtmosphereOn) {
+    _nsWater.on = !_nsWater.held;   // Real world comes with its Water (render-nightsky-water.js)
+    if (_glLoadHung && !_rwLoad.told) { _rwLoad.told = true; _busyNote((_glLoadHung === 'atoll' ? 'ATOLL' : 'WATER') + ' LEFT OFF: LAST TIME IT DID NOT FINISH LOADING'); }
+  }
   _nsAtmCache.key = null;
   _nightSkyMagSliderReset();
   _nightSkyBortleSyncUI();
   if (nightSkyActive) drawNightSky();
-});
+}
 // The yellow bar above the time strip while Real world is off where it works (_nightSkyMagControlsOn:
 // Planetarium, flat Sky Map), at any hour, as the Moon's light counts too; a click on its text is a
 // click on the switch, its × hides it for the browser's session (sessionStorage: the tab's, also
@@ -5083,7 +5088,7 @@ var _nightSkyAtmHintClosed = false;
 try { _nightSkyAtmHintClosed = sessionStorage.getItem(NIGHTSKY_ATM_HINT_KEY) === '1'; } catch (e) { /* storage blocked */ }
 function _nightSkyAtmHintSync() {
   const el = document.getElementById('nightSkyAtmHint');
-  const show = !_nightSkyAtmHintClosed && !nightSkyAtmosphereOn && _nightSkyMagControlsOn();
+  const show = !_nightSkyAtmHintClosed && !nightSkyAtmosphereOn && !_rwLoad.on && _nightSkyMagControlsOn();
   if (el.hidden === show) el.hidden = !show;
 }
 document.getElementById('nightSkyAtmHintOn').addEventListener('click', () => document.getElementById('btnNightSkyAtmosphere').click());

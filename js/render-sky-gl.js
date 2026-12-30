@@ -10,10 +10,10 @@
 //    gradients on the 2D canvas.
 //  - The Milky Way: its brightness map as a texture, its five steps weighted in each pixel (one set
 //    of weights, or from the limit's grid with the Moon up, _mwLimitGrid).
-// Without WebGL 2, or while its context is lost, _skyGlGlow and _skyGlMw return null and the
+// Without WebGL 2, while its programs are being prepared (gl-load.js) or its context is lost, _skyGlGlow and _skyGlMw return null and the
 // processor draws (also with _skyGl.off = true, for comparison).
 const SKGL_PX = 1;
-const _skyGl = { off: false, failed: false, gl: null, cv: null, progs: null, tex: {}, keys: {} };
+const _skyGl = { off: false, failed: false, gl: null, cv: null, progs: null, tex: {}, keys: {}, load: null, n: 0 };   // n: the contexts lost
 
 const SKGL_VS = `#version 300 es
 void main() { gl_Position = vec4(gl_VertexID == 1 ? 3.0 : -1.0, gl_VertexID == 2 ? 3.0 : -1.0, 0.0, 1.0); }`;
@@ -93,39 +93,42 @@ void main() {
   o = vec4(uRgb * a, a);
 }`;
 
+// The context when the programs are ready, else null: their loading started (gl-load.js), the
+// processor draws meanwhile and the drawing is asked for again once they are in
 function _skyGlInit() {
   const S = _skyGl;
   if (S.off || S.failed) return null;
-  if (S.gl) return S.gl;
-  try {
-    if (!S.cv) {
-      S.cv = document.createElement('canvas');
-      S.cv.addEventListener('webglcontextlost', (e) => { e.preventDefault(); S.gl = null; S.failed = true; if (nightSkyActive) _nightSkyDrawSoon(); });
-      S.cv.addEventListener('webglcontextrestored', () => { S.failed = false; if (nightSkyActive) _nightSkyDrawSoon(); });
-    }
-    const gl = S.cv.getContext('webgl2', { alpha: true, antialias: false, depth: false, stencil: false });
-    if (!gl) throw new Error('no WebGL 2');
-    const sh = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); return s; };
-    const make = (src, names) => {
-      const pr = gl.createProgram(), fs = sh(gl.FRAGMENT_SHADER, src), u = {};
-      gl.attachShader(pr, sh(gl.VERTEX_SHADER, SKGL_VS)); gl.attachShader(pr, fs); gl.linkProgram(pr);
-      if (!gl.getProgramParameter(pr, gl.LINK_STATUS)) throw new Error(gl.getShaderInfoLog(fs) || gl.getProgramInfoLog(pr));
-      gl.useProgram(pr);
-      for (let i = 0, n = gl.getProgramParameter(pr, gl.ACTIVE_UNIFORMS); i < n; i++) { const a = gl.getActiveUniform(pr, i).name; u[a.replace('[0]', '')] = gl.getUniformLocation(pr, a); }
-      names.forEach((n, i) => gl.uniform1i(u[n], i));
-      return { pr, u, names };
-    };
-    S.progs = { glow: make(_skyGlGlowFS(), ['tLut', 'tMoon']), mw: make(_skyGlMwFS(), ['tMw', 'tExt', 'tLimit']) };
-    gl.bindVertexArray(gl.createVertexArray());
-    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
-    S.tex = {}; S.keys = {};
-    S.gl = gl;
-    for (const n of ['tMoon', 'tLimit']) _skyGlTex(n, gl.RG32F, 1, 1, gl.RG, gl.FLOAT, new Float32Array(2));
-  } catch (e) {
-    console.warn('Planetarium: the sky drawn without the graphics card: ' + e.message);
-    S.failed = true; S.gl = null;
-  }
+  if (!S.gl) _skyGlLoad();
   return S.gl;
+}
+function _skyGlLoad() {
+  const S = _skyGl;
+  if (S.load) return;
+  const n = S.n, live = () => { if (S.n !== n) throw new Error('the context was lost'); };
+  S.load = (async () => {
+    try {
+      if (!S.cv) {
+        S.cv = document.createElement('canvas');
+        S.cv.addEventListener('webglcontextlost', (e) => { e.preventDefault(); S.n++; S.load = null; S.gl = null; S.failed = true; _busySet('night', 'sky', null); if (nightSkyActive) _nightSkyDrawSoon(); });
+        S.cv.addEventListener('webglcontextrestored', () => { S.failed = false; if (nightSkyActive) _nightSkyDrawSoon(); });
+      }
+      const gl = S.cv.getContext('webgl2', { alpha: true, antialias: false, depth: false, stencil: false });
+      if (!gl) throw new Error('no WebGL 2');
+      _busySet('night', 'sky', 'PREPARING SKY', 0, 2);
+      const progs = await _glPrograms(gl, SKGL_VS, { glow: [_skyGlGlowFS(), ['tLut', 'tMoon']], mw: [_skyGlMwFS(), ['tMw', 'tExt', 'tLimit']] }, live, (d, of) => _busySet('night', 'sky', 'PREPARING SKY', d, of));
+      gl.bindVertexArray(gl.createVertexArray());
+      gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+      S.progs = progs; S.tex = {}; S.keys = {};
+      S.gl = gl;
+      for (const t of ['tMoon', 'tLimit']) _skyGlTex(t, gl.RG32F, 1, 1, gl.RG, gl.FLOAT, new Float32Array(2));
+    } catch (e) {
+      if (S.n !== n) return;
+      console.warn('Planetarium: the sky drawn without the graphics card: ' + e.message);
+      S.failed = true; S.gl = null;
+    }
+    _busySet('night', 'sky', null);
+    if (nightSkyActive) _nightSkyDrawSoon();
+  })();
 }
 function _skyGlTex(name, inner, w, h, fmt, type, data) {
   const S = _skyGl, gl = S.gl;

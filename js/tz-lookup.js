@@ -25,6 +25,7 @@ function _tzDecode(b64, Type) {
 function _tzLoad() {
   if (_tzGrid.data) return Promise.resolve(_tzGrid.data);
   if (!_tzGrid.loading) {
+    _busySet('globe', 'tz', 'LOADING TIME ZONES');   // gl-load.js
     _tzGrid.loading = new Promise((resolve) => {
       const sc = document.createElement('script');
       const own = document.querySelector('script[src*="tz-lookup.js"]');
@@ -35,8 +36,9 @@ function _tzLoad() {
           base: _tzDecode(g.base, Uint16Array), starts: _tzDecode(g.starts, Uint32Array), tree: _tzDecode(g.tree, Uint16Array),
         }) : null;
         resolve(_tzGrid.data);
+        _busySet('globe', 'tz', null);
       };
-      sc.onerror = () => { _tzGrid.loading = null; resolve(null); };
+      sc.onerror = () => { _tzGrid.loading = null; resolve(null); _busySet('globe', 'tz', null); };
       document.head.appendChild(sc);
     });
   }
