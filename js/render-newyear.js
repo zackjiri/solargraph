@@ -27,7 +27,7 @@ const NYR_FW_SIZE = { top: 0.46, side: 0.25 };   // the bursts as seen, from the
 const NYR_PAIR = { az: 26, el: -0.75, x: 0.24, y: 0.7, from: 18, to: 31.5, zoom: 17, end: 37 };   // the couple, its place in the view, seconds of the show; on to the largest zoom till the end
 const NYR_MET = { t: 32.6, T: 1.3, light: 0.85, from: [26.3, 2.3], to: [29.2, 1.2] };   // the meteor: s of the show, how long, how bright, its way (az, el)
 const NYR_END = 38;                               // seconds after the midnight
-const NYR_WAIT_MS = 90000;                       // the longest wait for the Atoll and its things
+const NYR_WAIT_MS = 900000;                      // the longest wait for the Atoll and its things: a slow computer says so (_nysTick), Escape ends it
 const _nyr = { on: false, n: 0, step: null, cap: Infinity, cv: null, figs: {}, was: null, met: false, lock: null, wake: null };
 
 const _nyrGo = (t, a, b) => { const u = Math.max(0, Math.min(1, (t - a) / (b - a))); return u * u * (3 - 2 * u); };   // sets off sooner than _nyrEase
@@ -110,6 +110,7 @@ async function _nyrStart() {
     requestAnimationFrame(spin);
     const W = _nsWater;
     await until(() => !nightSkyAtmosphereOn ? !_rwLoad.on : W.failed || W.held || W.atollFailed || (W.progs && W.progs.land && W.progs.obj2 && W.progs.obj3), NYR_WAIT_MS);
+    if (W.atollFailed) _busyNote(NS_ATOLL_OFF);   // told already under the eclipse, where it was not seen
     _nyr.cap = midnight - 10 / 86400;   // the time played waits there for the countdown: a slow frame at 300x must not jump over it
     let d = ((turn() - sun) % 360 + 360) % 360 - 360;   // still to turn, to the right as so far
     if (d > -30) d -= 360;

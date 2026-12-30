@@ -22,11 +22,16 @@ function _nsAtollOn() { return _nsWater.atoll && !_nsWater.atollFailed; }
 // uZ is always 0: loops start from it, so that a compiler cannot unroll them. On Windows the shaders go
 // through Direct3D's compiler, which puts every function in place of its call and is slow with branches
 // inside loops: hence one call of the big functions (landCol, palms) and a loop's body as a function.
-const NS_ATOLL_TEX = ['tLut', 'tMoon', 'tMw', 'tProf', 'tPalm', 'tSil', 'tIsle', 'tRing', 'tRise'];   // the land's textures
+const NS_ATOLL_TEX = ['tLut', 'tMoon', 'tMw', 'tProf', 'tPalm', 'tSil', 'tIsle', 'tRing', 'tRise', 'tNz'];   // the land's textures
+// Smooth noise: worked out, for the maps and the couple's picture; or read from a table of the same
+// numbers (tNz, 512 x 512, then it repeats), for the colours: a tenth of the work, and of the compiling
+const NS_AN = `float an(vec2 p) { vec2 i = floor(p), f = p - i; f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(ah(i), ah(i + vec2(1, 0)), f.x), mix(ah(i + vec2(0, 1)), ah(i + vec2(1, 1)), f.x), f.y); }`;
+const NS_AN_TX = `uniform sampler2D tNz;
+float an(vec2 p) { vec2 i = floor(p), f = p - i; f = f * f * (3.0 - 2.0 * f); return textureLod(tNz, (i + f + 256.5) / 512.0, 0.0).r; }`;
 const NS_ATOLL_SHAPE = `const vec2 AC = vec2(980.0, -1040.0);
 float ah(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
-float an(vec2 p) { vec2 i = floor(p), f = p - i; f = f * f * (3.0 - 2.0 * f);
-  return mix(mix(ah(i), ah(i + vec2(1, 0)), f.x), mix(ah(i + vec2(0, 1)), ah(i + vec2(1, 1)), f.x), f.y); }
+${NS_AN}
 vec2 ring(vec2 P) {   // from the rim's middle (+ outside), the land's half-width there
   vec2 q = P - AC; float r = length(q); vec2 u = q / max(r, 1.0);
   float R = 2200.0 + 420.0 * (an(u * 1.7 + 5.0) - 0.5) + 150.0 * (an(u * 6.0 + 9.0) - 0.5);
@@ -45,10 +50,9 @@ float isle(vec2 P) {
   return q + 9.0 * (an(P * 0.045 + 2.0) - 0.5) + 2.2 * (an(P * 0.21) - 0.5) - 300.0 * smoothstep(230.0, 370.0, length(P));
 }
 float inlandR(vec2 P, out vec2 g) { g = vec2(-1e4, 0.0); if (dot(P, P) < 1.4e5) return isle(P); g = ring(P); return max(g.y - abs(g.x) + 16.0 * (an(P * 0.021) - 0.5) + 5.0 * (an(P * 0.09) - 0.5), -1e4); }   // g: ring(P); near the viewer only that it is inside
-float inland(vec2 P) { vec2 g; return inlandR(P, g); }
 float sand(float q) { return q <= 0.0 ? 0.0 : 1.9 * (1.0 - exp(-q * 0.055)); }
-float groundR(vec2 P, out vec2 g) {   // height of the sand, below 0 the bottom; g as inlandR's
-  float q = inlandR(P, g); if (q > 0.0) return sand(q);
+float ground(vec2 P, float q, vec2 g) {   // height of the sand, below 0 the bottom; q, g: inlandR's
+  if (q > 0.0) return sand(q);
   float d = -q, z = 1.15 * (1.0 - exp(-d / 26.0));
   if (dot(P, P) < 1.4e5) {   // the near islet's sand runs far out under the water, with bars on it, and ends in a slope
     float e = d + 16.0 * (an(P * 0.028 + 6.0) - 0.5) + 7.0 * (an(P * 0.11 + 1.0) - 0.5), bar = an(vec2(P.x * 0.035 + 0.5 * an(P * 0.05), P.y * 0.13));
@@ -58,7 +62,6 @@ float groundR(vec2 P, out vec2 g) {   // height of the sand, below 0 the bottom;
   if (d < 400.0 && dot(P, P) > 1.4e5 && g.x > 0.0) return -(z + 45.0 * smoothstep(110.0, 230.0, d));
   return -(z + smoothstep(50.0, 420.0, d) * (1.6 + 6.5 * smoothstep(0.36, 0.74, 0.7 * an(P * 0.0042 + 3.0) + 0.3 * an(P * 0.013))));
 }
-float ground(vec2 P) { vec2 g; return groundR(P, g); }
 float trees(vec2 P, float q) {   // the canopy over the sand
   float v = smoothstep(9.0, 20.0, q + 7.0 * (an(P * 0.13) - 0.5));
   if (v <= 0.0) return 0.0;
@@ -77,7 +80,12 @@ const NS_RING_H = 256;
 const _nsRingW = () => Math.min(8192, _nsWater.gl.getParameter(_nsWater.gl.MAX_TEXTURE_SIZE));
 const NS_RING_SPAN = `vec2 ringSpan(vec2 er) { float b = dot(er, AC); return b + sqrt(b * b - dot(AC, AC) + vec2(1870.0 * 1870.0, 2630.0 * 2630.0)); }
 `;
-const NS_ATOLL_WORLD = NS_ATOLL_SHAPE + `uniform sampler2D tProf; uniform vec3 uAmb, uSunL, uMoonL;
+// tBed: the bottom round the whole atoll, NS_BED_N texels over NS_BED_M metres: its height, and how far
+// outside the ring's edge (for the breakers). The near islet's own map (tIsle) is finer.
+const NS_BED_N = 2048, NS_BED_M = 5800;
+const NS_BED_AT = `vec2 bedAt(vec2 P) { return (P - AC) / ${NS_BED_M}.0 + 0.5; }
+`;
+const NS_ATOLL_WORLD = NS_ATOLL_SHAPE.replace(NS_AN, NS_AN_TX) + NS_BED_AT + `uniform sampler2D tProf; uniform vec3 uAmb, uSunL, uMoonL;
 vec3 landTint() { return vec3(0.045, 0.075, 0.025) * (uAmb + 0.35 * uSunL + 0.35 * uMoonL); }
 // how far the islets hide the sky in the direction r, seen from R metres out towards them
 float hid1(vec4 p, float el, float R) {
@@ -92,9 +100,9 @@ float hidRow(float x, float el, float R, int row) {
 float drop(float t) { return t * t / 1.46e7; }
 // coconut palms: a ray at height a + b t over the distance t; row 0 the ring's, 1 the near islet's.
 // (crown 1, trunk 0, nut 0.5; distance; tone; 1 where one stands)
-uniform sampler2D tPalm, tSil, tIsle; uniform vec2 uSway;   // uSway: how far the crowns swing, m, the near islet's and the ring's (_nsSway)
+uniform sampler2D tPalm, tSil, tIsle, tBed; uniform vec2 uSway;   // uSway: how far the crowns swing, m, the near islet's and the ring's (_nsSway)
 vec4 isleT(vec2 P) { vec2 q = (P - vec2(-210.0, -60.0)) / vec2(360.0, 300.0); return any(greaterThan(abs(q - 0.5), vec2(0.498))) ? vec4(-1e4, 0.0, 0.0, 0.0) : textureLod(tIsle, q, 0.0); }
-float groundT(vec2 P, out vec2 g) { vec4 m = isleT(P); g = vec2(-1e4, 0.0); return m.x > -999.0 ? m.a : groundR(P, g); }
+float groundT(vec2 P, out float od) { vec4 m = isleT(P); vec2 b = textureLod(tBed, bedAt(P), 0.0).rg; od = b.g; return m.x > -999.0 ? m.a : b.r; }   // od: outside the ring's edge
 // one palm, the j-th from the ray's own cell. A function, left with return: with continue in a loop round
 // another loop, a Windows computer (Direct3D, AMD) dropped the cells after it, and the palms came out cut
 void palm1(int j, int i0, int Ni, float N, float x, int dp, bool nr, int nf, float a, float b, float px, inout vec4 best, inout float key) {
@@ -142,9 +150,9 @@ float hid(vec3 r, float R) {
 const NS_ATOLL_BED = `  // the light coming up through the water: from the sandy bottom through its depth, and from the water itself
   float tilt = dot(sl, vec2(0.8, 0.6)) / sqrt(uMss + 1e-5), Dp = 0.02, D2 = 0.02;
   float st = sqrt(max(1.0 - V.z * V.z, 0.0)) / 1.33, ct = sqrt(1.0 - st * st), foot = px * sl2 / uEye;
-  vec2 Pb = P, rg = vec2(-1e4, 0.0);
+  vec2 Pb = P; float od = -1e4;
   for (int i = 0; i < 2; i++) {   // the depth under the surface, then where the bent ray meets the bottom; in a loop for one call of groundT
-    vec2 g1; float D1 = max(-groundT(Pb, g1), 0.02); if (i == 0) { Dp = D1; rg = g1; Pb = P + er * Dp * st / ct - sl * Dp * 0.4; } else D2 = D1;
+    float o1, D1 = max(-groundT(Pb, o1), 0.02); if (i == 0) { Dp = D1; od = o1; Pb = P + er * Dp * st / ct - sl * Dp * 0.4; } else D2 = D1;
   }
   float near = exp(-foot * 1.5), nite = smoothstep(0.0, 0.01, uMoonL.g);
   float co = 0.5 * an(Pb * 0.075 + 11.0) + 0.5 * an(Pb * 0.24 + 3.0) + 0.25 * (an(Pb * 1.3) - 0.5) * near;
@@ -160,14 +168,14 @@ const NS_ATOLL_BED = `  // the light coming up through the water: from the sandy
   vec3 lt = landTint();
 `;
 const NS_ATOLL_FOAM = `  // foam: the ocean breaking on the outer reef, a thin line on the beaches
-  float od = abs(rg.x) - rg.y;
-  float fo = rg.x > 0.0 ? smoothstep(95.0, 130.0, od) * (1.0 - smoothstep(160.0, 215.0, od)) * smoothstep(0.42, 0.62, an(vec2(dot(P, vec2(0.02, 0.013)), od * 0.05 + uT * 0.12)) * 0.6 + 0.4 * an(P * 0.11 + uT * 0.2)) : 0.0;
+  float fo = od > 0.0 ? smoothstep(95.0, 130.0, od) * (1.0 - smoothstep(160.0, 215.0, od)) * smoothstep(0.42, 0.62, an(vec2(dot(P, vec2(0.02, 0.013)), od * 0.05 + uT * 0.12)) * 0.6 + 0.4 * an(P * 0.11 + uT * 0.2)) : 0.0;
   fo = max(fo, 0.6 * (1.0 - smoothstep(0.03, 0.16, Dp + 0.05 * sin(uT * 0.8 + an(P * 0.05) * 9.0))));
   c = mix(c, vec3(0.8) * (uAmb + (0.06 + 0.74 * smoothstep(0.0, 0.45, uSunV.z)) * uSunL + uMoonL), fo * 0.85);
 `;
 // Shared by the land and the things on it: the looks into a pixel, and their sum as the screen shows it
-const NS_ATOLL_PIXEL = `ivec2 looks(vec2 at, out vec2 p0, out float px) {   // at: the pixel's middle; 2 x 3 looks at most
-  p0 = vec2(at.x, uH - at.y) * uPx; px = uKInv * uPx; int nx = px > 4e-4 ? 2 : 1, ny = px > 1.2e-3 ? 3 : px > 4e-4 ? 2 : 1;
+const NS_ATOLL_PIXEL = `uniform int uLite;   // 1: a slow graphics card, fewer looks (_nsWaterPace)
+ivec2 looks(vec2 at, out vec2 p0, out float px) {   // at: the pixel's middle; 2 x 3 looks at most
+  p0 = vec2(at.x, uH - at.y) * uPx; px = uKInv * uPx; int nx = px > 4e-4 ? 2 : 1, ny = px > 1.2e-3 ? 3 : px > 4e-4 ? 2 : 1; if (uLite == 1) { nx = 1; ny = min(ny, 2); }
 #ifdef THINGS
   if (uFine > 0) { vec2 s = vec2(p0.x - uAt.x, uAt.y - p0.y) * uKInv; float th = length(s); vec3 d = normalize((th > 1e-6 ? sin(th) / th : 1.0) * (s.x * uRt + s.y * uUp) + cos(th) * uFw);
     if (px < 1.5e-3 && dot(d, normalize(vec3(uFine == 2 ? mix(TS, TC, 0.5) : mix(OS, OC, 0.5), -1.9))) > (uFine == 2 ? 0.9986 : 0.99985)) { nx = max(nx, 2); ny = max(ny, px < 2e-4 ? 2 : 3); } }   // finer about the telescope
@@ -418,10 +426,14 @@ vec4 thingsHit(vec2 er, float sp, float px) {   // colour, distance (0: none)
   float t = TA, eps = max(0.0015, 0.32 * px * TA); vec2 g = thingsG(), h;
   vec3 dn = normalize(vec3(er, sp)), A = vec3(OS, g.x + 0.9 - uEye), B = vec3(OC, g.y + 0.5 - uEye);
   if (length(cross(dn, A)) > 1.2 && length(cross(dn, B)) > 0.95) return vec4(0.0);
-  for (int i = uZ; i < 70; i++) { h = things(vec3(er * t, uEye + t * sp), g); if (h.x < eps) break; t += h.x * 0.9; if (t > TB) return vec4(0.0); }
-  if (h.x >= eps) return vec4(0.0);
-  vec3 p = vec3(er * t, uEye + t * sp), n = vec3(0.0); float ep = max(0.003, eps * 0.7);
-  for (int i = uZ; i < 4; i++) { vec3 e = 0.5773 * (2.0 * vec3(((i + 3) >> 1) & 1, (i >> 1) & 1, i & 1) - 1.0); n += e * things(p + e * ep, g).x; }
+  // along the ray to them, then the normal by four looks round the point: one loop for one call of things
+  vec3 p, n = vec3(0.0); float ep = max(0.003, eps * 0.7); int k = -1;
+  for (int i = uZ; i < 74; i++) {
+    vec3 e = 0.5773 * (2.0 * vec3(((k + 3) >> 1) & 1, (k >> 1) & 1, k & 1) - 1.0), q = k < 0 ? vec3(er * t, uEye + t * sp) : p + e * ep; vec2 v = things(q, g);
+    if (k < 0) { h = v; if (v.x < eps) { p = q; k = 0; } else { t += v.x * 0.9; if (t > TB || i > 69) return vec4(0.0); } }
+    else { n += e * v.x; if (++k > 3) break; }
+  }
+  if (k < 4) return vec4(0.0);
   n = normalize(n);
   vec2 cq = p.xy - OC; float gr = an(vec2(dot(cq, vec2(-CF.y, CF.x)) * 60.0, (p.z - g.y) * 5.0 + dot(cq, CF) * 4.0));
   float sx = dot(cq, vec2(-CF.y, CF.x)), st = smoothstep(-0.12, 0.12, abs(fract(sx / 0.094) - 0.5) - 0.25);
@@ -553,15 +565,19 @@ void main() {
   for (int k = uZ; k < n.x * n.y; k++) look(p0 + (vec2((float(k % n.x) + 0.5) / float(n.x), (float(k / n.x) + 0.5) / float(n.y)) - 0.5) * uPx, px, sum);
   o = shown(sum, n);
 }`; };
-// Once: the near islet's map, its and the ring's palms, and the near palms' outline for the reflections
-const _nsIsleFS = () => `#version 300 es
-precision highp float; out vec4 o; uniform int uZ;
-${NS_ATOLL_SHAPE}
-void main() { vec2 P = vec2(-210.0, -60.0) + gl_FragCoord.xy / vec2(2048.0, 1536.0) * vec2(360.0, 300.0); float q = isle(P), g = sand(q), v = q > 0.0 ? trees(P, q) : 0.0; o = vec4(q, g + v, v, ground(P)); }`;
-const _nsRingFS = () => `#version 300 es
-precision highp float; out vec4 o; uniform int uZ;
+// Once: the maps, the palms of the near islet and the ring, and the near palms' outline for the reflections
+// uMap 0: the near islet (tIsle); 1: the ring (tRing); 2: the bottom (tBed); 3: the noise's table (tNz).
+// One program for all, as each needs the whole shape of the atoll, which is long to compile
+const _nsMapsFS = () => `#version 300 es
+precision highp float; out vec4 o; uniform int uZ, uMap;
 ${NS_ATOLL_SHAPE}${NS_RING_SPAN}
-void main() { float a = gl_FragCoord.x / ${_nsRingW()}.0 * 6.283185307; vec2 er = vec2(sin(a), cos(a)), s = ringSpan(er), P = er * mix(s.x, s.y, (gl_FragCoord.y - 0.5) / ${NS_RING_H - 1}.0); float q = inland(P); o = vec4(max(q, -1e3), q > 0.0 ? trees(P, q) : 0.0, 0.0, 1.0); }`;
+void main() {
+  vec2 c = gl_FragCoord.xy, P, g; if (uMap == 3) { o = vec4(ah(floor(c) - 256.0)); return; }
+  float a = c.x / ${_nsRingW()}.0 * 6.283185307; vec2 er = vec2(sin(a), cos(a)), s = ringSpan(er);
+  P = uMap == 0 ? vec2(-210.0, -60.0) + c / vec2(2048.0, 1536.0) * vec2(360.0, 300.0) : uMap == 1 ? er * mix(s.x, s.y, (c.y - 0.5) / ${NS_RING_H - 1}.0) : AC + (c / ${NS_BED_N}.0 - 0.5) * ${NS_BED_M}.0;
+  float q = inlandR(P, g), v = q > 0.0 && uMap < 2 ? trees(P, q) : 0.0, z = ground(P, q, g);
+  o = uMap == 0 ? vec4(q, sand(q) + v, v, z) : uMap == 1 ? vec4(max(q, -1e3), v, 0.0, 1.0) : vec4(z, g.x > 0.0 ? abs(g.x) - g.y : -1e4, 0.0, 1.0);
+}`;
 const _nsRiseFS = () => `#version 300 es
 precision highp float; precision highp sampler2D; out vec4 o; uniform int uZ; uniform sampler2D tRing;
 ${NS_ATOLL_SHAPE}${NS_RING_SPAN}
@@ -571,7 +587,7 @@ void main() {   // off the land a little under the water, so that the shore's ed
   o = vec4(best, 0.0, 0.0, 1.0);
 }`;
 const _nsPalmFS = () => `#version 300 es
-precision highp float; precision highp sampler2D; out vec4 o; uniform int uZ; uniform sampler2D tProf;
+precision highp float; precision highp sampler2D; out vec4 o; uniform int uZ; uniform sampler2D tProf, tIsle;
 ${NS_ATOLL_SHAPE}
 void main() {
   int c = int(gl_FragCoord.x), l = int(gl_FragCoord.y); bool nr = l < 650; if (!nr) l -= 650;
@@ -580,7 +596,7 @@ void main() {
   if (h1 < (nr ? 0.38 + 0.03 * dp : 0.30 + 0.45 * an(vec2(i * 0.07, 4.0)))) return;   // in groups
   float of = 0.15 + 0.7 * h2, a = (i + of) / N, t = texelFetch(tProf, ivec2(int(a * 4096.0) & 4095, nr ? 1 : 0), 0).z; if (t < 1.0) return;
   t += nr ? h3 * 9.0 - 5.0 + 11.0 * dp : h3 * 14.0 - 4.0 + 14.0 * dp;
-  float g = nr ? isle(vec2(sin(a * 6.283185307), cos(a * 6.283185307)) * t) : 14.0; if (g < 7.0) return;
+  float g = 14.0; if (nr) { vec2 q = (vec2(sin(a * 6.283185307), cos(a * 6.283185307)) * t - vec2(-210.0, -60.0)) / vec2(360.0, 300.0); g = any(greaterThan(abs(q - 0.5), vec2(0.498))) ? -1.0 : textureLod(tIsle, q, 0.0).x; } if (g < 7.0) return;
   if (c == 0) { o = vec4(of, t, 7.5 + 7.0 * h3, (h2 - 0.5) * 7.0); return; }
   if (c == 1) { o = vec4(h1, h2, sand(g) - 0.1, 1.0); return; }
   float f = float(c - 2), nf = nr ? 19.0 : 12.0, hf = ah(vec2(k, 30.0 + f)), hg = ah(vec2(k, 60.0 + f)), az = 2.4 * f + 0.8 * hf, el = mix(1.25, -0.5, (f + hg) / nf), L = 3.5 + 1.2 * hf, cx = sin(az) * cos(el) * L;
@@ -588,7 +604,7 @@ void main() {
   o = vec4(cx, sin(el) * L, (0.45 + 0.3 * hg) * L, -cos(az) * cos(el));
 }`;
 // The couple as they stand now, 2 mm a texel (_nsPplSync)
-const _nsPplFS = () => { const f = _nsLandFS(2); return f.slice(0, f.lastIndexOf('void main() {')) + `
+const _nsPplFS = () => { const f = _nsLandFS(2).replace(NS_AN_TX, NS_AN); return f.slice(0, f.lastIndexOf('void main() {')) + `
 uniform float uPW; uniform int uN;   // texels across one half, looks into each
 void look(int k, bool nm, inout vec4 sum) {
     vec2 q = (gl_FragCoord.xy - vec2(nm ? uPW : 0.0, 0.0) + (uN > 1 ? vec2(float(k & 1), float(k >> 1)) * 0.5 - 0.25 : vec2(0.0))) / uPW * 2.1 - vec2(1.05, 0.03);
@@ -614,26 +630,32 @@ const _nsSilFS = () => { const f = _nsLandFS(); return f.slice(0, f.lastIndexOf(
 void main() { float a = gl_FragCoord.x / 4096.0 * 2.0 * PI; o = vec4(palms(vec2(sin(a), cos(a)), gl_FragCoord.y / 128.0 * 20.0, 0.0, 0.003, 1).a, palms(vec2(sin(a), cos(a)), 3.0, gl_FragCoord.y / 128.0 * 0.375 - 0.055, 0.014, 1).a, 0.0, 1.0); }`; };
 // Once: how high the islets stand round the horizon (the slope to their tops) and how far
 const _nsProfFS = () => `#version 300 es
-precision highp float; out vec4 o; uniform int uZ;
-${NS_ATOLL_SHAPE}
+precision highp float; precision highp sampler2D; out vec4 o; uniform int uZ; uniform sampler2D tIsle, tRing;
+${NS_ATOLL_SHAPE}${NS_RING_SPAN}
 void main() {
-  float a = gl_FragCoord.x / 4096.0 * 6.283185307; vec2 er = vec2(sin(a), cos(a));
-  float b = dot(er, AC), cc = dot(AC, AC), ta = b + sqrt(b * b - cc + 1870.0 * 1870.0), tb = b + sqrt(b * b - cc + 2630.0 * 2630.0), best = -1.0, at = 0.0, fr = 0.0, sr = 0.0;
-  if (gl_FragCoord.y > 1.0) { ta = 22.0; tb = 330.0; }
-  for (int i = uZ; i < 600; i++) { float t = mix(ta, tb, float(i) / 600.0), q = inland(er * t); if (q <= 0.0) continue;
-    if (sr == 0.0) sr = t; if (fr == 0.0 && q > 13.0) fr = t;
-    float s = (sand(q) + trees(er * t, q) - 3.0 - t * t / 1.46e7) / t; if (s > best) { best = s; at = t; } }
+  float a = gl_FragCoord.x / 4096.0, best = -1.0, at = 0.0, fr = 0.0, sr = 0.0; vec2 er = vec2(sin(a * 6.283185307), cos(a * 6.283185307)), s = ringSpan(er); bool nr = gl_FragCoord.y > 1.0;
+  if (nr) s = vec2(22.0, 330.0);
+  for (int i = uZ; i < 600; i++) {
+    float k = float(i) / 600.0, t = mix(s.x, s.y, k); vec2 q = (er * t - vec2(-210.0, -60.0)) / vec2(360.0, 300.0), m;   // m: how far inland, the canopy
+    if (nr && any(greaterThan(abs(q - 0.5), vec2(0.498)))) continue;
+    m = nr ? textureLod(tIsle, q, 0.0).xz : textureLod(tRing, vec2(a, (k * ${NS_RING_H - 1}.0 + 0.5) / ${NS_RING_H}.0), 0.0).xy;
+    if (m.x <= 0.0) continue;
+    if (sr == 0.0) sr = t; if (fr == 0.0 && m.x > 13.0) fr = t;
+    float h = (sand(m.x) + m.y - 3.0 - t * t / 1.46e7) / t; if (h > best) { best = h; at = t; }
+  }
   o = vec4(best, at, fr, sr);
 }`;
 
 // Too much for this computer: off for this page, and remembered as off, so that the next start does not
 // try it again by itself; the switch does
-const NS_ATOLL_WAIT_MS = 60000;
-const NS_ATOLL_STEPS = 42, NS_THINGS_STEPS = 4;   // the bar's: the land (8 programs, 34 slices of its pictures), then the programs of its things
+const NS_ATOLL_OFF = 'ATOLL OFF: TOO MUCH FOR THIS GRAPHICS CARD';
+const NS_ATOLL_SLOW_MS = 25000;   // from then on the bar says that it is slow; it is waited for as long as it takes
+const NS_ATOLL_STEPS = 54, NS_THINGS_STEPS = 4;   // the bar's: the land (7 programs, 47 slices of its pictures), then the programs of its things
+const _nsAtollText = () => 'PREPARING ATOLL' + (_nsWater.slow ? ' · SLOW GRAPHICS, PLEASE WAIT' : '');
 function _nsAtollGiveUp() {
   _nsWater.atollFailed = true;
   try { localStorage.setItem(NS_ATOLL_KEY, '0'); } catch (e) { /* blocked */ }
-  _busyNote('ATOLL OFF: TOO MUCH FOR THIS GRAPHICS CARD');
+  _busyNote(NS_ATOLL_OFF);
 }
 // True when the land can be drawn; else its loading is started (in the background, gl-load.js) and the
 // water is drawn without it meanwhile
@@ -647,30 +669,30 @@ function _nsAtollInit() {
 function _nsAtollLoad() {
   const S = _nsWater;
   if (S.atollLoad) return S.atollLoad;
-  const n = S.n, alive = _nsWaterLive(n), N = 12, of = NS_ATOLL_STEPS + NS_THINGS_STEPS;
-  let t0 = Infinity;
-  const live = () => { alive(); if (performance.now() - t0 > NS_ATOLL_WAIT_MS) throw new Error('it took too long'); };
+  const n = S.n, live = _nsWaterLive(n), N = 12, of = NS_ATOLL_STEPS + NS_THINGS_STEPS;
   let done = 0;
-  const tick = () => _busySet('night', 'atoll', 'PREPARING ATOLL', ++done, of);
-  _busySet('night', 'atoll', 'PREPARING ATOLL', 0, of);
+  const show = () => _busySet('night', 'atoll', _nsAtollText(), done, of), tick = () => { done++; show(); };
+  show();
   return S.atollLoad = (async () => {
     let gl = null;
     try {
       await _nsWaterLoad(); live();
       if (!S.ready) { _busySet('night', 'atoll', null); return; }   // no water, no atoll
       gl = S.gl;
-      _glLoadMark('atoll'); t0 = performance.now();
-      const Q = await _glPrograms(gl, SKGL_VS, { asea: [_nsAseaFS(), ['tLut', 'tMoon', 'tMw', 'tW0', 'tW1', 'tW2', 'tProf', 'tSil', 'tIsle', 'tFw']],
-        land: [_nsLandFS(2), [...NS_ATOLL_TEX, 'tPplS', 'tShd']], prof: [_nsProfFS(), []], isle: [_nsIsleFS(), []], ring: [_nsRingFS(), []], rise: [_nsRiseFS(), ['tRing']], palm: [_nsPalmFS(), ['tProf']], sil: [_nsSilFS(), ['tProf', 'tPalm']] }, live, tick);
+      _glLoadMark('atoll');
+      clearTimeout(S.slowIn);
+      S.slowIn = setTimeout(() => { S.slow = true; const p = _busyParts.night.get('atoll'); if (p) _busySet('night', 'atoll', _nsAtollText(), p.done, p.of); }, NS_ATOLL_SLOW_MS);
+      const Q = await _glPrograms(gl, SKGL_VS, { asea: [_nsAseaFS(), ['tLut', 'tMoon', 'tMw', 'tW0', 'tW1', 'tW2', 'tProf', 'tSil', 'tIsle', 'tFw', 'tBed', 'tNz']],
+        land: [_nsLandFS(2), [...NS_ATOLL_TEX, 'tPplS', 'tShd']], maps: [_nsMapsFS(), []], prof: [_nsProfFS(), ['tIsle', 'tRing']], rise: [_nsRiseFS(), ['tRing']], palm: [_nsPalmFS(), ['tProf', 'tIsle']], sil: [_nsSilFS(), ['tProf', 'tPalm']] }, live, tick);
       _nsWaterTiles(Q.asea);
       for (const t of ['tFw', 'tPplS', 'tShd']) _nsWaterTex(t, gl.RGBA8, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
-      // P's picture of W x H px in k slices, one a step
-      const bake = async (name, P, W, H, fmt, filter, wrap, k) => {
-        _nsWaterTex(name, fmt, W, H, fmt === gl.RG16F ? gl.RG : fmt === gl.R16F ? gl.RED : gl.RGBA, fmt === gl.RGBA8 ? gl.UNSIGNED_BYTE : gl.FLOAT, null, wrap); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, filter); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filter); _nsWaterTarget(name);
+      // P's picture of W x H px in k slices, one a step; map: which of the maps
+      const bake = async (name, P, W, H, fmt, filter, wrap, k, map) => {
+        _nsWaterTex(name, fmt, W, H, fmt === gl.RG16F ? gl.RG : fmt === gl.R16F || fmt === gl.R8 ? gl.RED : gl.RGBA, fmt === gl.RGBA8 || fmt === gl.R8 ? gl.UNSIGNED_BYTE : gl.FLOAT, null, wrap); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, filter); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filter); _nsWaterTarget(name);
         gl.bindFramebuffer(gl.FRAMEBUFFER, null);
         for (let i = 0; i < k; i++) {
           const x0 = Math.round(W * i / k), x1 = Math.round(W * (i + 1) / k);
-          gl.bindFramebuffer(gl.FRAMEBUFFER, S.fbo[name]); gl.viewport(0, 0, W, H); gl.useProgram(P.pr);
+          gl.bindFramebuffer(gl.FRAMEBUFFER, S.fbo[name]); gl.viewport(0, 0, W, H); gl.useProgram(P.pr); if (map !== undefined) gl.uniform1i(P.u.uMap, map);
           P.names.forEach((t, j) => { gl.activeTexture(gl.TEXTURE0 + j); gl.bindTexture(gl.TEXTURE_2D, S.tex[t]); });
           gl.enable(gl.SCISSOR_TEST); gl.scissor(x0, 0, x1 - x0, H); gl.drawArrays(gl.TRIANGLES, 0, 3); gl.disable(gl.SCISSOR_TEST);
           gl.activeTexture(gl.TEXTURE0); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.flush();
@@ -678,9 +700,11 @@ function _nsAtollLoad() {
           await _glPause(); live();   // the water may be drawn in between
         }
       };
+      await bake('tNz', Q.maps, 512, 512, gl.R8, gl.LINEAR, gl.REPEAT, 1, 3);
+      await bake('tIsle', Q.maps, 2048, 1536, gl.RGBA16F, gl.LINEAR, undefined, N, 0);
+      await bake('tRing', Q.maps, _nsRingW(), NS_RING_H, gl.RG16F, gl.LINEAR, gl.REPEAT, 4, 1);
+      await bake('tBed', Q.maps, NS_BED_N, NS_BED_N, gl.RG16F, gl.LINEAR, undefined, N, 2);
       await bake('tProf', Q.prof, 4096, 2, gl.RGBA16F, gl.LINEAR, gl.REPEAT, 1);
-      await bake('tIsle', Q.isle, 2048, 1536, gl.RGBA16F, gl.LINEAR, undefined, N);
-      await bake('tRing', Q.ring, _nsRingW(), NS_RING_H, gl.RG16F, gl.LINEAR, gl.REPEAT, 4);
       await bake('tRise', Q.rise, _nsRingW(), NS_RING_H, gl.R16F, gl.LINEAR, gl.REPEAT, 4);
       await bake('tPalm', Q.palm, 21, 2450, gl.RGBA16F, gl.NEAREST, undefined, 1);
       await bake('tSil', Q.sil, 4096, 128, gl.RGBA8, gl.LINEAR, gl.REPEAT, N);
@@ -693,7 +717,7 @@ function _nsAtollLoad() {
       if (S.n !== n) return;
       console.warn('Planetarium: no atoll, ' + e.message);
       if (gl) gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-      _nsAtollGiveUp(); _glLoadMark(null);
+      clearTimeout(S.slowIn); S.slow = false; _nsAtollGiveUp(); _glLoadMark(null);
     }
     _busySet('night', 'atoll', null);
     if (nightSkyActive) _nightSkyDrawSoon();
@@ -701,15 +725,13 @@ function _nsAtollLoad() {
 }
 // The couple, then the telescope with the chair: their programs, one group after the other, as programs
 // compiled at once hold each other up, and the couple's pictures. The land is drawn without each until
-// then. A slow computer may need long for them: after NS_ATOLL_WAIT_MS the bar goes, and they join when
-// they are ready.
+// then.
 function _nsThingsLoad() {
   const S = _nsWater;
   if (S.thingsLoad) return;
-  const gl = S.gl, n = S.n, live = _nsWaterLive(n), t0 = performance.now();
+  const gl = S.gl, n = S.n, live = _nsWaterLive(n);
   let at = 0;
-  const tick = (d) => _busySet('night', 'atoll', performance.now() - t0 < NS_ATOLL_WAIT_MS ? 'PREPARING ATOLL' : null, NS_ATOLL_STEPS + at + d, NS_ATOLL_STEPS + NS_THINGS_STEPS);
-  const hide = setTimeout(() => { if (S.n === n) _busySet('night', 'atoll', null); }, NS_ATOLL_WAIT_MS);
+  const tick = (d) => _busySet('night', 'atoll', _nsAtollText(), NS_ATOLL_STEPS + at + d, NS_ATOLL_STEPS + NS_THINGS_STEPS);
   tick(0);
   S.thingsLoad = (async () => {
     const part = async (load) => {
@@ -733,11 +755,11 @@ function _nsThingsLoad() {
     if (S.n !== n) return;
     at = 2; tick(0);
     await part(async () => {
-      Object.assign(S.progs, await _glPrograms(gl, SKGL_VS, { obj2: [_nsObjFS(1), ['tProf', 'tIsle']], shd2: [_nsShdFS(), ['tProf', 'tIsle']] }, live, tick));
+      Object.assign(S.progs, await _glPrograms(gl, SKGL_VS, { obj2: [_nsObjFS(1), ['tProf', 'tIsle', 'tNz']], shd2: [_nsShdFS(), ['tProf', 'tIsle']] }, live, tick));
       S.since = performance.now();
     });
     if (S.n !== n) return;
-    clearTimeout(hide); _busySet('night', 'atoll', null);
+    clearTimeout(S.slowIn); S.slow = false; _busySet('night', 'atoll', null);
   })();
 }
 // What the telescope looks at: the object picked last (or found by the search) until it sets; else

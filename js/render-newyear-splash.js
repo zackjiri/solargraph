@@ -125,10 +125,10 @@ function _nysOpen() {
   el.id = 'newYearSplash';
   el.innerHTML = '<canvas class="night"></canvas><canvas class="day"></canvas><canvas class="stars"></canvas><div class="scene"><canvas class="glare"></canvas><img class="corona" src="img/eclipse/corona.png" alt="">'
     + '<div class="sun"><canvas></canvas><div class="moon"></div></div><canvas class="ring"></canvas><canvas class="diamond"></canvas></div>'
-    + '<div class="text" role="progressbar" aria-label="Loading" aria-valuemin="0" aria-valuemax="100"><span class="pct">0 %</span><span class="esc">' + _nysStopText() + '</span></div>';
+    + '<div class="text" role="progressbar" aria-label="Loading" aria-valuemin="0" aria-valuemax="100"><span class="pct">0 %</span><span class="slow"></span><span class="esc">' + _nysStopText() + '</span></div>';
   const at = (s) => el.querySelector(s);
   Object.assign(_nys, { el, done: {}, shown: 0, last: performance.now(),
-    q: { day: at('.day'), stars: at('.stars'), sun: at('.sun canvas'), ring: at('.ring'), glare: at('.glare'), corona: at('.corona'), moon: at('.moon'), diamond: at('.diamond'), text: at('.text'), pct: at('.pct') } });
+    q: { day: at('.day'), stars: at('.stars'), sun: at('.sun canvas'), ring: at('.ring'), glare: at('.glare'), corona: at('.corona'), moon: at('.moon'), diamond: at('.diamond'), text: at('.text'), pct: at('.pct'), slow: at('.slow') } });
   at('.diamond').style.transformOrigin = NYS_BEAD.map(v => (50 + 100 / 6 * v).toFixed(2) + '%').join(' ');   // grows from the bead
   _nysPaintSun(_nys.q.sun); _nysPaintSky(_nys.q.day, [82, 138, 194], [12, 38, 78], 0.55); _nysPaintGlare(_nys.q.glare);
   for (const [f, q] of [[cv => _nysPaintSky(cv, [22, 49, 94], [7, 19, 44], 0.6), at('.night')], [_nysPaintStars, _nys.q.stars], [_nysPaintRing, _nys.q.ring], [_nysPaintDiamond, _nys.q.diamond]]) setTimeout(() => { if (_nys.el === el) f(q); }, 60);   // not seen yet: after the first picture
@@ -148,6 +148,7 @@ function _nysTick() {
   Q.day.style.opacity = (0.15 + 0.85 * Math.pow(1 - p, 0.22)).toFixed(3);   // as in the sky: bright for long, dark only close to the totality
   Q.stars.style.opacity = Math.max(0, Math.min(1, (was - 0.95) / 0.05)).toFixed(3);   // from 95 % on
   Q.glare.style.opacity = (0.25 + 0.75 * Math.pow(1 - p, 0.5)).toFixed(3);
+  Q.slow.textContent = _nsWater.slow ? 'SLOW GRAPHICS, THIS MAY TAKE A FEW MINUTES' : '';
   Q.pct.textContent = n + ' %'; Q.text.setAttribute('aria-valuenow', n);
 }
 // All loaded: the Moon comes to the last sliver, then the totality. wait: as in _nyrStart

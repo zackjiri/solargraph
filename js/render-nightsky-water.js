@@ -22,7 +22,7 @@ const NS_WATER_EYE = 3, NS_WATER_STARS = 24, NS_WATER_WIND = 0.7;
 const NS_WATER_TILES = [{ N: 128, L: 131, lo: 3.6, hi: 26, rot: 0.31 }, { N: 128, L: 17.3, lo: 0.52, hi: 3.6, rot: 1.13 }, { N: 256, L: 2.77, lo: 0.03, hi: 0.52, rot: 2.21 }];
 const NS_WAVES = [[0, 'Off'], [0.15, 'Calm'], [0.6, 'Light'], [1, 'Ripples']];   // the Waves slider's four positions
 const _nsWater = { on: false, waves: NS_WAVES[1][0], t: 50, last: null, failed: false, gl: null, cv: null, progs: null, tex: {}, fbo: {}, keys: {}, bright: null, drawn: false, shown: '', atoll: false, atollFailed: false,
-  ready: false, load: null, n: 0, since: 0, px: SKGL_PX, timed: {}, out: false, held: _glLoadHung === 'water' };   // px: canvas px per pixel (_nsWaterPace); n: the contexts lost; held: left off after a load that hung
+  ready: false, load: null, n: 0, since: 0, px: SKGL_PX, timed: {}, out: false, held: _glLoadHung === 'water', lite: false, eased: false, slow: false, slowIn: 0 };   // px: canvas px per pixel (_nsWaterPace); n: the contexts lost; held: left off after a load that hung; lite: fewer looks into a pixel; eased: once made lighter after a lost context; slow: the bar tells of it
 try {
   const v = parseFloat(localStorage.getItem(NS_WATER_WAVES_KEY)); if (v >= 0 && v <= 1) _nsWater.waves = NS_WAVES.reduce((a, b) => Math.abs(b[0] - v) < Math.abs(a[0] - v) ? b : a)[0];   // the nearest position
 } catch (e) { /* blocked: the defaults */ }
@@ -211,15 +211,18 @@ function _nsWaterInit() {
   return S.ready ? S.gl : null;
 }
 // A context lost right after something of it came on: the card gave up over the work (Windows resets
-// one that takes about 2 s). The atoll goes first, then the water is drawn coarser, then no water.
+// one that takes about 2 s). First all is made lighter and tried once more; then the atoll goes, then the
+// water is drawn coarser, then no water.
 function _nsWaterLost() {
   const S = _nsWater, soon = !S.ready || performance.now() - S.since < 20000;
   if (soon) {
-    if (_nsAtollOn()) _nsAtollGiveUp();
+    if (_nsAtollOn() && !S.eased) { S.eased = S.lite = true; S.px = Math.min(4, 2 * S.px); }
+    else if (_nsAtollOn()) _nsAtollGiveUp();
     else if (S.px < 4) S.px *= 2;
     else S.out = true;
   }
-  Object.assign(S, { n: S.n + 1, gl: null, ready: false, failed: true, load: null, atollLoad: null, thingsLoad: null, progs: null, timed: {} });
+  clearTimeout(S.slowIn);
+  Object.assign(S, { n: S.n + 1, slow: false, gl: null, ready: false, failed: true, load: null, atollLoad: null, thingsLoad: null, progs: null, timed: {} });
   for (const p of ['water', 'atoll', 'things']) _busySet('night', p, null);
   if (nightSkyActive) _nightSkyDrawSoon();
 }
@@ -319,7 +322,8 @@ function _nsWaterMoonTable(s) {
   return { NA, NE, d: out };
 }
 // Before a program's first drawing: the time it takes at 1/16 of the pixels, less that of the
-// measuring itself. Where a whole picture would take over NS_WATER_SLOW_MS, the water gets coarser
+// measuring itself. Where a whole picture would take over NS_WATER_SLOW_MS, the land first gets fewer
+// looks into a pixel (S.lite) and is measured again; if that is not enough, all gets coarser
 // pixels (S.px, up to 4 canvas px each) to come near NS_WATER_MS. The best of up to five tries
 // counts, so that a busy moment does not make the water coarse on a fast computer.
 const NS_WATER_SLOW_MS = 200, NS_WATER_MS = 80, NS_WATER_PROBE = 4;
@@ -330,10 +334,11 @@ function _nsWaterPace(u, w, h) {
   const go = (draw) => { const t = performance.now(); if (draw) gl.drawArrays(gl.TRIANGLES, 0, 3); else gl.clear(gl.COLOR_BUFFER_BIT); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); return performance.now() - t; };
   go(true);   // the first one also sets the program up
   const own = Math.min(go(false), go(false));
-  let ms = 1e9;
-  for (let i = 0; i < 5 && ms > NS_WATER_SLOW_MS; i++) ms = Math.min(ms, (go(true) - own) * NS_WATER_PROBE ** 2);
+  const best = () => { let ms = 1e9; for (let i = 0; i < 5 && ms > NS_WATER_SLOW_MS; i++) ms = Math.min(ms, (go(true) - own) * NS_WATER_PROBE ** 2); return ms; };
+  let ms = best();
+  if (ms > NS_WATER_SLOW_MS && u.uLite && !S.lite) { S.lite = true; gl.uniform1i(u.uLite, 1); ms = best(); }
   if (ms > NS_WATER_SLOW_MS) S.px = Math.max(S.px, Math.min(4, Math.ceil(Math.sqrt(ms / NS_WATER_MS))));
-  S.paceMs = ms;
+  S.paceMs = Math.max(S.paceMs || 0, ms);
 }
 // Draws the water into ctx (w x h CSS px), all the way under the sky's edge; true when drawn.
 // land: the atoll's passes over the sky (render-nightsky-atoll.js), true the land, 2 and 3 the land round
@@ -398,7 +403,7 @@ function _nsWaterDraw(ctx, layout, w, h, land, box) {
   gl.uniform3fv(u.uMoonV, s.moon ? s.moon.v : [0, 0, -1]); gl.uniform3fv(u.uMoonE, mE);
   const Ed = Math.max(0, s.sun.v[2]) * light, z = fire ? S.zen.map((v, i) => v + _nsFw.light[i]) : S.zen;   // the light coming up through the water
   if (land) {   // where the telescope looks
-    gl.uniform2fv(u.uSway, _nsSway(1 / kInv));
+    gl.uniform2fv(u.uSway, _nsSway(1 / kInv)); gl.uniform1i(u.uLite, S.lite ? 1 : 0);
     gl.uniform1i(u.uFine, !win ? 0 : land === 2 || land === 'obj2' || land === 'shd2' ? 2 : 3);
     if (win) gl.uniform2i(u.uWin, S.win[0], S.win[1]);
     gl.uniform2f(u.uVD, Math.sin(S.ppl.sun * Math.PI / 180), Math.cos(S.ppl.sun * Math.PI / 180));
@@ -440,7 +445,11 @@ function _nsWaterDraw(ctx, layout, w, h, land, box) {
   if (box) gl.scissor(...box);
   if (win || box) gl.enable(gl.SCISSOR_TEST);
   if (obj) { gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); } else { gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); }
-  gl.drawArrays(gl.TRIANGLES, 0, 3);
+  const k = win || box ? 1 : Math.min(16, Math.max(S.eased ? 8 : 1, Math.ceil((S.paceMs || 0) / S.px ** 2 / 50)));
+  if (k > 1) {   // a slow card gets it in strips, each a short task: Windows resets one that is long over a single task
+    gl.enable(gl.SCISSOR_TEST);
+    for (let i = 0; i < k; i++) { const y = Math.round(Hh * i / k); gl.scissor(0, y, W, Math.round(Hh * (i + 1) / k) - y); gl.drawArrays(gl.TRIANGLES, 0, 3); gl.flush(); }
+  } else gl.drawArrays(gl.TRIANGLES, 0, 3);
   gl.disable(gl.SCISSOR_TEST); gl.disable(gl.BLEND);
   if (win || box) return true;
   if (land) _nsAtollThings(ctx, layout, w, h, W, Hh, kInv);
