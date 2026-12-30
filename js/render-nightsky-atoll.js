@@ -8,7 +8,7 @@
 //  - The land is a pass of its own over the sky and its objects (_nsAtollDraw), a ray through the
 //    ground and the palms; the telescope with the chair and the couple each once more in a small window.
 //  - Shapes that do not move are worked out once, when the atoll is first drawn: the skyline round
-//    the horizon (tProf), the near islet's map (tIsle), the palms (tPalm) and their outline (tSil).
+//    the horizon (tProf), the near islet's map (tIsle), the ring's (tRing, tRise), the palms (tPalm) and their outline (tSil).
 //  - The couple is drawn large into a picture (tPpl), then only shrunk and lit; the telescope turns
 //    about its mount's two axes to what it looks at (_nsScopeTarget).
 // Nothing of it is prepared until Atoll is on. If the graphics card refuses it, the switch greys and
@@ -22,7 +22,7 @@ function _nsAtollOn() { return _nsWater.atoll && !_nsWater.atollFailed; }
 // uZ is always 0: loops start from it, so that a compiler cannot unroll them. On Windows the shaders go
 // through Direct3D's compiler, which puts every function in place of its call and is slow with branches
 // inside loops: hence one call of the big functions (landCol, palms) and a loop's body as a function.
-const NS_ATOLL_TEX = ['tLut', 'tMoon', 'tMw', 'tProf', 'tPalm', 'tSil', 'tIsle'];   // the land's textures
+const NS_ATOLL_TEX = ['tLut', 'tMoon', 'tMw', 'tProf', 'tPalm', 'tSil', 'tIsle', 'tRing', 'tRise'];   // the land's textures
 const NS_ATOLL_SHAPE = `const vec2 AC = vec2(980.0, -1040.0);
 float ah(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 float an(vec2 p) { vec2 i = floor(p), f = p - i; f = f * f * (3.0 - 2.0 * f);
@@ -44,19 +44,21 @@ float isle(vec2 P) {
   k = clamp(0.5 + (q - bar) / 20.0, 0.0, 1.0); q = mix(bar, q, k) + 10.0 * k * (1.0 - k);
   return q + 9.0 * (an(P * 0.045 + 2.0) - 0.5) + 2.2 * (an(P * 0.21) - 0.5) - 300.0 * smoothstep(230.0, 370.0, length(P));
 }
-float inland(vec2 P) { if (dot(P, P) < 1.4e5) return isle(P); vec2 g = ring(P); return max(g.y - abs(g.x) + 16.0 * (an(P * 0.021) - 0.5) + 5.0 * (an(P * 0.09) - 0.5), -1e4); }
+float inlandR(vec2 P, out vec2 g) { g = vec2(-1e4, 0.0); if (dot(P, P) < 1.4e5) return isle(P); g = ring(P); return max(g.y - abs(g.x) + 16.0 * (an(P * 0.021) - 0.5) + 5.0 * (an(P * 0.09) - 0.5), -1e4); }   // g: ring(P); near the viewer only that it is inside
+float inland(vec2 P) { vec2 g; return inlandR(P, g); }
 float sand(float q) { return q <= 0.0 ? 0.0 : 1.9 * (1.0 - exp(-q * 0.055)); }
-float ground(vec2 P) {   // height of the sand, below 0 the bottom
-  float q = inland(P); if (q > 0.0) return sand(q);
+float groundR(vec2 P, out vec2 g) {   // height of the sand, below 0 the bottom; g as inlandR's
+  float q = inlandR(P, g); if (q > 0.0) return sand(q);
   float d = -q, z = 1.15 * (1.0 - exp(-d / 26.0));
   if (dot(P, P) < 1.4e5) {   // the near islet's sand runs far out under the water, with bars on it, and ends in a slope
     float e = d + 16.0 * (an(P * 0.028 + 6.0) - 0.5) + 7.0 * (an(P * 0.11 + 1.0) - 0.5), bar = an(vec2(P.x * 0.035 + 0.5 * an(P * 0.05), P.y * 0.13));
     float sh = 0.24 * (1.0 - exp(-d / 1.6)) + (0.05 + 0.35 * smoothstep(3.0, 26.0, d)) * smoothstep(1.0, 8.0, d) * (0.35 + 1.2 * bar);
     z = mix(sh + 1.9 * smoothstep(9.0, 44.0, e), z, smoothstep(110.0, 170.0, d));
   }
-  if (d < 400.0 && dot(P, P) > 1.4e5 && ring(P).x > 0.0) return -(z + 45.0 * smoothstep(110.0, 230.0, d));
+  if (d < 400.0 && dot(P, P) > 1.4e5 && g.x > 0.0) return -(z + 45.0 * smoothstep(110.0, 230.0, d));
   return -(z + smoothstep(50.0, 420.0, d) * (1.6 + 6.5 * smoothstep(0.36, 0.74, 0.7 * an(P * 0.0042 + 3.0) + 0.3 * an(P * 0.013))));
 }
+float ground(vec2 P) { vec2 g; return groundR(P, g); }
 float trees(vec2 P, float q) {   // the canopy over the sand
   float v = smoothstep(9.0, 20.0, q + 7.0 * (an(P * 0.13) - 0.5));
   if (v <= 0.0) return 0.0;
@@ -67,6 +69,14 @@ float trees(vec2 P, float q) {   // the canopy over the sand
 }
 `;
 // ... with what is read from the maps made of it
+// The ring's map: across, the azimuth round the horizon (_nsRingW texels); up, NS_RING_H distances from the
+// ring's near edge to its far one. tRing: how far inland (inland) and the canopy over the sand; tRise: the slope, seen from
+// the eye, that the land reaches up to this distance. It only grows with the distance, so where a ray meets
+// the land is found by halving, without steps along it (ringHit).
+const NS_RING_H = 256;
+const _nsRingW = () => Math.min(8192, _nsWater.gl.getParameter(_nsWater.gl.MAX_TEXTURE_SIZE));
+const NS_RING_SPAN = `vec2 ringSpan(vec2 er) { float b = dot(er, AC); return b + sqrt(b * b - dot(AC, AC) + vec2(1870.0 * 1870.0, 2630.0 * 2630.0)); }
+`;
 const NS_ATOLL_WORLD = NS_ATOLL_SHAPE + `uniform sampler2D tProf; uniform vec3 uAmb, uSunL, uMoonL;
 vec3 landTint() { return vec3(0.045, 0.075, 0.025) * (uAmb + 0.35 * uSunL + 0.35 * uMoonL); }
 // how far the islets hide the sky in the direction r, seen from R metres out towards them
@@ -84,34 +94,37 @@ float drop(float t) { return t * t / 1.46e7; }
 // (crown 1, trunk 0, nut 0.5; distance; tone; 1 where one stands)
 uniform sampler2D tPalm, tSil, tIsle;
 vec4 isleT(vec2 P) { vec2 q = (P - vec2(-210.0, -60.0)) / vec2(360.0, 300.0); return any(greaterThan(abs(q - 0.5), vec2(0.498))) ? vec4(-1e4, 0.0, 0.0, 0.0) : textureLod(tIsle, q, 0.0); }
-float groundT(vec2 P) { vec4 m = isleT(P); return m.x > -999.0 ? m.a : ground(P); }
+float groundT(vec2 P, out vec2 g) { vec4 m = isleT(P); g = vec2(-1e4, 0.0); return m.x > -999.0 ? m.a : groundR(P, g); }
+// one palm, the j-th from the ray's own cell. A function, left with return: with continue in a loop round
+// another loop, a Windows computer (Direct3D, AMD) dropped the cells after it, and the palms came out cut
+void palm1(int j, int i0, int Ni, float N, float x, int dp, bool nr, int nf, float a, float b, float px, inout vec4 best, inout float key) {
+  int i = (i0 + j + Ni) % Ni, line = i + Ni * dp + (nr ? 0 : 650);
+  vec4 A = texelFetch(tPalm, ivec2(0, line), 0); if (A.y < 1.0) return;   // offset in its cell, distance, height, lean
+  float t = A.y, da = x - float(i) - A.x; da -= N * floor(da / N + 0.5);
+  vec2 q = vec2(da / N * 2.0 * PI * t, a + t * b - drop(t)); float H = A.z;
+  if (abs(q.x - 0.5 * A.w) > 5.6 + 0.5 * abs(A.w)) return;
+  vec4 B = texelFetch(tPalm, ivec2(1, line), 0); q.y -= B.z;   // two numbers of its own, the ground
+  if (q.y < 0.0 || q.y > H + 5.0) return;
+  float lean = A.w + 0.12 * sin(uT * 0.9 + B.x * 40.0), fat = 0.3 * t * px;
+  float y = q.y / H, cx0 = lean * y * y, tw = 0.13 + 0.10 * (1.0 - y) + 0.12 * exp(-q.y * 2.5) + fat * 0.4;
+  if (y < 1.0 && abs(q.x - cx0) < tw && key < -0.2) { best = vec4(0.0, t, clamp(0.5 + 0.4 * (q.x - cx0) / tw + 0.25 * sin(q.y * 26.0) * exp(-t * px * 25.0) + 0.3 * (B.x - 0.5), 0.0, 1.0), 1.0); key = -0.2; }
+  vec2 e = q - vec2(lean, H); if (dot(e, e) > 34.0) return;
+  vec2 cn = vec2(abs(e.x + 0.05) - 0.17, e.y + 0.32); if (dot(cn, cn) < 0.025 && key < 0.1) { best = vec4(0.5, t, B.y, 1.0); key = 0.1; }
+  for (int f = 0; f < nf; f++) {
+    vec4 F = texelFetch(tPalm, ivec2(2 + f, line), 0);   // reach, rise, droop, towards the viewer
+    float u = e.x / F.x; if (u < 0.0 || u > 1.0 || F.w < key) continue;
+    float dy = e.y - F.y * u + F.z * u * u, w = 0.85 * sin(3.1416 * min(u * 0.83 + 0.13, 1.0)) + 0.03;
+    if (dy > 0.22 * w + fat || dy < -w - fat) continue;
+    float hf = fract(F.x * 9.7), v = abs(dy) / w, s = abs(fract((u * 4.1 - 0.45 * dy) * 6.5 + hf) - 0.5) * 2.0;   // the leaflets, apart towards their ends
+    if (abs(dy) > 0.035 && s > mix(1.0 - 0.72 * v, 1.0, smoothstep(0.03, 0.11, t * px))) continue;
+    best = vec4(1.0, t, clamp(0.42 + 0.3 * hf + 0.085 * F.y + 0.3 * dy + (abs(dy) < 0.035 ? 0.25 : 0.0), 0.0, 1.0), 1.0); key = F.w;
+  }
+}
 vec4 palms(vec2 er, float a, float b, float px, int row) {
   bool nr = row == 1; float N = nr ? 130.0 : 900.0, x = fract(atan(er.x, er.y) / (2.0 * PI)) * N; int side = nr ? 2 : 1, nf = nr ? 19 : 12, i0 = int(floor(x)), Ni = int(N);
   for (int dp = 0; dp < (nr ? 5 : 2); dp++) {
     vec4 best = vec4(0.0); float key = -1e3;
-    for (int j = -side; j <= side; j++) {
-      int i = (i0 + j + Ni) % Ni, line = i + Ni * dp + (nr ? 0 : 650);
-      vec4 A = texelFetch(tPalm, ivec2(0, line), 0); if (A.y < 1.0) continue;   // offset in its cell, distance, height, lean
-      float t = A.y, da = x - float(i) - A.x; da -= N * floor(da / N + 0.5);
-      vec2 q = vec2(da / N * 2.0 * PI * t, a + t * b - drop(t)); float H = A.z;
-      if (abs(q.x - 0.5 * A.w) > 5.6 + 0.5 * abs(A.w)) continue;
-      vec4 B = texelFetch(tPalm, ivec2(1, line), 0); q.y -= B.z;   // two numbers of its own, the ground
-      if (q.y < 0.0 || q.y > H + 5.0) continue;
-      float lean = A.w + 0.12 * sin(uT * 0.9 + B.x * 40.0), fat = 0.3 * t * px;
-      float y = q.y / H, cx0 = lean * y * y, tw = 0.13 + 0.10 * (1.0 - y) + 0.12 * exp(-q.y * 2.5) + fat * 0.4;
-      if (y < 1.0 && abs(q.x - cx0) < tw && key < -0.2) { best = vec4(0.0, t, clamp(0.5 + 0.4 * (q.x - cx0) / tw + 0.25 * sin(q.y * 26.0) * exp(-t * px * 25.0) + 0.3 * (B.x - 0.5), 0.0, 1.0), 1.0); key = -0.2; }
-      vec2 e = q - vec2(lean, H); if (dot(e, e) > 34.0) continue;
-      vec2 cn = vec2(abs(e.x + 0.05) - 0.17, e.y + 0.32); if (dot(cn, cn) < 0.025 && key < 0.1) { best = vec4(0.5, t, B.y, 1.0); key = 0.1; }
-      for (int f = 0; f < nf; f++) {
-        vec4 F = texelFetch(tPalm, ivec2(2 + f, line), 0);   // reach, rise, droop, towards the viewer
-        float u = e.x / F.x; if (u < 0.0 || u > 1.0 || F.w < key) continue;
-        float dy = e.y - F.y * u + F.z * u * u, w = 0.85 * sin(3.1416 * min(u * 0.83 + 0.13, 1.0)) + 0.03;
-        if (dy > 0.22 * w + fat || dy < -w - fat) continue;
-        float hf = fract(F.x * 9.7), v = abs(dy) / w, s = abs(fract((u * 4.1 - 0.45 * dy) * 6.5 + hf) - 0.5) * 2.0;   // the leaflets, apart towards their ends
-        if (abs(dy) > 0.035 && s > mix(1.0 - 0.72 * v, 1.0, smoothstep(0.03, 0.11, t * px))) continue;
-        best = vec4(1.0, t, clamp(0.42 + 0.3 * hf + 0.085 * F.y + 0.3 * dy + (abs(dy) < 0.035 ? 0.25 : 0.0), 0.0, 1.0), 1.0); key = F.w;
-      }
-    }
+    for (int j = -side; j <= side; j++) palm1(j, i0, Ni, N, x, dp, nr, nf, a, b, px, best, key);
     if (best.a > 0.0) return best;
   }
   return vec4(0.0);
@@ -127,10 +140,13 @@ float hid(vec3 r, float R) {
 `;
 // In the sea's own shader: the bottom, and the foam
 const NS_ATOLL_BED = `  // the light coming up through the water: from the sandy bottom through its depth, and from the water itself
-  float tilt = dot(sl, vec2(0.8, 0.6)) / sqrt(uMss + 1e-5), gr = groundT(P), Dp = max(-gr, 0.02);
+  float tilt = dot(sl, vec2(0.8, 0.6)) / sqrt(uMss + 1e-5), Dp = 0.02, D2 = 0.02;
   float st = sqrt(max(1.0 - V.z * V.z, 0.0)) / 1.33, ct = sqrt(1.0 - st * st), foot = px * sl2 / uEye;
-  vec2 Pb = P + er * Dp * st / ct - sl * Dp * 0.4;
-  float D2 = max(-groundT(Pb), 0.02), near = exp(-foot * 1.5), nite = smoothstep(0.0, 0.01, uMoonL.g);
+  vec2 Pb = P, rg = vec2(-1e4, 0.0);
+  for (int i = 0; i < 2; i++) {   // the depth under the surface, then where the bent ray meets the bottom; in a loop for one call of groundT
+    vec2 g1; float D1 = max(-groundT(Pb, g1), 0.02); if (i == 0) { Dp = D1; rg = g1; Pb = P + er * Dp * st / ct - sl * Dp * 0.4; } else D2 = D1;
+  }
+  float near = exp(-foot * 1.5), nite = smoothstep(0.0, 0.01, uMoonL.g);
   float co = 0.5 * an(Pb * 0.075 + 11.0) + 0.5 * an(Pb * 0.24 + 3.0) + 0.25 * (an(Pb * 1.3) - 0.5) * near;
   co = smoothstep(0.62, 0.76, co) * smoothstep(0.36, 0.6, an(Pb * 0.011 + 21.0)) * smoothstep(0.7, 1.6, D2) * (1.0 - smoothstep(14.0, 25.0, D2));   // coral heads
   vec3 alb = mix(mix(vec3(0.88, 0.76, 0.56), vec3(0.76, 0.72, 0.63), smoothstep(0.3, 1.2, D2)) * (0.88 + 0.24 * an(Pb * 0.35)), vec3(0.20, 0.17, 0.09) * (0.6 + 0.9 * an(Pb * 2.1)), 0.9 * co);
@@ -144,7 +160,7 @@ const NS_ATOLL_BED = `  // the light coming up through the water: from the sandy
   vec3 lt = landTint();
 `;
 const NS_ATOLL_FOAM = `  // foam: the ocean breaking on the outer reef, a thin line on the beaches
-  vec2 rg = ring(P); float od = abs(rg.x) - rg.y;
+  float od = abs(rg.x) - rg.y;
   float fo = rg.x > 0.0 ? smoothstep(95.0, 130.0, od) * (1.0 - smoothstep(160.0, 215.0, od)) * smoothstep(0.42, 0.62, an(vec2(dot(P, vec2(0.02, 0.013)), od * 0.05 + uT * 0.12)) * 0.6 + 0.4 * an(P * 0.11 + uT * 0.2)) : 0.0;
   fo = max(fo, 0.6 * (1.0 - smoothstep(0.03, 0.16, Dp + 0.05 * sin(uT * 0.8 + an(P * 0.05) * 9.0))));
   c = mix(c, vec3(0.8) * (uAmb + (0.06 + 0.74 * smoothstep(0.0, 0.45, uSunV.z)) * uSunL + uMoonL), fo * 0.85);
@@ -171,7 +187,11 @@ vec4 shown(vec4 sum, ivec2 n) {
 // The telescope's shadow is worked out before, a texel for each look (_nsShdFS), and only read here, as
 // with it inside Windows took many seconds more over this program.
 const _nsLandFS = (things) => { const f = _nsWaterFS(true).replace('es', 'es' + (things ? '\n#define THINGS' : '') + (things === 2 ? '\n#define PEOPLE' : '')); return f.slice(0, f.indexOf('// the glitter of a light from L')) + `
-float top(vec2 P, float q) { return sand(q) + trees(P, q); }
+${NS_RING_SPAN}uniform sampler2D tRing, tRise;
+vec2 ringAt(vec2 er, float v) { return vec2(atan(er.x, er.y) / (2.0 * PI), (clamp(v, 0.0, 1.0) * ${NS_RING_H - 1}.0 + 0.5) / ${NS_RING_H}.0); }
+vec4 ringT(vec2 P) {   // as isleT: inland, the canopy's top, the canopy
+  float t = length(P); vec2 er = P / t, s = ringSpan(er), m = textureLod(tRing, ringAt(er, (t - s.x) / (s.y - s.x)), 0.0).rg; return vec4(m.x, sand(m.x) + m.y, m.y, 0.0);
+}
 float marchN(vec2 er, float sp, float ta, float tb) {
   float t = ta, dt = (tb - ta) / 120.0, z; bool hit = false;
   for (int i = uZ; i < 120; i++, t += dt) { z = uEye + t * sp; if (z > 9.0 && sp > 0.0) break; bool end = z < 0.0; if (end) { dt -= t + uEye / sp; t = -uEye / sp; z = 0.0; } vec4 m = isleT(er * t); if (m.x > 0.0 && z < m.y) { hit = true; break; } if (end) break; }
@@ -180,16 +200,11 @@ float marchN(vec2 er, float sp, float ta, float tb) {
   for (int i = 0; i < 7; i++) { float m = 0.5 * (a + e); vec4 k = isleT(er * m); if (k.x > 0.0 && uEye + m * sp < k.y) e = m; else a = m; }
   return e;
 }
-float march(vec2 er, float sp, float ta, float tb, int n) {
-  float t = ta, dt = (tb - ta) / float(n), z; bool hit = false;
-  for (int i = uZ; i < n; i++, t += dt) {
-    z = uEye + t * sp - drop(t); if (z < 0.0) break; if (z > 13.0) { if (sp > 0.0) break; continue; }
-    float q = inland(er * t); if (q > 0.0 && z < top(er * t, q)) { hit = true; break; }
-  }
-  if (!hit) return -1.0;
-  float a = t - dt, e = t;
-  for (int i = 0; i < 7; i++) { float m = 0.5 * (a + e), q = inland(er * m); if (q > 0.0 && uEye + m * sp - drop(m) < top(er * m, q)) e = m; else a = m; }
-  return e;
+float ringHit(vec2 er, float sp) {   // where the ray meets the ring, -1: nowhere
+  vec2 at = ringAt(er, 0.0), s = ringSpan(er); float a = 0.0, e = 1.0;
+  if (sp >= textureLod(tRise, ringAt(er, 1.0), 0.0).r) return -1.0;
+  for (int i = uZ; i < 12; i++) { float m = 0.5 * (a + e); if (textureLod(tRise, vec2(at.x, (m * ${NS_RING_H - 1}.0 + 0.5) / ${NS_RING_H}.0), 0.0).r > sp) e = m; else a = m; }
+  float t = mix(s.x, s.y, e); return uEye + t * sp - drop(t) < -0.02 ? -1.0 : t;   // in the water before it
 }
 #ifdef THINGS
 uniform int uFine; uniform ivec2 uWin; uniform sampler2D tShd; ivec2 gSub;   // the window's corner; the look within its pixel
@@ -398,12 +413,7 @@ vec4 ppl(vec2 er, float sp, float px, out float t) {
   return vec4(c * (am * ao + uSunL * (max(dot(n, uSunV), 0.0) * day * mix(1.0, ao, 0.5) + 0.35 * rim) + uMoonL * max(dot(n, uMoonV), 0.0)), A.a);
 }
 #else
-float thingsSh(vec3 p, vec3 l, vec2 g) {   // the light a point gets past them
-  vec3 A = vec3(OS, g.x + 0.9) - p, B = vec3(OC, g.y + 0.5) - p; float ta = max(dot(A, l), 0.0), tb = max(dot(B, l), 0.0);
-  if (length(A - l * ta) > 1.2 && length(B - l * tb) > 0.95) return 1.0;   // passes by both
-  float t = 0.04, r = 1.0; for (int i = uZ; i < 40; i++) { float h = things(p + l * t, g).x; r = min(r, 0.5 + 0.5 * h / (0.006 + 0.006 * t)); if (r <= 0.0 || t > 14.0) break; t += clamp(h, 0.012, 1.5); }
-  return smoothstep(0.0, 1.0, max(r, 0.0));
-}
+float thingsSh(vec3 p, vec3 l, vec2 g) { return 1.0; }   // landCol asks for it only for the couple; theirs is toolSh (_nsShdFS)
 vec4 thingsHit(vec2 er, float sp, float px) {   // colour, distance (0: none)
   float t = TA, eps = max(0.0015, 0.32 * px * TA); vec2 g = thingsG(), h;
   vec3 dn = normalize(vec3(er, sp)), A = vec3(OS, g.x + 0.9 - uEye), B = vec3(OC, g.y + 0.5 - uEye);
@@ -416,7 +426,7 @@ vec4 thingsHit(vec2 er, float sp, float px) {   // colour, distance (0: none)
   vec2 cq = p.xy - OC; float gr = an(vec2(dot(cq, vec2(-CF.y, CF.x)) * 60.0, (p.z - g.y) * 5.0 + dot(cq, CF) * 4.0));
   float sx = dot(cq, vec2(-CF.y, CF.x)), st = smoothstep(-0.12, 0.12, abs(fract(sx / 0.094) - 0.5) - 0.25);
   vec3 c = h.y > 5.5 ? vec3(0.72, 0.70, 0.62) : h.y > 4.5 ? mix(vec3(0.80, 0.74, 0.62), vec3(0.07, 0.20, 0.34), st) : h.y > 3.5 ? mix(vec3(0.30, 0.17, 0.08), vec3(0.52, 0.33, 0.17), gr) : h.y > 2.5 ? vec3(0.34, 0.35, 0.37) : h.y > 1.5 ? vec3(0.025) : vec3(0.80, 0.80, 0.78);
-  float day = smoothstep(-0.02, 0.03, uSunV.z), dl = max(dot(n, uSunV), 0.0) * day; if (dl > 0.0) dl *= thingsSh(p + n * (0.012 + eps), uSunV, g);
+  float day = smoothstep(-0.02, 0.03, uSunV.z), dl = max(dot(n, uSunV), 0.0) * day;
   float gl = h.y > 3.5 ? 0.0 : 0.25 * pow(max(dot(reflect(vec3(er, sp), n), uSunV), 0.0), 40.0) * day;
   return vec4(c * (uAmb * (0.62 + 0.38 * n.z) + vec3(0.40, 0.34, 0.24) * (uSunL * max(uSunV.z, 0.0) * 0.9 + 0.35 * uAmb + 0.3 * uMoonL) * (0.62 - 0.38 * n.z) + uSunL * dl + uMoonL * max(dot(n, uMoonV), 0.0) + (h.y > 4.5 && h.y < 5.5 ? 0.22 * max(-dot(n, uSunV), 0.0) * day * uSunL : vec3(0.0))) + gl * uSunL, t);   // the sun glows through the canvas
 }
@@ -424,8 +434,8 @@ vec4 thingsHit(vec2 er, float sp, float px) {   // colour, distance (0: none)
 #endif
 vec3 landCol(vec2 er, float sp, float t, float px) {
   float z = uEye + t * sp - drop(t); vec2 P = er * t; bool nr = t < 370.0;
-  vec4 m0 = nr ? isleT(P) : vec4(0.0); float q = nr ? m0.x : inland(P), gd = sand(q), tr = nr ? m0.z : trees(P, q), ep = max(nr ? 0.17 : 0.9, t * px * 0.7), h0 = gd + tr;
-  float hx, hy; if (nr) { hx = isleT(P + vec2(ep, 0)).y; hy = isleT(P + vec2(0, ep)).y; } else { hx = top(P + vec2(ep, 0), inland(P + vec2(ep, 0))); hy = top(P + vec2(0, ep), inland(P + vec2(0, ep))); }
+  vec4 m0 = nr ? isleT(P) : ringT(P); float q = m0.x, gd = sand(q), tr = m0.z, ep = max(nr ? 0.17 : 0.9, t * px * 0.7), h0 = gd + tr;
+  float hx, hy; if (nr) { hx = isleT(P + vec2(ep, 0)).y; hy = isleT(P + vec2(0, ep)).y; } else { hx = ringT(P + vec2(ep, 0)).y; hy = ringT(P + vec2(0, ep)).y; }
   vec3 n = normalize(vec3(h0 - hx, h0 - hy, ep * 1.2));
   float veg = smoothstep(0.12, 0.5, tr), up = clamp((z - gd) / max(tr, 0.6), 0.0, 1.0), sx = dot(P, vec2(er.y, -er.x)), fine = exp(-t * px * 5.0);
   float hue = 0.45 * an(P * 0.06 + 2.0) + 0.3 * an(P * 0.6 + z * 0.9) + 0.25 * mix(0.5, an(vec2(sx * 5.0, z * 5.0)), fine);
@@ -464,15 +474,11 @@ void look(vec2 p, float px, inout vec4 sum, inout float t0, inout vec3 c0) {
     if (t0 > 0.0) t = t0; else if (pn.y > 1.0 && sp < pn.x + 0.02) t = marchN(er, sp, max(pn.w - 3.0, 22.0), pn.w + 170.0);
     bool nearP = textureLod(tSil, vec2(atan(er.x, er.y) / (2.0 * PI), (sp + 0.055) / 0.375), 0.0).g > 0.0;   // only where one can stand
     for (int w = uZ; w < 2; w++) {   // the near islet and its palms, then the ring behind it
-      if (w == 0) { if (!nearP) continue; }
-      else {
+      if (w == 1) {
         if (!(t < 0.0 && pm.a < 0.5 && sp < 0.035 && sp > -0.008 && (pf.y > 1.0 || px < 4e-4))) break;
-        if (pf.y > 1.0 && sp < pf.x + 0.0025) {
-          float b = dot(er, AC), cc = dot(AC, AC), ta = max(b + sqrt(b * b - cc + 1870.0 * 1870.0), pf.z - 45.0), tb = min(b + sqrt(b * b - cc + 2630.0 * 2630.0), ta + 520.0);
-          t = march(er, sp, ta, tb, 110);
-        }
+        if (pf.y > 1.0 && sp < pf.x + 0.0025) t = ringHit(er, sp);
       }
-      pm = palms(er, uEye, sp, px, 1 - w);
+      if (w == 1 || nearP) pm = palms(er, uEye, sp, px, 1 - w);   // no continue here: see palm1
     }
     bool nl = t > 0.0 && t < 370.0, isP = pm.a > 0.5 && (t < 0.0 || pm.y < t + 3.0), have = nl && t0 > 0.0, fresh = nl && t0 < 0.0 && sp < pn.x - 4.0 * px;
     vec3 c, lc = c0;
@@ -490,6 +496,28 @@ void main() {
 // The light the ground gets past the telescope and the chair, 2 x 3 texels to a pixel of their window: one
 // for each look of the land's (looks), the same ray to the same ground
 const _nsShdFS = () => { const f = _nsLandFS(1); return f.slice(0, f.indexOf('// one look: its colour')) + `
+// The light the sand at P gets past the telescope and the chair, l towards the Sun: rods and two planes in
+// their place, each by a formula, with no steps along the ray. They cast none on themselves.
+float rodSh(vec3 p, vec3 l, vec3 a, vec3 b, float r) {
+  vec3 d = b - a, w = p - a; float B = dot(d, l), E = dot(l, w), s = clamp((dot(d, w) - E * B) / max(dot(d, d) - B * B, 1e-5), 0.0, 1.0), t = max(s * B - E, 0.0), e = 0.006 + 0.004 * t;
+  return smoothstep(r - e, r + e, length(w + t * l - s * d));
+}
+float clothSh(vec3 p, vec3 l, vec2 a, vec2 b) {   // the canvas between two of its heights
+  vec2 d = b - a, n = vec2(-d.y, d.x); float k = dot(l.yz, n); if (abs(k) < 1e-4) return 1.0;
+  float t = dot(a - p.yz, n) / k; if (t < 0.0) return 1.0;
+  vec3 q = p + l * t; float s = dot(q.yz - a, d) / dot(d, d), e = 0.006 + 0.004 * t;
+  return 1.0 - (1.0 - smoothstep(0.235 - e, 0.235 + e, abs(q.x))) * step(0.0, s) * step(s, 1.0);
+}
+float toolSh(vec3 P, vec3 l) {
+  vec2 g = thingsG(); vec3 p = P - vec3(TS, g.x), J = vec3(0.0, 0.0, 1.10) + uScA * 0.24, T = J + uScD * 0.225; float r = 1.0;   // as in scope
+  for (int i = uZ; i < 3; i++) { float a = 0.4 + 2.0944 * float(i); vec2 f = vec2(cos(a), sin(a)); r = min(r, rodSh(p, l, vec3(f * 0.06, 0.93), vec3(f * 0.50, 0.0), 0.021)); }
+  r = min(r, rodSh(p, l, vec3(0, 0, 0.90), J, 0.052)); r = min(r, rodSh(p, l, J - uScD * 0.46, T, 0.030));
+  r = min(r, rodSh(p, l, J - uScD * 0.29, J - uScD * 0.43, 0.062)); r = min(r, rodSh(p, l, T - uScT * 0.50, T + uScT * 0.56, 0.058));
+  const vec2 A = vec2(-0.56, 0.96), M = vec2(-0.065, 0.2475), B = vec2(0.50, 0.43);   // the canvas: its top, middle, front, as in chair
+  vec3 b = P - vec3(TC, g.y), m = vec3(dot(l.xy, vec2(-CF.y, CF.x)), dot(l.xy, CF), l.z); b = vec3(dot(b.xy, vec2(-CF.y, CF.x)), dot(b.xy, CF), b.z);
+  for (int i = uZ; i < 2; i++) { float x = i == 0 ? 0.285 : -0.285; r = min(r, min(rodSh(b, m, vec3(x, 0.44, 0.02), vec3(x, A), 0.020), rodSh(b, m, vec3(x, -0.54, 0.02), vec3(x, B), 0.020))); }
+  return min(r, min(clothSh(b, m, A, M), clothSh(b, m, M, B)));
+}
 void main() {
   o = vec4(1.0);
   ivec2 q = ivec2(gl_FragCoord.xy), sub = ivec2(q.x % 2, q.y % 3); vec2 p0; float px; ivec2 n = looks(vec2(q / ivec2(2, 3) + uWin) + 0.5, p0, px);
@@ -498,7 +526,7 @@ void main() {
   vec2 l = s * (th > 1e-6 ? sin(th) / th : 1.0); vec3 d = l.x * uRt + l.y * uUp + cos(th) * uFw; float hl = length(d.xy), sp = d.z / max(hl, 1e-4); if (sp > 0.32 || sp < -0.12) return;
   vec2 er = d.xy / hl; vec4 pn = texelFetch(tProf, ivec2(int(fract(atan(er.x, er.y) / (2.0 * PI)) * 4096.0), 1), 0); if (pn.y <= 1.0 || sp >= pn.x + 0.02) return;
   float t = marchN(er, sp, max(pn.w - 3.0, 22.0), pn.w + 170.0); vec2 P = er * t; if (t < 0.0 || length(P - OS) >= 8.0) return;
-  o = vec4(thingsSh(vec3(P, sand(isleT(P).x) + 0.01), uSunV, thingsG()));
+  o = vec4(toolSh(vec3(P, sand(isleT(P).x) + 0.01), uSunV));
 }`; };
 // The sea round the atoll, every loop from uZ
 const _nsAseaFS = () => _nsWaterFS(true).replace(/for \(int (\w) = (-?\d+);/g, 'for (int $1 = uZ + ($2);');
@@ -530,6 +558,18 @@ const _nsIsleFS = () => `#version 300 es
 precision highp float; out vec4 o; uniform int uZ;
 ${NS_ATOLL_SHAPE}
 void main() { vec2 P = vec2(-210.0, -60.0) + gl_FragCoord.xy / vec2(2048.0, 1536.0) * vec2(360.0, 300.0); float q = isle(P), g = sand(q), v = q > 0.0 ? trees(P, q) : 0.0; o = vec4(q, g + v, v, ground(P)); }`;
+const _nsRingFS = () => `#version 300 es
+precision highp float; out vec4 o; uniform int uZ;
+${NS_ATOLL_SHAPE}${NS_RING_SPAN}
+void main() { float a = gl_FragCoord.x / ${_nsRingW()}.0 * 6.283185307; vec2 er = vec2(sin(a), cos(a)), s = ringSpan(er), P = er * mix(s.x, s.y, (gl_FragCoord.y - 0.5) / ${NS_RING_H - 1}.0); float q = inland(P); o = vec4(max(q, -1e3), q > 0.0 ? trees(P, q) : 0.0, 0.0, 1.0); }`;
+const _nsRiseFS = () => `#version 300 es
+precision highp float; precision highp sampler2D; out vec4 o; uniform int uZ; uniform sampler2D tRing;
+${NS_ATOLL_SHAPE}${NS_RING_SPAN}
+void main() {   // off the land a little under the water, so that the shore's edge is even
+  float a = gl_FragCoord.x / ${_nsRingW()}.0 * 6.283185307, best = -1.0; vec2 s = ringSpan(vec2(sin(a), cos(a))); int x = int(gl_FragCoord.x), n = int(gl_FragCoord.y);
+  for (int i = uZ; i <= n; i++) { vec2 m = texelFetch(tRing, ivec2(x, i), 0).rg; float t = mix(s.x, s.y, float(i) / ${NS_RING_H - 1}.0); best = max(best, ((m.x > 0.0 ? sand(m.x) + m.y : max(m.x * 0.1, -0.5)) - 3.0 + t * t / 1.46e7) / t); }
+  o = vec4(best, 0.0, 0.0, 1.0);
+}`;
 const _nsPalmFS = () => `#version 300 es
 precision highp float; precision highp sampler2D; out vec4 o; uniform int uZ; uniform sampler2D tProf;
 ${NS_ATOLL_SHAPE}
@@ -589,7 +629,7 @@ void main() {
 // Too much for this computer: off for this page, and remembered as off, so that the next start does not
 // try it again by itself; the switch does
 const NS_ATOLL_WAIT_MS = 60000;
-const NS_ATOLL_STEPS = 32, NS_THINGS_STEPS = 4;   // the bar's: the land (6 programs, 26 slices of its pictures), then the programs of its things
+const NS_ATOLL_STEPS = 42, NS_THINGS_STEPS = 4;   // the bar's: the land (8 programs, 34 slices of its pictures), then the programs of its things
 function _nsAtollGiveUp() {
   _nsWater.atollFailed = true;
   try { localStorage.setItem(NS_ATOLL_KEY, '0'); } catch (e) { /* blocked */ }
@@ -621,12 +661,12 @@ function _nsAtollLoad() {
       gl = S.gl;
       _glLoadMark('atoll'); t0 = performance.now();
       const Q = await _glPrograms(gl, SKGL_VS, { asea: [_nsAseaFS(), ['tLut', 'tMoon', 'tMw', 'tW0', 'tW1', 'tW2', 'tProf', 'tSil', 'tIsle', 'tFw']],
-        land: [_nsLandFS(2), [...NS_ATOLL_TEX, 'tPplS', 'tShd']], prof: [_nsProfFS(), []], isle: [_nsIsleFS(), []], palm: [_nsPalmFS(), ['tProf']], sil: [_nsSilFS(), ['tProf', 'tPalm']] }, live, tick);
+        land: [_nsLandFS(2), [...NS_ATOLL_TEX, 'tPplS', 'tShd']], prof: [_nsProfFS(), []], isle: [_nsIsleFS(), []], ring: [_nsRingFS(), []], rise: [_nsRiseFS(), ['tRing']], palm: [_nsPalmFS(), ['tProf']], sil: [_nsSilFS(), ['tProf', 'tPalm']] }, live, tick);
       _nsWaterTiles(Q.asea);
       for (const t of ['tFw', 'tPplS', 'tShd']) _nsWaterTex(t, gl.RGBA8, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
       // P's picture of W x H px in k slices, one a step
       const bake = async (name, P, W, H, fmt, filter, wrap, k) => {
-        _nsWaterTex(name, fmt, W, H, gl.RGBA, fmt === gl.RGBA8 ? gl.UNSIGNED_BYTE : gl.FLOAT, null, wrap); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, filter); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filter); _nsWaterTarget(name);
+        _nsWaterTex(name, fmt, W, H, fmt === gl.RG16F ? gl.RG : fmt === gl.R16F ? gl.RED : gl.RGBA, fmt === gl.RGBA8 ? gl.UNSIGNED_BYTE : gl.FLOAT, null, wrap); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, filter); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filter); _nsWaterTarget(name);
         gl.bindFramebuffer(gl.FRAMEBUFFER, null);
         for (let i = 0; i < k; i++) {
           const x0 = Math.round(W * i / k), x1 = Math.round(W * (i + 1) / k);
@@ -640,6 +680,8 @@ function _nsAtollLoad() {
       };
       await bake('tProf', Q.prof, 4096, 2, gl.RGBA16F, gl.LINEAR, gl.REPEAT, 1);
       await bake('tIsle', Q.isle, 2048, 1536, gl.RGBA16F, gl.LINEAR, undefined, N);
+      await bake('tRing', Q.ring, _nsRingW(), NS_RING_H, gl.RG16F, gl.LINEAR, gl.REPEAT, 4);
+      await bake('tRise', Q.rise, _nsRingW(), NS_RING_H, gl.R16F, gl.LINEAR, gl.REPEAT, 4);
       await bake('tPalm', Q.palm, 21, 2450, gl.RGBA16F, gl.NEAREST, undefined, 1);
       await bake('tSil', Q.sil, 4096, 128, gl.RGBA8, gl.LINEAR, gl.REPEAT, N);
       S.ppl = { sun: 0, shadow: null, job: false };

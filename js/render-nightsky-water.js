@@ -106,23 +106,32 @@ ${atoll ? NS_ATOLL_BED : `  // the light coming up through the water: brighter o
   float tilt = dot(sl, vec2(0.8, 0.6)) / sqrt(uMss + 1e-5);
   vec3 body = uBody * (0.72 + 0.56 * g) * exp(0.2 * tilt * smoothstep(0.0, 0.002, uMss));
   body += uBody * vec3(0.03, 0.13, 0.12) * pow(clamp(tilt * 0.5, 0.0, 1.5), 2.0);
-`}  for (int i = -2; i <= 2; i++) {   // the slopes finer than a pixel: five of them, along the view
-    vec2 q = sl + er * float(i) * 0.75 * sg; vec3 n = normalize(vec3(-q, 1.0));
-    float cv = dot(V, n), wv = max(cv, 0.002);
-    // a face turned away is hidden by the wave before it: taken as seen edge-on
-    if (cv < 0.03) { n = normalize(n + V * (0.03 - cv)); cv = 0.03; }
-    cv = min(cv, 1.0);
-    float w = exp(-0.28 * float(i * i)) * wv;
-    vec3 r = reflect(d, n); r.z = abs(r.z); r = normalize(r);
-    float F = ${atoll ? '(0.02 + 0.98 * pow(1.0 - cv, 5.0)) * mix(0.45, 1.0, smoothstep(0.2, 1.8, Dp))' : '0.02 + 0.98 * pow(1.0 - cv, 5.0)'};
-    c += w * (F * ${atoll ? 'mix(sky(r), lt, hid(r, R))' : 'sky(r)'} + (1.0 - F) * body); ws += w;
+`}  // The slopes finer than a pixel: five of them, along the view. Then in the same loop, for one call of
+  // the big functions (Windows, see uZ): the sky at the horizon for the haze${atoll ? ', and the islets before the Sun and the Moon' : ''}
+  vec3 haze = vec3(0.0); float hs = 0.0, hm = 0.0;
+  for (int i = -2; i <= ${atoll ? 5 : 3}; i++) {
+    vec3 r = ${atoll ? 'i == 4 ? uSunV : i == 5 ? uMoonV : ' : ''}vec3(er, 0.004); float w = 0.0, F = 0.0;
+    if (i < 3) {
+      vec2 q = sl + er * float(i) * 0.75 * sg; vec3 n = normalize(vec3(-q, 1.0));
+      float cv = dot(V, n), wv = max(cv, 0.002);
+      // a face turned away is hidden by the wave before it: taken as seen edge-on
+      if (cv < 0.03) { n = normalize(n + V * (0.03 - cv)); cv = 0.03; }
+      cv = min(cv, 1.0);
+      w = exp(-0.28 * float(i * i)) * wv;
+      r = reflect(d, n); r.z = abs(r.z); r = normalize(r);
+      F = ${atoll ? '(0.02 + 0.98 * pow(1.0 - cv, 5.0)) * mix(0.45, 1.0, smoothstep(0.2, 1.8, Dp))' : '0.02 + 0.98 * pow(1.0 - cv, 5.0)'};
+    }
+${atoll ? `    float h = i == 3 ? 0.0 : hid(r, R); if (i == 4) hs = h; if (i == 5) hm = h;
+    if (i < 4) {
+      vec3 k = sky(r); if (i == 3) haze = k; else { c += w * (F * mix(k, lt, h) + (1.0 - F) * body); ws += w; }
+    }` : `    vec3 k = sky(r); if (i == 3) haze = k; else { c += w * (F * k + (1.0 - F) * body); ws += w; }`}
   }
   c /= max(ws, 1e-4);
   float s2 = vr.x + vr.y + 0.00006 + px * px;
-  c += uSunE * min(glint(V, uSunV, sl, s2), 400.0)${atoll ? ' * (1.0 - hid(uSunV, R))' : ''} + uMoonE * min(glint(V, uMoonV, sl, s2), 400.0)${atoll ? ' * (1.0 - hid(uMoonV, R))' : ''};
+  c += uSunE * min(glint(V, uSunV, sl, s2), 400.0)${atoll ? ' * (1.0 - hs)' : ''} + uMoonE * min(glint(V, uMoonV, sl, s2), 400.0)${atoll ? ' * (1.0 - hm)' : ''};
   for (int i = 0; i < uStars; i++) c += vec3(0.62, 0.80, 1.0) * uStar[i].w * glint(V, uStar[i].xyz, sl, s2 + 0.0001);
 ${atoll ? NS_FW_MIRROR + NS_ATOLL_FOAM : ''}  // the haze of the air before it, the colour of the sky at the horizon
-  c = mix(c, sky(vec3(er, 0.004)), 1.0 - exp(-R / 13000.0));
+  c = mix(c, haze, 1.0 - exp(-R / 13000.0));
   c = c / (1.0 + 0.18 * max(max(c.r, c.g), c.b));
   vec3 e = pow(clamp(c, 0.0, 1.0), vec3(1.0 / 2.2));
   e += (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) / 255.0;
