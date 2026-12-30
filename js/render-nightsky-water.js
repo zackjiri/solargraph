@@ -11,6 +11,8 @@
 //  - A pixel: the sky mirrored by Fresnel's share, averaged over the spread, and the light coming up
 //    through the water; before it the air's haze, up to the horizon 6 km away.
 // The waves move in real time while the time plays, at any speed of Play, and stand still otherwise.
+// The Waves slider's left end is Off: calm water that stands still also then, so that a slow Play is
+// drawn only as the sky turns (_nightSkyAnimSkipDraw).
 // With Atoll on (render-nightsky-atoll.js) islets stand on it.
 // Switched on with Real world, which starts off, so the switch is not remembered.
 // Only with Real world on in the dark theme (_glowShown); a photo laid over the sky lies over the
@@ -25,6 +27,7 @@ try {
 } catch (e) { /* blocked: the defaults */ }
 
 function _nsWaterCan() { return !_nsWater.failed && _glowShown(); }
+function _nsWaterMoves() { return _nsWater.waves > 0; }   // Waves not Off
 function _nsWaterShown() {
   return _nsWater.on && nightSkySubmode === 'planetarium' && _nsWaterCan();
 }
@@ -336,8 +339,8 @@ function _nsWaterPace(u, w, h) {
 // its things once more, 'obj2' and 'obj3' the things over it, 'shd2' the telescope's shadow for the land (2)
 function _nsWaterDraw(ctx, layout, w, h, land) {
   const S = _nsWater, s = _nightSkyAtmState(), C = _nightSkyPlanet3D, now = performance.now();
-  // the waves' own time: real seconds while the time plays
-  if (land) { /* the same instant */ } else if (_nightSkyAnimActive || _nsFwOn()) { if (S.last !== null) S.t += Math.min(0.1, (now - S.last) / 1000); S.last = now; } else S.last = null;
+  // the waves' own time: real seconds while the time plays, none with Waves Off
+  if (land) { /* the same instant */ } else if (_nsWaterMoves() && (_nightSkyAnimActive || _nsFwOn())) { if (S.last !== null) S.t += Math.min(0.1, (now - S.last) / 1000); S.last = now; } else S.last = null;
   const kInv = 1 / (layout.scale * C.FOCAL);
   if (!land) S.drawn = false;
   if (!s || C.camEl - Math.hypot(w, h) / 2 * kInv > 0.02) return false;   // the horizon below the view
@@ -455,14 +458,14 @@ function _nsWaterSync() {
     : !nightSkyAtmosphereOn ? 'Water needs Real world, whose sky it mirrors'
       : !can ? 'Water is drawn in the dark theme only'
         : 'Open water below the horizon in place of the ground, mirroring this sky; the waves move while the time plays';
-  document.getElementById('nightSkyWavesLine').style.display = on ? '' : 'none';
+  const wl = document.getElementById('nightSkyWavesLine'); wl.style.display = on ? '' : 'none'; wl.classList.toggle('off', !_nsWaterMoves());
   const ab = document.getElementById('btnNightSkyAtoll'), aon = on && _nsAtollOn();
   ab.disabled = !on || S.atollFailed; ab.classList.toggle('on', aon); ab.setAttribute('aria-checked', String(aon));
   document.getElementById('nightSkyAtollLine').title = S.atollFailed ? 'The atoll was too much for this graphics card; reload the page to try it again' : !on ? 'Atoll needs Water'
     : 'A coral atoll round you on the water: a lagoon with sandy shallows, islets with palms, and a beach to the north. Zoom in there';
   const pill = document.getElementById('nightSkyWavesVal'), inp = document.getElementById('nightSkyWaves');
   inp.value = String(S.waves);
-  pill.textContent = S.waves < 0.25 ? 'Calm' : S.waves < 0.75 ? 'Light' : 'Ripples';
+  pill.textContent = !_nsWaterMoves() ? 'Off' : S.waves < 0.25 ? 'Calm' : S.waves < 0.75 ? 'Light' : 'Ripples';
   pill.style.left = (100 * S.waves) + '%';   // over the input's thumb, whatever the pill's width (wider on a phone)
   pill.style.transform = `translateX(${-100 * S.waves}%)`;
   inp.setAttribute('aria-valuetext', pill.textContent);

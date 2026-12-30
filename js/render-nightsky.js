@@ -1037,7 +1037,7 @@ function _nightSkyAnimSkipDraw() {
   if (typeof _locPick !== 'undefined' && _locPick.open) return (_nightSkyAnimSkipped = true);   // under the SELECT window
   if (nightSkySubmode !== 'planetarium') return false;
   if (_nsFwOn()) return false;   // the New Year's fireworks
-  if (_nsWater.drawn && _nsWaterShown()) return false;   // water in view: its waves move at any speed
+  if (_nsWater.drawn && _nsWaterShown() && _nsWaterMoves()) return false;   // water in view: its waves move at any speed, unless Off
   const cv = document.getElementById('nightSkyCanvas');
   if (!cv) return false;
   const dpr = cv._res || 1, L = _nightSkyPlanetLayout(cv.width / dpr, cv.height / dpr);
