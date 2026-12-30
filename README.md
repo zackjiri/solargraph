@@ -132,7 +132,7 @@ The two *in the arcs* entries come from drawing each day as one line at the day'
 
 - **Stars as light** - with `Real world` on in the Planetarium (dark theme), stars are points of light in their own colours, the brightest with fine rays, and planets carry four spikes. In twilight they come out as tiny dots and grow to that as the sky darkens. Stars twinkle, most near the horizon, while planets shine steadily. The Sun and the Moon keep their true size at every zoom. Twinkling pauses with Equipment, a Catalog photo or star trails, and when the system asks for reduced motion.
 
-- **Water and Atoll** - under `Real world` in the Planetarium (dark theme, WebGL 2). `Water` comes on with `Real world` and turns the ground into open sea that mirrors the sky, from calm to ripples with `Waves`. `Atoll` puts a coral atoll on it: a lagoon, a palm island with a beach to the north, and a telescope there that points at the object you picked, or else at the Sun by day and the brightest object by night.
+- **Water and Atoll** - under `Real world` in the Planetarium (dark theme, WebGL 2). `Water` comes on with `Real world` and turns the ground into open sea that mirrors the sky, from calm to ripples with `Waves`; `Off` at its left end stops the water also while the time plays, which saves power. `Atoll` puts a coral atoll on it: a lagoon, a palm island with a beach to the north, and a telescope there that points at the object you picked, or else at the Sun by day and the brightest object by night.
 
 - **Meteor showers** - the radiants of the showers active on the date and, while the time plays, their meteors at the rate the sky lets you see. Historical storms and outbursts come at their own time, such as the Leonids of 17 November 1966.
 
