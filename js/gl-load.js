@@ -9,6 +9,7 @@
 //  - A load that never came to its end (the page hung and was closed) is remembered
 //    (GL_LOAD_KEY), and that part is left off the next time until it is switched on by hand.
 const GL_LOAD_KEY = 'solargraphyGlLoading', GL_POLL_MS = 30;
+const _glTimes = {};   // ms until each program was linked, from its group's start: for a look in the console
 const _glPause = (ms) => new Promise((r) => setTimeout(r, ms || 0));
 
 // list: {name: [fragment source, the samplers' names by unit]} -> {name: {pr, u, names}}. tick(done, of)
@@ -19,6 +20,7 @@ async function _glPrograms(gl, vsSrc, list, live, tick, dry) {
   const ext = gl.getExtension('KHR_parallel_shader_compile'), out = {}, all = Object.keys(list), wait = new Map(), fences = new Set();
   let blank = null, n = 0;
   const count = () => { n++; if (tick) tick(n, all.length); };
+  const t0 = performance.now();
   const start = (src) => {
     const sh = (type, s) => { const x = gl.createShader(type); gl.shaderSource(x, s); gl.compileShader(x); return x; };
     const pr = gl.createProgram(), f = sh(gl.FRAGMENT_SHADER, src);
@@ -31,7 +33,7 @@ async function _glPrograms(gl, vsSrc, list, live, tick, dry) {
     gl.useProgram(pr);
     for (let i = 0, n = gl.getProgramParameter(pr, gl.ACTIVE_UNIFORMS); i < n; i++) { const a = gl.getActiveUniform(pr, i).name; u[a.replace('[0]', '')] = gl.getUniformLocation(pr, a); }
     names.forEach((n, i) => gl.uniform1i(u[n], i));
-    out[name] = { pr, u, names };
+    out[name] = { pr, u, names }; _glTimes[name] = Math.round(performance.now() - t0);
     if (!dry) {
       if (!blank) {
         gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, blank = gl.createTexture());

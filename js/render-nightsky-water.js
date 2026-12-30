@@ -34,7 +34,7 @@ const _nsWaterFS = (atoll) => `#version 300 es
 precision highp float; precision highp sampler2D;
 uniform float uPx, uH, uKInv, uT, uMss, uEye; uniform vec2 uAt; uniform vec3 uRt, uUp, uFw;
 uniform sampler2D tLut, tMoon, tMw; uniform mat3 uM; uniform float uMwS, uDaz; uniform vec2 uSun;
-uniform int uFull, uMoon; uniform float uW[5];
+uniform int uFull, uMoon, uZ; uniform float uW[5];   // uZ: always 0 (render-nightsky-atoll.js)
 uniform sampler2D tW0, tW1, tW2;                 // slopes and their squares, unit variance in all
 uniform vec3 uL, uRot;                           // the tiles' sizes (m) and turns
 uniform vec3 uSunV, uSunE, uMoonV, uMoonE, uBody;
@@ -323,7 +323,8 @@ function _nsWaterPace(u, w, h) {
   S.paceMs = ms;
 }
 // Draws the water into ctx (w x h CSS px), all the way under the sky's edge; true when drawn.
-// land: the atoll's passes over the sky (render-nightsky-atoll.js), true the land, 2 and 3 its things
+// land: the atoll's passes over the sky (render-nightsky-atoll.js), true the land, 2 and 3 the land round
+// its things once more, 'obj2' and 'obj3' the things over it
 function _nsWaterDraw(ctx, layout, w, h, land) {
   const S = _nsWater, s = _nightSkyAtmState(), C = _nightSkyPlanet3D, now = performance.now();
   // the waves' own time: real seconds while the time plays
@@ -336,7 +337,8 @@ function _nsWaterDraw(ctx, layout, w, h, land) {
   _nsWaterWaves();
   const atoll = _nsAtollOn() && _nsAtollInit();
   if (land && !atoll) return false;
-  const P = land ? S.progs[land === true ? 'land' : 'land' + land] : atoll ? S.progs.asea : S.progs.sea, u = P.u, el = s.sun.el, light = s.ecl ? s.ecl.U : 1;   // light: the uncovered share in a solar eclipse
+  const win = !!land && land !== true, obj = typeof land === 'string';   // in a window; the things alone
+  const P = land ? S.progs[obj ? land : land === 2 ? 'land2' : 'land'] : atoll ? S.progs.asea : S.progs.sea, u = P.u, el = s.sun.el, light = s.ecl ? s.ecl.U : 1;   // light: the uncovered share in a solar eclipse
   const Y = nightSkyYear, Mo = nightSkyMonth, D = nightSkyDay, H = nightSkyHourUT;
   const tkey = [Y, Mo, D, H, LAT, hemisphere, LONG, lonHemisphere, _nightSkyBortleKey()].join('|');   // as _glowDraw's: the same table
   const slot = _glowSlot('ns'), lut = _glowBuildLut(s, tkey, slot), T = slot.lut;
@@ -382,6 +384,7 @@ function _nsWaterDraw(ctx, layout, w, h, land) {
   gl.uniform3fv(u.uMoonV, s.moon ? s.moon.v : [0, 0, -1]); gl.uniform3fv(u.uMoonE, mE);
   const Ed = Math.max(0, s.sun.v[2]) * light, z = fire ? S.zen.map((v, i) => v + _nsFw.light[i]) : S.zen;   // the light coming up through the water
   if (land) {   // where the telescope looks
+    gl.uniform1i(u.uFine, win ? 1 : 0);
     gl.uniform2f(u.uVD, Math.sin(S.ppl.sun * Math.PI / 180), Math.cos(S.ppl.sun * Math.PI / 180));
     const q = _nsScopeAxes(s, land === true); gl.uniform3fv(u.uScA, q.a); gl.uniform3fv(u.uScD, q.d); gl.uniform3fv(u.uScT, q.t); gl.uniform3fv(u.uScE, q.e);
   }
@@ -405,7 +408,7 @@ function _nsWaterDraw(ctx, layout, w, h, land) {
   const A = new Float32Array(4 * NS_WATER_STARS), n = Math.min(NS_WATER_STARS, L.length);
   for (let i = 0; i < n; i++) A.set([..._skyDomeUnitVec(L[i][1].az, L[i][1].el), night * 0.00022 * Math.pow(10, -0.3 * L[i][0])], 4 * i);
   gl.uniform4fv(u.uStar, A); gl.uniform1i(u.uStars, n);
-  if (!(land > 1) && !S.timed[atoll ? (land ? 'land' : 'asea') : 'sea']) {
+  if (!win && !S.timed[atoll ? (land ? 'land' : 'asea') : 'sea']) {
     _nsWaterPace(u, w, h); S.timed[atoll ? (land ? 'land' : 'asea') : 'sea'] = true;
     if (S.gl !== gl) return false;
     W = Math.ceil(w / S.px); Hh = Math.ceil(h / S.px);
@@ -413,11 +416,11 @@ function _nsWaterDraw(ctx, layout, w, h, land) {
     gl.viewport(0, 0, W, Hh); gl.uniform1f(u.uPx, S.px); gl.uniform1f(u.uH, Hh);
     if (!_nsAtollOn() || land) _glLoadMark(null);   // drawn: the load came to its end
   }
-  if (land > 1) gl.enable(gl.SCISSOR_TEST);
-  gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
+  if (win) gl.enable(gl.SCISSOR_TEST);
+  if (obj) { gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); } else { gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); }
   gl.drawArrays(gl.TRIANGLES, 0, 3);
-  gl.disable(gl.SCISSOR_TEST);
-  if (land > 1) return true;
+  gl.disable(gl.SCISSOR_TEST); gl.disable(gl.BLEND);
+  if (win) return true;
   if (land) _nsAtollThings(ctx, layout, w, h, W, Hh, kInv);
   ctx.drawImage(S.cv, 0, 0, W * S.px, Hh * S.px);
   return (S.drawn = true);
