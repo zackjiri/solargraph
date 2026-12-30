@@ -8,6 +8,7 @@
 const NYS_PARTS = { page: 4, files: 12, sky: 6, water: 12, atoll: 40, globe: 6, views: 20 };   // each part's share of the way
 const NYS_MOON = 1.035, NYS_DIR = [0.86, -0.51];   // the Moon's radius in the Sun's; where it comes from (right, up)
 const NYS_RATE = 0.16, NYS_TICK_MS = 500;          // the largest part of the Sun covered in a second; the Moon's one move (as long as its transition in style.css)
+const NYS_KEPT = { willReadFrequently: true };     // the pictures stay in the page's memory: a reset of the graphics card (likely while a weak one loads the atoll) does not wipe them
 const _nys = { el: null, q: null, done: {}, shown: 0, timer: 0, last: 0 };
 
 // The part of the Sun covered with the centres d of its radii apart
@@ -27,7 +28,7 @@ function _nysMoon(d) {   // in shares of the Moon's own size, so a resize needs 
   _nys.q.moon.style.transform = NYS_DIR.map(v => (50 * v * d / NYS_MOON).toFixed(3) + '%').reduce((x, y) => `translate(${x},${y})`);
 }
 function _nysPaintSun(cv) {
-  const N = cv.width = cv.height = 900, c = cv.getContext('2d'), R = N / 2, g = c.createRadialGradient(R, R, 0, R, R, R);
+  const N = cv.width = cv.height = 900, c = cv.getContext('2d', NYS_KEPT), R = N / 2, g = c.createRadialGradient(R, R, 0, R, R, R);
   for (const [at, col] of [[0, '#fff6cf'], [0.45, '#ffeaa0'], [0.75, '#ffd061'], [0.92, '#ffad38'], [1, '#f98a1e']]) g.addColorStop(at, col);
   c.fillStyle = g; c.fillRect(0, 0, N, N);
   let s = 4711; const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647;
@@ -45,7 +46,7 @@ function _nysPaintSun(cv) {
 // grain of half a step each way keeps the smooth falls of light without rings
 function _nysPixels(cv, W, H, f) {
   cv.width = W; cv.height = H;
-  const c = cv.getContext('2d'), img = c.createImageData(W, H), D = img.data, o = [0, 0, 0, 0];
+  const c = cv.getContext('2d', NYS_KEPT), img = c.createImageData(W, H), D = img.data, o = [0, 0, 0, 0];
   for (let y = 0, i = 0; y < H; y++) for (let x = 0; x < W; x++, i += 4) {
     f(x, y, o);
     if (o[3] <= 0) continue;
@@ -67,7 +68,7 @@ function _nysPaintSky(cv, mid, out, wide) {
 // The few stars and planets seen in a totality: x, y in shares of the page, the radius
 const NYS_STARS = [[0.27, 0.62, 1.9], [0.79, 0.24, 1.3], [0.12, 0.2, 1], [0.9, 0.7, 0.9], [0.64, 0.85, 0.8], [0.36, 0.1, 0.8], [0.06, 0.83, 0.7]];
 function _nysPaintStars(cv) {
-  const k = Math.min(2, devicePixelRatio || 1), W = cv.width = Math.round(innerWidth * k), H = cv.height = Math.round(innerHeight * k), c = cv.getContext('2d');
+  const k = Math.min(2, devicePixelRatio || 1), W = cv.width = Math.round(innerWidth * k), H = cv.height = Math.round(innerHeight * k), c = cv.getContext('2d', NYS_KEPT);
   for (const [x, y, r] of NYS_STARS) {
     const R = 5 * r * k, g = c.createRadialGradient(x * W, y * H, 0, x * W, y * H, R);
     g.addColorStop(0, 'rgba(255,255,255,0.95)'); g.addColorStop(0.18, 'rgba(240,246,255,0.7)'); g.addColorStop(0.4, 'rgba(210,226,255,0.12)'); g.addColorStop(1, 'rgba(200,220,255,0)');
@@ -124,11 +125,11 @@ function _nysOpen() {
   const el = document.createElement('div');
   el.id = 'newYearSplash';
   el.innerHTML = '<canvas class="night"></canvas><canvas class="day"></canvas><canvas class="stars"></canvas><div class="scene"><canvas class="glare"></canvas><img class="corona" src="img/eclipse/corona.png" alt="">'
-    + '<div class="sun"><canvas></canvas><div class="moon"></div></div><canvas class="ring"></canvas><canvas class="diamond"></canvas></div>'
+    + '<div class="sun"><canvas></canvas><div class="white"></div><div class="moon"></div></div><canvas class="ring"></canvas><canvas class="diamond"></canvas></div>'
     + '<div class="text" role="progressbar" aria-label="Loading" aria-valuemin="0" aria-valuemax="100"><span class="pct">0 %</span><span class="slow"></span><span class="esc">' + _nysStopText() + '</span></div>';
   const at = (s) => el.querySelector(s);
   Object.assign(_nys, { el, done: {}, shown: 0, last: performance.now(),
-    q: { day: at('.day'), stars: at('.stars'), sun: at('.sun canvas'), ring: at('.ring'), glare: at('.glare'), corona: at('.corona'), moon: at('.moon'), diamond: at('.diamond'), text: at('.text'), pct: at('.pct'), slow: at('.slow') } });
+    q: { day: at('.day'), stars: at('.stars'), sun: at('.sun canvas'), white: at('.white'), ring: at('.ring'), glare: at('.glare'), corona: at('.corona'), moon: at('.moon'), diamond: at('.diamond'), text: at('.text'), pct: at('.pct'), slow: at('.slow') } });
   at('.diamond').style.transformOrigin = NYS_BEAD.map(v => (50 + 100 / 6 * v).toFixed(2) + '%').join(' ');   // grows from the bead
   _nysPaintSun(_nys.q.sun); _nysPaintSky(_nys.q.day, [82, 138, 194], [12, 38, 78], 0.55); _nysPaintGlare(_nys.q.glare);
   for (const [f, q] of [[cv => _nysPaintSky(cv, [22, 49, 94], [7, 19, 44], 0.6), at('.night')], [_nysPaintStars, _nys.q.stars], [_nysPaintRing, _nys.q.ring], [_nysPaintDiamond, _nys.q.diamond]]) setTimeout(() => { if (_nys.el === el) f(q); }, 60);   // not seen yet: after the first picture
@@ -158,11 +159,11 @@ async function _nysTotality(wait) {
   await wait(900);
   clearInterval(_nys.timer);
   const Q = _nys.q, D = Q.diamond;
-  Q.sun.classList.add('last'); Q.ring.style.opacity = 1; Q.glare.style.opacity = 0;   // the sliver goes white, the inner corona is seen round the Moon
+  Q.white.style.opacity = 1; Q.ring.style.opacity = 0.25;   // the sliver goes white and stays the brightest, the inner corona only shows
   await wait(650);
   if (!_nsStarsCalm.matches) D.classList.add('on');   // no flash with reduced motion
   await wait(300);
-  _nysMoon(0);
+  _nysMoon(0); Q.ring.style.opacity = 1; Q.glare.style.opacity = 0;   // the sliver goes into the bead
   await wait(900);
   D.classList.add('off');
   await wait(350);

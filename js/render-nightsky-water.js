@@ -22,11 +22,12 @@ const NS_WATER_EYE = 3, NS_WATER_STARS = 24, NS_WATER_WIND = 0.7;
 const NS_WATER_TILES = [{ N: 128, L: 131, lo: 3.6, hi: 26, rot: 0.31 }, { N: 128, L: 17.3, lo: 0.52, hi: 3.6, rot: 1.13 }, { N: 256, L: 2.77, lo: 0.03, hi: 0.52, rot: 2.21 }];
 const NS_WAVES = [[0, 'Off'], [0.15, 'Calm'], [0.6, 'Light'], [1, 'Ripples']];   // the Waves slider's four positions
 const _nsWater = { on: false, waves: NS_WAVES[1][0], t: 50, last: null, failed: false, gl: null, cv: null, progs: null, tex: {}, fbo: {}, keys: {}, bright: null, drawn: false, shown: '', atoll: false, atollFailed: false,
-  ready: false, load: null, n: 0, since: 0, px: SKGL_PX, timed: {}, out: false, held: _glLoadHung === 'water', lite: false, eased: false, slow: false, slowIn: 0 };   // px: canvas px per pixel (_nsWaterPace); n: the contexts lost; held: left off after a load that hung; lite: fewer looks into a pixel; eased: once made lighter after a lost context; slow: the bar tells of it
+  ready: false, load: null, n: 0, since: 0, px: SKGL_PX, timed: {}, out: false, held: _glLoadHung === 'water', lite: false, eased: false, why: '', slow: false, slowIn: 0 };   // px: canvas px per pixel (_nsWaterPace); n: the contexts lost; held: left off after a load that hung; lite: fewer looks into a pixel; eased: once made lighter after a lost context; why: what is under the switches when there can be no water; slow: the bar tells of it
 try {
   const v = parseFloat(localStorage.getItem(NS_WATER_WAVES_KEY)); if (v >= 0 && v <= 1) _nsWater.waves = NS_WAVES.reduce((a, b) => Math.abs(b[0] - v) < Math.abs(a[0] - v) ? b : a)[0];   // the nearest position
 } catch (e) { /* blocked: the defaults */ }
 
+const _nsWaterOff = () => 'WATER AND ATOLL OFF: ' + (/WebGL/.test(_nsWater.why) ? 'NO WEBGL 2 IN THIS BROWSER' : 'TOO MUCH FOR THIS GRAPHICS CARD');
 function _nsWaterCan() { return !_nsWater.failed && _glowShown(); }
 function _nsWaterMoves() { return _nsWater.waves > 0; }   // Waves not Off
 function _nsWaterShown() {
@@ -219,7 +220,7 @@ function _nsWaterLost() {
     if (_nsAtollOn() && !S.eased) { S.eased = S.lite = true; S.px = Math.min(4, 2 * S.px); }
     else if (_nsAtollOn()) _nsAtollGiveUp();
     else if (S.px < 4) S.px *= 2;
-    else S.out = true;
+    else { S.out = true; S.why = 'The graphics card gave up over the water'; }
   }
   clearTimeout(S.slowIn);
   Object.assign(S, { n: S.n + 1, slow: false, gl: null, ready: false, failed: true, load: null, atollLoad: null, thingsLoad: null, progs: null, timed: {} });
@@ -232,14 +233,16 @@ function _nsWaterLoad() {
   if (S.load) return S.load;
   const n = S.n, live = _nsWaterLive(n), of = 4 + NS_WATER_TILES.length, tick = (d) => _busySet('night', 'water', 'PREPARING WATER', d, of);
   return S.load = (async () => {
+    let gl = null, said = '';   // said: the browser's own reason for giving no WebGL 2
     try {
       if (!S.cv) {
         S.cv = document.createElement('canvas');
+        S.cv.addEventListener('webglcontextcreationerror', (e) => { said = e.statusMessage || ''; });
         S.cv.addEventListener('webglcontextlost', (e) => { e.preventDefault(); _nsWaterLost(); });
         S.cv.addEventListener('webglcontextrestored', () => { if (S.out) return; S.failed = false; if (nightSkyActive) _nightSkyDrawSoon(); });
       }
-      const gl = S.cv.getContext('webgl2', { alpha: true, antialias: false, depth: false, stencil: false });
-      if (!gl) throw new Error('no WebGL 2');
+      gl = S.cv.getContext('webgl2', { alpha: true, antialias: false, depth: false, stencil: false });
+      if (!gl) throw new Error('no WebGL 2' + (said ? ' (' + said + ')' : ''));
       const full = !!gl.getExtension('EXT_color_buffer_float');
       if (!full && !gl.getExtension('EXT_color_buffer_half_float')) throw new Error('no float render targets');
       _glLoadMark('water');
@@ -268,7 +271,8 @@ function _nsWaterLoad() {
     } catch (e) {
       if (S.n !== n) return;
       console.warn('Planetarium: no water, ' + e.message);
-      S.failed = true; S.gl = null; _glLoadMark(null);
+      S.why = gl ? 'This graphics card cannot draw them' : 'No WebGL 2: turn on graphics acceleration in the browser, or update its driver';
+      S.failed = true; S.gl = null; _glLoadMark(null); _busyNote(_nsWaterOff());
     }
     _busySet('night', 'water', null);
     if (nightSkyActive) _nightSkyDrawSoon();
@@ -467,10 +471,11 @@ function _nsWaterSync() {
   const row = document.getElementById('nightSkyWaterRow'), btn = document.getElementById('btnNightSkyWater');
   row.style.display = pl ? '' : 'none';
   btn.disabled = !can; btn.classList.toggle('on', on); btn.setAttribute('aria-checked', String(on));
-  document.getElementById('nightSkyWaterHead').title = S.out ? 'The graphics card gave up over the water' : S.failed ? 'Water needs WebGL 2, which this browser does not offer'
+  document.getElementById('nightSkyWaterHead').title = S.failed && S.why ? S.why
     : !nightSkyAtmosphereOn ? 'Water needs Real world, whose sky it mirrors'
       : !can ? 'Water is drawn in the dark theme only'
         : 'Open water below the horizon in place of the ground, mirroring this sky; the waves move while the time plays';
+  const why = document.getElementById('nightSkyWaterWhy'); why.textContent = S.failed ? S.why : ''; why.style.display = why.textContent ? '' : 'none';
   const wl = document.getElementById('nightSkyWavesLine'); wl.style.display = on ? '' : 'none'; wl.classList.toggle('off', !_nsWaterMoves());
   const ab = document.getElementById('btnNightSkyAtoll'), aon = on && _nsAtollOn();
   ab.disabled = !on || S.atollFailed; ab.classList.toggle('on', aon); ab.setAttribute('aria-checked', String(aon));

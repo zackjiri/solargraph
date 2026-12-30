@@ -110,7 +110,7 @@ async function _nyrStart() {
     requestAnimationFrame(spin);
     const W = _nsWater;
     await until(() => !nightSkyAtmosphereOn ? !_rwLoad.on : W.failed || W.held || W.atollFailed || (W.progs && W.progs.land && W.progs.obj2 && W.progs.obj3), NYR_WAIT_MS);
-    if (W.atollFailed) _busyNote(NS_ATOLL_OFF);   // told already under the eclipse, where it was not seen
+    if (W.failed && W.why) _busyNote(_nsWaterOff()); else if (W.atollFailed) _busyNote(NS_ATOLL_OFF);   // told already under the eclipse, where it was not seen
     _nyr.cap = midnight - 10 / 86400;   // the time played waits there for the countdown: a slow frame at 300x must not jump over it
     let d = ((turn() - sun) % 360 + 360) % 360 - 360;   // still to turn, to the right as so far
     if (d > -30) d -= 360;
