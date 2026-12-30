@@ -337,7 +337,8 @@ function _nsWaterPace(u, w, h) {
 // Draws the water into ctx (w x h CSS px), all the way under the sky's edge; true when drawn.
 // land: the atoll's passes over the sky (render-nightsky-atoll.js), true the land, 2 and 3 the land round
 // its things once more, 'obj2' and 'obj3' the things over it, 'shd2' the telescope's shadow for the land (2)
-function _nsWaterDraw(ctx, layout, w, h, land) {
+// box: with land true, only this part of the canvas (x, y from below, width, height), not put into ctx
+function _nsWaterDraw(ctx, layout, w, h, land, box) {
   const S = _nsWater, s = _nightSkyAtmState(), C = _nightSkyPlanet3D, now = performance.now();
   // the waves' own time: real seconds while the time plays, none with Waves Off
   if (land) { /* the same instant */ } else if (_nsWaterMoves() && (_nightSkyAnimActive || _nsFwOn())) { if (S.last !== null) S.t += Math.min(0.1, (now - S.last) / 1000); S.last = now; } else S.last = null;
@@ -396,6 +397,7 @@ function _nsWaterDraw(ctx, layout, w, h, land) {
   gl.uniform3fv(u.uMoonV, s.moon ? s.moon.v : [0, 0, -1]); gl.uniform3fv(u.uMoonE, mE);
   const Ed = Math.max(0, s.sun.v[2]) * light, z = fire ? S.zen.map((v, i) => v + _nsFw.light[i]) : S.zen;   // the light coming up through the water
   if (land) {   // where the telescope looks
+    gl.uniform2fv(u.uSway, _nsSway(1 / kInv));
     gl.uniform1i(u.uFine, !win ? 0 : land === 2 || land === 'obj2' || land === 'shd2' ? 2 : 3);
     if (win) gl.uniform2i(u.uWin, S.win[0], S.win[1]);
     gl.uniform2f(u.uVD, Math.sin(S.ppl.sun * Math.PI / 180), Math.cos(S.ppl.sun * Math.PI / 180));
@@ -434,11 +436,12 @@ function _nsWaterDraw(ctx, layout, w, h, land) {
     gl.drawArrays(gl.TRIANGLES, 0, 3); gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     return true;
   }
-  if (win) gl.enable(gl.SCISSOR_TEST);
+  if (box) gl.scissor(...box);
+  if (win || box) gl.enable(gl.SCISSOR_TEST);
   if (obj) { gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); } else { gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); }
   gl.drawArrays(gl.TRIANGLES, 0, 3);
   gl.disable(gl.SCISSOR_TEST); gl.disable(gl.BLEND);
-  if (win) return true;
+  if (win || box) return true;
   if (land) _nsAtollThings(ctx, layout, w, h, W, Hh, kInv);
   ctx.drawImage(S.cv, 0, 0, W * S.px, Hh * S.px);
   return (S.drawn = true);

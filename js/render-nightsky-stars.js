@@ -268,7 +268,7 @@ function _nsStarsFinish(layout, w, h) {
   if (document.getElementById('chkNightSkyMoon').checked) { const m = _moonAzEl(...T); hide(m, _moonSemiDiamDeg(m)); }
   if (document.getElementById('chkNightSkySun').checked) hide(_nightSkySunAzEl(...T), _skySunSemiDiamDeg(...T));
   if (_nsWater.drawn && _nsAtollOn() && _nsWaterShown()) {
-    const g = S.mask || (S.mask = document.createElement('canvas')), src = _nsWater.cv;
+    const g = S.mask || (S.mask = document.createElement('canvas')), src = _nsLandCanvas();
     if (g.width !== src.width || g.height !== src.height) { g.width = src.width; g.height = src.height; }
     const c = g.getContext('2d');
     c.clearRect(0, 0, g.width, g.height); c.drawImage(src, 0, 0);

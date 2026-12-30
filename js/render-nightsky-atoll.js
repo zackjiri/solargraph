@@ -92,7 +92,7 @@ float hidRow(float x, float el, float R, int row) {
 float drop(float t) { return t * t / 1.46e7; }
 // coconut palms: a ray at height a + b t over the distance t; row 0 the ring's, 1 the near islet's.
 // (crown 1, trunk 0, nut 0.5; distance; tone; 1 where one stands)
-uniform sampler2D tPalm, tSil, tIsle;
+uniform sampler2D tPalm, tSil, tIsle; uniform vec2 uSway;   // uSway: how far the crowns swing, m, the near islet's and the ring's (_nsSway)
 vec4 isleT(vec2 P) { vec2 q = (P - vec2(-210.0, -60.0)) / vec2(360.0, 300.0); return any(greaterThan(abs(q - 0.5), vec2(0.498))) ? vec4(-1e4, 0.0, 0.0, 0.0) : textureLod(tIsle, q, 0.0); }
 float groundT(vec2 P, out vec2 g) { vec4 m = isleT(P); g = vec2(-1e4, 0.0); return m.x > -999.0 ? m.a : groundR(P, g); }
 // one palm, the j-th from the ray's own cell. A function, left with return: with continue in a loop round
@@ -105,7 +105,7 @@ void palm1(int j, int i0, int Ni, float N, float x, int dp, bool nr, int nf, flo
   if (abs(q.x - 0.5 * A.w) > 5.6 + 0.5 * abs(A.w)) return;
   vec4 B = texelFetch(tPalm, ivec2(1, line), 0); q.y -= B.z;   // two numbers of its own, the ground
   if (q.y < 0.0 || q.y > H + 5.0) return;
-  float lean = A.w + 0.12 * sin(uT * 0.9 + B.x * 40.0), fat = 0.3 * t * px;
+  float lean = A.w + (nr ? uSway.x : uSway.y) * sin(uT * 0.9 + B.x * 40.0), fat = 0.3 * t * px;
   float y = q.y / H, cx0 = lean * y * y, tw = 0.13 + 0.10 * (1.0 - y) + 0.12 * exp(-q.y * 2.5) + fat * 0.4;
   if (y < 1.0 && abs(q.x - cx0) < tw && key < -0.2) { best = vec4(0.0, t, clamp(0.5 + 0.4 * (q.x - cx0) / tw + 0.25 * sin(q.y * 26.0) * exp(-t * px * 25.0) + 0.3 * (B.x - 0.5), 0.0, 1.0), 1.0); key = -0.2; }
   vec2 e = q - vec2(lean, H); if (dot(e, e) > 34.0) return;
@@ -814,9 +814,74 @@ function _nsScopePick() {
   const L = _nightSkyPicker.lock;
   if (L && (L.at || L.ra !== undefined)) _nsWater.pick = L;
 }
-// Over the sky and its objects: the land, on the water drawn before
+// The palms swing in the wind with Waves at Light or Ripples: the near islet's, and the ring's only
+// where the view is zoomed in on one of its islets, away from the near one. R: canvas px per radian.
+const NS_SWAY_M = 0.12;
+function _nsSway(R) {
+  if (_nsWater.waves < 0.25) return [0, 0];
+  const az = Math.atan2(_nightSkyPlanet3D.FWD[0], _nightSkyPlanet3D.FWD[1]) * 180 / Math.PI;
+  return [NS_SWAY_M, NS_SWAY_M / 900 * R >= 0.35 && (az < -42 || az > 28) ? NS_SWAY_M : 0];
+}
+// Over the sky and its objects: the land, on the water drawn before. While the time plays, the land is kept
+// as a picture (S.keep) and taken from it, as it costs more than all the rest and hardly changes: it is drawn
+// anew when the view changes, when the telescope turns, and every 20 s of the sky's time for the light
+// (not more often than every 4th drawing). The swinging palms are redrawn in their part of it alone
+// (_nsSwayBox), once they have moved by a quarter of a pixel, also every 4th drawing at most. With the
+// fireworks, whose light falls on the land, every drawing is a new one.
+const NS_KEEP_S = 20, NS_KEEP_EVERY = 4;
 function _nsAtollDraw(ctx, layout, w, h) {
-  if (_nsWater.drawn && _nsAtollOn() && _nsWaterShown()) _nsWaterDraw(ctx, layout, w, h, true);
+  const S = _nsWater, C = _nightSkyPlanet3D;
+  if (!S.drawn || !_nsAtollOn() || !_nsWaterShown()) return;
+  const K = S.keep || (S.keep = { cv: document.createElement('canvas'), key: null, shown: false });
+  K.shown = false;
+  if (!_nightSkyAnimActive || _nsFwOn() || !S.progs.land) { K.key = null; _nsWaterDraw(ctx, layout, w, h, true); return; }
+  const s = _nightSkyAtmState(), R = layout.scale * C.FOCAL, sway = _nsSway(R), jd = _skyToJulianDateUT(nightSkyYear, nightSkyMonth, nightSkyDay, nightSkyHourUT);
+  const key = () => [S.n, w, h, S.px, layout.cx, layout.cy, R, ...C.RIGHT, ...C.UP, ...C.FWD, LAT, hemisphere, LONG, lonHemisphere, _nightSkyBortleKey(), ...sway, ['obj2', 'obj3', 'shd2'].map(p => !!S.progs[p]), S.pplW && S.pplW.tPpl, _mwShown()].join('|');
+  _nsScopeAxes(s, true);   // it goes on turning to its target
+  const gone = Math.abs(jd - K.jd) * 86400, turned = S.scopeSeen && Math.abs(S.scope.th - K.th) + Math.abs(S.scope.de - K.de) > 0.01;
+  K.n++;
+  if (K.key !== key() || turned || gone > 600 || (gone > (s.ecl ? 1 : NS_KEEP_S) && K.n >= NS_KEEP_EVERY)) {
+    K.key = null;
+    if (!_nsWaterDraw(ctx, layout, w, h, true)) return;
+    if (K.cv.width !== S.cv.width || K.cv.height !== S.cv.height) { K.cv.width = S.cv.width; K.cv.height = S.cv.height; }
+    const c = K.cv.getContext('2d'); c.clearRect(0, 0, K.cv.width, K.cv.height); c.drawImage(S.cv, 0, 0);
+    Object.assign(K, { key: key(), jd, th: S.scope.th, de: S.scope.de, t: S.t, n: 0, sn: 0 });
+    return;
+  }
+  const near = sway[0] / 96, far = sway[1] / 720;
+  if (++K.sn >= NS_KEEP_EVERY && (S.t - K.t) * 0.9 * Math.max(near, far) * R / S.px >= 0.25) {
+    const b = _nsSwayBox(layout, R, sway);
+    if (b && _nsWaterDraw(ctx, layout, w, h, true, b)) {
+      const [x, y, bw, bh] = b, c = K.cv.getContext('2d'), H = K.cv.height;
+      c.save();
+      for (const q of S.wins) { c.beginPath(); c.rect(0, 0, K.cv.width, H); c.rect(q[0], H - q[1] - q[3], q[2], q[3]); c.clip('evenodd'); }   // the telescope and the couple stay
+      c.clearRect(x, H - y - bh, bw, bh); c.drawImage(S.cv, x, H - y - bh, bw, bh, x, H - y - bh, bw, bh);
+      c.restore();
+    }
+    K.t = S.t; K.sn = 0;
+  }
+  K.shown = true;
+  ctx.drawImage(K.cv, 0, 0, K.cv.width * S.px, K.cv.height * S.px);
+}
+// The canvas with the land as it was drawn last (for the stars' mask, render-nightsky-stars.js)
+function _nsLandCanvas() { const S = _nsWater; return S.keep && S.keep.shown ? S.keep.cv : S.cv; }
+// The part of the canvas with the swinging palms, from the horizon to over the highest crown: [x, y from
+// below, width, height]; null when none is in view. Lower down their trunks stand all but still.
+function _nsSwayBox(layout, R, sway) {
+  const S = _nsWater, C = _nightSkyPlanet3D, W = S.cv.width, H = S.cv.height, rad = Math.PI / 180;
+  let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
+  const add = (from, to, top) => {
+    for (let i = 0; i <= 16; i++) for (const el of [0, top]) {
+      const v = _skyDomeUnitVec(from + (to - from) * i / 16, el / rad), dt = (a) => a[0] * v[0] + a[1] * v[1] + a[2] * v[2], th = Math.acos(Math.max(-1, Math.min(1, dt(C.FWD))));
+      if (th > 2) continue;
+      const q = th / Math.max(1e-6, Math.sin(th)) * R / S.px, x = layout.cx / S.px + dt(C.RIGHT) * q, y = H - layout.cy / S.px + dt(C.UP) * q;
+      x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
+    }
+  };
+  if (sway[0]) add(-40, 25, 0.18);
+  if (sway[1]) { const az = Math.atan2(C.FWD[0], C.FWD[1]) / rad; add(az - 40, az + 40, 0.026); }
+  x0 = Math.max(0, Math.floor(x0) - 2); y0 = Math.max(0, Math.floor(y0) - 2); x1 = Math.min(W, Math.ceil(x1) + 2); y1 = Math.min(H, Math.ceil(y1) + 2);
+  return x1 > x0 && y1 > y0 ? [x0, y0, x1 - x0, y1 - y0] : null;
 }
 // Once more about the telescope with the chair, and about the couple, with them in it: the window
 // each takes on the canvas of W x H px, from points round it (metres from the eye)
@@ -834,6 +899,7 @@ function _nsShdTarget() {
 }
 function _nsAtollThings(ctx, layout, w, h, W, Hh, kInv) {
   const S = _nsWater, gl = S.gl, C = _nightSkyPlanet3D;
+  S.wins = [];   // the windows drawn
   for (const [k, pts] of NS_ATOLL_THINGS) {
     let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
     for (const [px, py, pz] of pts) {
@@ -847,7 +913,7 @@ function _nsAtollThings(ctx, layout, w, h, W, Hh, kInv) {
     if (!S.progs['obj' + k]) continue;   // still being prepared
     if (seen && k === 3) _nsPplSync(1.8 / 134 / kInv / S.px);
     if (seen) {
-      S.win = [x0, y0, x1 - x0, y1 - y0];
+      S.win = [x0, y0, x1 - x0, y1 - y0]; S.wins.push(S.win);
       if (k === 2) { _nsShdTarget(); _nsWaterDraw(ctx, layout, w, h, 'shd2'); }
       gl.scissor(x0, y0, x1 - x0, y1 - y0); _nsWaterDraw(ctx, layout, w, h, k); gl.scissor(x0, y0, x1 - x0, y1 - y0); _nsWaterDraw(ctx, layout, w, h, 'obj' + k);
     }
