@@ -1,4 +1,4 @@
-  @import url('https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Rajdhani:wght@300;400;600&family=Dancing+Script:wght@500;600&display=swap');
+  @import url('https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Rajdhani:wght@300;400;600&family=Dancing+Script:wght@500;600&family=Monoton&display=swap');
 
   :root {
     --bg: #0a0c0f;
@@ -3398,6 +3398,32 @@
   body.light #nightSkyCanvas { background: #ffffff; }
   /* the twinkling stars, added to the sky under them (render-nightsky-stars.js) */
   #nightSkyStarCanvas { position: absolute; top: 0; left: 0; display: none; z-index: 10; pointer-events: none; mix-blend-mode: plus-lighter; }
+  /* the New Year macro's countdown (render-newyear.js) */
+  #newYearCanvas { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 10; pointer-events: none; }
+  /* its lock over the whole page and the notice between the header's two rows */
+  #newYearLock { position: fixed; inset: 0; z-index: 10000; cursor: default; touch-action: none; }
+  #newYearLock .busy-pill { display: flex; height: 22px; background: rgba(46,46,50,0.97); box-shadow: 0 2px 10px rgba(0,0,0,0.5); }
+  /* its opening, a solar eclipse as the loading's bar (render-newyear-splash.js); --r: the Sun's radius */
+  html.newyear-load::before { content: ''; position: fixed; inset: 0; z-index: 10002; background: #03060d; }
+  #newYearSplash { --r: 17vmin; position: fixed; inset: 0; z-index: 10001; overflow: hidden; background: #03060d; cursor: default; touch-action: none; transition: opacity 1.4s ease-in-out; }
+  #newYearSplash.out { opacity: 0; }
+  #newYearSplash > *, #newYearSplash .scene > * { position: absolute; }
+  #newYearSplash .day { inset: 0; background: radial-gradient(circle at 50% 46%, #4d86bd 0, #2a5c94 32vmin, #143763 75vmin, #0a2145 130vmin); transition: opacity 0.9s linear; }
+  #newYearSplash .stars { inset: 0; width: 100%; height: 100%; opacity: 0; transition: opacity 1.6s ease-out; }
+  #newYearSplash .scene { left: 50%; top: 46%; width: 0; height: 0; transition: transform 1.4s ease-in; }
+  #newYearSplash.out .scene { transform: scale(1.25); }
+  #newYearSplash .glare { left: calc(var(--r) * -3.4); top: calc(var(--r) * -3.4); width: calc(var(--r) * 6.8); height: calc(var(--r) * 6.8); transition: opacity 0.9s linear;
+    background: radial-gradient(closest-side, rgba(255,244,205,0.95) 29%, rgba(255,226,160,0.42) 36%, rgba(255,214,140,0.16) 55%, rgba(255,210,130,0) 100%); }
+  /* the picture's Sun has a radius of 135 px of its 600 */
+  #newYearSplash .corona { left: calc(var(--r) * -2.2222); top: calc(var(--r) * -2.2222); width: calc(var(--r) * 4.4444); height: calc(var(--r) * 4.4444); max-width: none; opacity: 0; transform: scale(0.82); transition: opacity 1.3s ease-out, transform 2.6s ease-out; }
+  #newYearSplash .sun { left: calc(var(--r) * -1); top: calc(var(--r) * -1); width: calc(var(--r) * 2); height: calc(var(--r) * 2); border-radius: 50%; overflow: hidden; }
+  #newYearSplash .sun canvas { display: block; width: 100%; height: 100%; }
+  #newYearSplash .moon { position: absolute; left: -1.75%; top: -1.75%; width: 103.5%; height: 103.5%; border-radius: 50%; background: radial-gradient(circle at 45% 42%, #0d1119, #05070c 75%); will-change: transform; transition: transform 0.5s linear; }
+  #newYearSplash .diamond { left: calc(var(--r) * -1.1); top: calc(var(--r) * -1.1); width: calc(var(--r) * 2.2); height: calc(var(--r) * 2.2); opacity: 0; transition: opacity 0.45s ease-out, transform 0.5s ease-out;
+    background: radial-gradient(closest-side, #fff 0, #fff 7%, rgba(255,250,235,0.75) 13%, rgba(255,238,200,0.25) 34%, rgba(255,230,180,0) 100%); }
+  #newYearSplash .text { left: 0; right: 0; bottom: 9vmin; display: flex; flex-direction: column; align-items: center; gap: 10px; font-family: var(--mono); color: #dfe9f5; }
+  #newYearSplash .pct { font-size: 22px; letter-spacing: 0.12em; }
+  #newYearSplash .esc { font-size: 11px; letter-spacing: 0.1em; opacity: 0.65; }
   #nightSkyMeteorCanvas { position: absolute; inset: 0; display: none; z-index: 10; pointer-events: none; }
   /* Display "Meteor showers": a line per active shower, its name and rate */
   #nightSkyMeteorSubrow { flex-direction: column; align-items: stretch; gap: 2px; font-family: var(--mono); font-size: 10px; color: var(--dim); }
