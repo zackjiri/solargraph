@@ -4179,18 +4179,53 @@
   #locPickHint { margin-left: 12px; letter-spacing: 0.04em; color: var(--dim); font-size: 10px; }
   /* the readout: two lines, the time zone on its zone's colour and the Bortle class on its class's,
      the text white outlined in black so it reads on any of them */
-  #locPickInfo { margin-top: 5px; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
+  #locPickInfo { margin-top: 5px; display: flex; align-items: flex-start; gap: 4px; container-type: inline-size; }
   #locPickWin.ecl #locPickInfo { display: none; }   /* the Eclipse map: no place rows, they cover the map */
   /* the bar (js/render-locpick-bar.js): a row per place in a grid, so the strips line up */
   #locPickBar {
-    display: grid; grid-template-columns: 9px 96px 14px auto minmax(90px, 200px) auto auto auto 14px;   /* the strip gives way in a narrow window */
-    column-gap: 5px; row-gap: 3px; align-items: center; justify-items: start;
+    /* cells per row: 1 dot, 2 name, 3 clock, 4 rise, 5 strip, 6 set, 7 zone, 8 Bortle, 9 ✕ (the axis row under it the
+       same). Each has its own column and its gap as a margin, so a hidden one leaves no trace; the strip gives way
+       in a narrow window */
+    --name: 101px; --clock: 19px; --strip: minmax(95px, 205px); --zone: auto;
+    display: grid; grid-template-columns: 14px var(--name) var(--clock) max-content var(--strip) max-content var(--zone) max-content max-content;
+    row-gap: 3px; flex: 0 1 auto; min-width: 0; box-sizing: border-box; align-items: center; justify-items: start;
     font-family: var(--mono); font-size: 10px; letter-spacing: 0.04em;
     /* a light frame; inside it the globe takes no click (no Location set through the bar) */
     width: max-content; max-width: 100%; padding: 5px 7px 3px; pointer-events: auto; cursor: default;
     background: rgba(7,9,13,0.62); border: 1px solid rgba(160,200,240,0.25); border-radius: var(--radius-sm);
   }
   body.light #locPickBar { background: rgba(220,228,236,0.82); border-color: rgba(0,0,0,0.2); }
+  #locPickBar > :nth-child(9n+1) { grid-column: 1; }
+  #locPickBar > :nth-child(9n+2) { grid-column: 2; }
+  #locPickBar > :nth-child(9n+3) { grid-column: 3; }
+  #locPickBar > :nth-child(9n+4) { grid-column: 4; }
+  #locPickBar > :nth-child(9n+5) { grid-column: 5; }
+  #locPickBar > :nth-child(9n+6) { grid-column: 6; }
+  #locPickBar > :nth-child(9n+7) { grid-column: 7; }
+  #locPickBar > :nth-child(9n+8) { grid-column: 8; }
+  #locPickBar > :nth-child(9n+9) { grid-column: 9; }
+  #locPickBar > :not(:nth-child(9n)) { margin-right: 5px; }
+  /* Bortle with the light pollution only */
+  #locPickWin:not(.lp) #locPickBar > :nth-child(9n+8) { display: none; }
+  @container (min-width: 670px) {   /* the whole zone with its offset, the strip gives way first */
+    #locPickBar { --zone: max-content; }
+    #locPickBar > .lpb-cell:nth-child(9n+7) { max-width: 255px; }
+  }
+  @container (max-width: 770px) {   /* no room for both: with the light pollution Bortle, not the zone */
+    #locPickWin.lp #locPickBar > :nth-child(9n+7) { display: none; }
+  }
+  /* folded by the arrow (#locPickBarMore, .lpb-fold): the dot, the name, sunrise and sunset, and Bortle */
+  #locPickBar.lpb-fold { --clock: 0px; --strip: 0px; }
+  #locPickBar.lpb-fold > :is(:nth-child(9n+3), :nth-child(9n+5), :nth-child(9n+7)) { display: none; }
+  #locPickBarMore {
+    display: flex; align-items: center; justify-content: center; flex: 0 0 auto;
+    width: 26px; height: 24px; padding: 0; color: var(--accent2); cursor: pointer;
+    background: rgba(7,9,13,0.62); border: 1px solid rgba(160,200,240,0.25); border-radius: var(--radius-sm);
+    pointer-events: auto; position: relative;   /* the head lets the pointer through to the globe; not here */
+  }
+  #locPickBarMore:hover { border-color: var(--accent2); }
+  #locPickBarMore[aria-expanded="true"] svg { transform: rotate(180deg); }
+  body.light #locPickBarMore { background: rgba(220,228,236,0.82); border-color: rgba(0,0,0,0.2); }
   #locPickBar .lpb-clock { width: 14px; height: 14px; padding: 0; border: none; background: none; color: #8a99a8; cursor: pointer;
     display: flex; align-items: center; justify-content: center; }
   #locPickBar .lpb-clock:hover { color: var(--accent2); }
@@ -4199,12 +4234,12 @@
   #locPickBar .lpb-name { color: #d6dde5; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 96px;
     text-shadow: -1px 0 #000, 1px 0 #000, 0 -1px #000, 0 1px #000; }
   #locPickBar .lpb-name.near { font-style: italic; color: #b8c4d0; }
-  #locPickBar .lpb-cell { white-space: nowrap; max-width: min(170px, 100%); min-width: 0; overflow: hidden; text-overflow: ellipsis; box-sizing: border-box; }
-  #locPickBar .lpb-strip { width: 100%; height: 11px; border-radius: 2px; display: block; }
+  #locPickBar .lpb-cell { white-space: nowrap; max-width: min(170px, calc(100% - 5px)); min-width: 0; overflow: hidden; text-overflow: ellipsis; box-sizing: border-box; }
+  #locPickBar .lpb-strip { width: calc(100% - 5px); height: 11px; border-radius: 2px; display: block; }
   #locPickBar .lpb-faint { opacity: 0.55; }
   #locPickBar .lpb-x { background: none; border: none; color: #9fb2c4; font-size: 13px; line-height: 1; cursor: pointer; padding: 0; pointer-events: auto; }
   #locPickBar .lpb-x:hover { color: var(--accent2); }
-  #locPickBar .lpb-axis { width: 100%; display: flex; justify-content: space-between; font-size: 9px; color: #8a99a8; margin-top: -2px;
+  #locPickBar .lpb-axis { width: calc(100% - 5px); display: flex; justify-content: space-between; font-size: 9px; color: #8a99a8; margin-top: -2px;
     text-shadow: -1px 0 #000, 1px 0 #000, 0 -1px #000, 0 1px #000; }
   body.light #locPickBar .lpb-name { color: #1a2430; text-shadow: none; }
   body.light #locPickBar .lpb-name.near { color: #3a4a5a; }
@@ -4293,15 +4328,16 @@
     background: rgba(7,9,13,0.55);
     border: 1px solid var(--border);
     backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
-    color: var(--accent2);
+    color: var(--accent);
     cursor: pointer;
     transition: background 0.15s, color 0.15s, box-shadow 0.15s;
   }
-  #btnLocPickPlaces:hover { border-color: var(--accent2); }
+  #btnLocPickPlaces:hover { border-color: var(--accent); }
   #btnLocPickPlaces[aria-pressed="true"] {
-    background: var(--accent2); color: #fff; border-color: var(--accent2);
-    box-shadow: 0 0 0 3px rgba(32,160,232,0.28), 0 0 12px rgba(32,160,232,0.5);
+    background: var(--accent); color: #1a1206; border-color: var(--accent);   /* amber: it adds to the layers, which are blue */
+    box-shadow: 0 0 0 3px rgba(232,160,32,0.28), 0 0 12px rgba(232,160,32,0.5);
   }
+  body.light #btnLocPickPlaces[aria-pressed="true"] { color: #fff; }
   body.light #btnLocPickPlaces[aria-pressed="false"] { background: rgba(220,228,236,0.82); }
   #locPickWin.ecl #btnLocPickPlaces { right: 58.5px; }
   #locPickWin.ecl #btnLocPickZoneSearch { right: 104.5px; }
@@ -5442,58 +5478,23 @@
   /* the camera height slider without numbers: only the slider and its ticks */
   body.compact #locPickAlt .lp-alt-scale { margin-right: 0; }
   body.compact #locPickAlt :is(.lp-alt-num, #locPickAltLabel) { display: none; }
-  /* the place rows on a phone: the dot's colour names the place (no name, no zone); then by the
-     globe's mode the Sun's rise, day strip and set, or with light pollution the Bortle class first
-     (the strip goes, and in a narrow window rise and set too). No cell is cut short: what does
-     not fit is left out. Cells per row: 1 dot, 2 name, 3 clock, 4 rise, 5 strip, 6 set, 7 zone,
-     8 Bortle, 9 ✕ (the axis row under it keeps the same columns). */
-  body.compact #locPickInfo { container-type: inline-size; }
-  body.compact #locPickBar { grid-template-columns: 9px 14px max-content minmax(36px, 1fr) max-content max-content max-content; }
-  body.compact #locPickBar > :is(:nth-child(9n+2), :nth-child(9n+7)) { display: none; }
-  body.compact #locPickBar .lpb-cell { max-width: none; overflow: visible; }
-  /* each cell in its own column, so the rows stay aligned whichever cells the app hides */
-  body.compact #locPickBar > :nth-child(9n+1) { grid-column: 1; }
-  body.compact #locPickBar > :nth-child(9n+3) { grid-column: 2; }
-  body.compact #locPickBar > :nth-child(9n+4) { grid-column: 3; }
-  body.compact #locPickBar > :nth-child(9n+5) { grid-column: 4; }
-  body.compact #locPickBar > :nth-child(9n+6) { grid-column: 5; }
-  body.compact #locPickBar > :nth-child(9n+8) { grid-column: 6; }
-  body.compact #locPickBar > :nth-child(9n+9) { grid-column: 7; }
-  body.compact #locPickWin.lp #locPickBar { grid-template-columns: 9px 14px max-content max-content max-content max-content; }
-  body.compact #locPickWin.lp #locPickBar > :nth-child(9n+5) { display: none; }
-  body.compact #locPickWin.lp #locPickBar > :nth-child(9n+6) { grid-column: 4; }
-  body.compact #locPickWin.lp #locPickBar > :nth-child(9n+8) { grid-column: 5; }
-  body.compact #locPickWin.lp #locPickBar > :nth-child(9n+9) { grid-column: 6; }
-  /* The place box folded (default on a phone, not with light pollution, where Bortle leads): only
-     the dot, sunrise and sunset; the arrow (#locPickBarMore) opens the clock, the strip and Bortle,
-     Bortle left out first, then the strip, where they do not fit */
-  #locPickBarMore { display: none; }
-  body.compact #locPickWin:not(.lp):not(.ecl) #locPickInfo { flex-direction: row; align-items: flex-start; gap: 4px; }
-  body.compact #locPickWin:not(.lp):not(.ecl) #locPickBarMore {
-    display: flex; align-items: center; justify-content: center; flex: 0 0 auto;
-    width: 26px; height: 24px; padding: 0; color: var(--accent2); cursor: pointer;
-    background: rgba(7,9,13,0.62); border: 1px solid rgba(160,200,240,0.25); border-radius: var(--radius-sm);
-    pointer-events: auto; position: relative;   /* #locPickInfo lets taps through to the globe; not here */
-  }
+  /* the place rows on a phone: the dot's colour names the place (no name, no zone); with light
+     pollution Bortle leads (no strip and no arrow, in a narrow window no rise and set either). No
+     cell is cut short: what does not fit is left out. A tablet has the whole row, as the desktop. */
   body.compact #locPickBarMore::after { content: ''; position: absolute; inset: -8px -6px; }   /* a finger-sized touch area */
-  body.compact #locPickBarMore[aria-expanded="true"] svg { transform: rotate(180deg); }
-  body.light.compact #locPickBarMore { background: rgba(220,228,236,0.82); border-color: rgba(0,0,0,0.2); }
-  body.compact #locPickWin:not(.lp) #locPickBar:not(.lpb-open) { grid-template-columns: 9px max-content max-content max-content; }
-  body.compact #locPickWin:not(.lp) #locPickBar:not(.lpb-open) > :is(:nth-child(9n+3), :nth-child(9n+5), :nth-child(9n+8)) { display: none; }
-  body.compact #locPickWin:not(.lp) #locPickBar:not(.lpb-open) > :nth-child(9n+4) { grid-column: 2; }
-  body.compact #locPickWin:not(.lp) #locPickBar:not(.lpb-open) > :nth-child(9n+6) { grid-column: 3; }
-  body.compact #locPickWin:not(.lp) #locPickBar:not(.lpb-open) > :nth-child(9n+9) { grid-column: 4; }
-  @container (max-width: 330px) {   /* open, narrow: Bortle out, the strip takes the rest */
-    body.compact #locPickWin:not(.lp) #locPickBar.lpb-open { grid-template-columns: 9px 14px max-content minmax(36px, 1fr) max-content max-content; }
-    body.compact #locPickWin:not(.lp) #locPickBar.lpb-open > :nth-child(9n+8) { display: none; }
-    body.compact #locPickWin:not(.lp) #locPickBar.lpb-open > :nth-child(9n+9) { grid-column: 6; }
-  }
-  @container (max-width: 270px) {   /* open, narrowest (320 px phone): the strip's hours only 0, 12, 24 */
-    body.compact #locPickWin:not(.lp) #locPickBar.lpb-open .lpb-axis > :is(:nth-child(2), :nth-child(4)) { visibility: hidden; }
+  @container (max-width: 560px) {
+    body.compact #locPickBar { --name: 0px; --strip: minmax(41px, 1fr); min-width: min-content; }
+    body.compact #locPickBar.lpb-fold { --strip: 0px; }
+    body.compact #locPickBar > :is(:nth-child(9n+2), :nth-child(9n+7)) { display: none; }
+    body.compact #locPickBar .lpb-cell { max-width: none; overflow: visible; }
+    body.compact #locPickWin.lp #locPickBarMore { display: none; }
+    body.compact #locPickWin.lp #locPickBar { --clock: 19px; --strip: 0px; }
+    body.compact #locPickWin.lp #locPickBar > :nth-child(9n+3) { display: flex; }
+    body.compact #locPickWin.lp #locPickBar > :nth-child(9n+5) { display: none; }
   }
   @container (max-width: 380px) {
-    body.compact #locPickWin.lp #locPickBar { grid-template-columns: 9px 14px max-content max-content; }
     body.compact #locPickWin.lp #locPickBar > :is(:nth-child(9n+4), :nth-child(9n+6)) { display: none; }
-    body.compact #locPickWin.lp #locPickBar > :nth-child(9n+8) { grid-column: 3; }
-    body.compact #locPickWin.lp #locPickBar > :nth-child(9n+9) { grid-column: 4; }
+  }
+  @container (max-width: 270px) {   /* open, narrowest (320 px phone): the strip's hours only 0, 12, 24 */
+    body.compact #locPickBar .lpb-axis > :is(:nth-child(2), :nth-child(4)) { visibility: hidden; }
   }
