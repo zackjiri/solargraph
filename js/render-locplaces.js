@@ -30,7 +30,7 @@ const LOC_PLACES_KEY = 'solargraphyLocPlaces';
 const LOC_PLACES_ZOOM_GAIN = 1.2;   // web map zooms earlier than Natural Earth's own min_zoom
 // the window's controls the labels keep clear of (the head's lines, the slider, the buttons, the
 // legends, the credits, the towns' glow box)
-const LOC_PLACES_KEEP_CLEAR = '#locPickTitle, #locPickHint, #locPickAdd, #locPickBar, #locPickZoneMatch, .loc-pick-credit, #btnLocPickClose, '
+const LOC_PLACES_KEEP_CLEAR = '#locPickTitle, #locPickHint, #locPickAdd, #locPickBar, #locPickBarMore, #locPickZoneMatch, .loc-pick-credit, #btnLocPickClose, '
   + '#locPickAlt, #locGlowWrap, #locPickZoneLegend, #locPickLpLegend, #locPickDlLegend, #btnLocPickZones, #btnLocPickLightPollution, #btnLocPickDaylight, '
   + '#btnLocPickPlaces, #btnLocPickZoneSearch, #locPickZoneSearchPanel, #locPickProj, #locPickLonCtl, #eclMapTime';
 // The label tiers, most important first: font, text colour, dot radius, a ring round it (capitals),

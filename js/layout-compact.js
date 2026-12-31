@@ -361,6 +361,7 @@ function _cmpOnApply(on) {
   if (on) _cmpFoldDefaults(); else _cmpFoldRestore();
   _cmpSyncBar(); _cmpRotateHintSync();
   if (typeof _cmpSyncSub === 'function') _cmpSyncSub();
+  if (typeof _locPickBarFoldSync === 'function') _locPickBarFoldSync();   // render-locpick-bar.js
 }
 
 // ── The menu's sub-modes: under each mode its views (the wheels' names), one section open ──

@@ -1,7 +1,7 @@
 // ─── The SELECT window's bar: a twilight row per place, and the comparison ──────────────────────
 // Under the head (#locPickInfo, the former time zone and Bortle labels), a grid of rows (#locPickBar),
 // one per place: its colour dot, its name, sunrise, the day's twilight strip, sunset, its time zone
-// and its Bortle class, each value in the cells' old style (.lpi). The strip spans 0 to 24 h of the
+// and, with the light pollution on, its Bortle class, each value in the cells' old style (.lpi). The strip spans 0 to 24 h of the
 // place's own local time (its zone's offset at the mode's moment, the standard one in Solargraph),
 // the same width in every row, so the rows line up under each other: night, astronomical, nautical
 // and civil twilight and day in the Sun Graph's colours, a red line at the moment there (none in
@@ -31,6 +31,7 @@ const _locPickBar = {
   key: '',           // what the bar shows (rebuilt only when it changes)
   zoneOf: null,      // the places' rows' time zone indices (the grid's), once both are in
   timer: 0,          // the minute's check while the window is open (the moment may run)
+  fold: null,        // folded or not by the arrow, null: not chosen (_locPickBarFoldSync)
   ref: null,         // the reference clock's row ('here' or a place's colour), or null: each place's own time
 };
 
@@ -282,17 +283,24 @@ function _locPickBarDrawPins(ctx, V) {
 // by the minute, without a redraw of the globe
 function _locPickBarWatch(open) {
   clearInterval(_locPickBar.timer); _locPickBar.timer = 0;
+  _locPickBarFoldSync();
   if (!open) { _locPickBar.hover = null; _locPickBarSetAdding(false); return; }
   _locPickBar.timer = setInterval(() => { if (_locPick.open && !_locPick.ecl && _tzDateInstant() !== null) _locPickBarSync(); }, 500);
 }
 document.getElementById('locPickAdd').addEventListener('click', () => _locPickBarSetAdding(_locPickBar.adding === null));
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && _locPickBar.adding !== null) { _locPickBarSetAdding(false); e.stopPropagation(); } }, true);
-// The phone's arrow after the bar (css: the place box folded to the dot, sunrise and sunset; open,
-// also the clock, the strip and Bortle as far as they fit), kept while the page is open
-document.getElementById('locPickBarMore').addEventListener('click', () => {
-  const bar = document.getElementById('locPickBar'), open = bar.classList.toggle('lpb-open');
-  const b = document.getElementById('locPickBarMore');
-  b.setAttribute('aria-expanded', String(open));
-  b.title = open ? 'Show only sunrise and sunset' : 'Show the day strip and the light pollution';
-  b.setAttribute('aria-label', open ? 'Show less' : 'Show more');
-});
+// The arrow after the bar folds it to the dot, the name, sunrise and sunset (css .lpb-fold). Folded at
+// first on a phone only; the user's choice is kept while the page is open.
+const LOC_PICK_BAR_PHONE = 700;   // the shorter side of the window under which the compact layout is a phone [CSS px]
+function _locPickBarFoldSync() {
+  const phone = document.body.classList.contains('compact') && Math.min(innerWidth, innerHeight) < LOC_PICK_BAR_PHONE;
+  const fold = _locPickBar.fold === null ? phone : _locPickBar.fold, b = document.getElementById('locPickBarMore');
+  document.getElementById('locPickBar').classList.toggle('lpb-fold', fold);
+  b.setAttribute('aria-expanded', String(!fold));
+  b.title = fold ? 'Show the whole bar: the day strip and the time zone' : 'Show only sunrise and sunset';
+  b.setAttribute('aria-label', fold ? 'Show more' : 'Show less');
+  return fold;
+}
+document.getElementById('locPickBarMore').addEventListener('click', () => { _locPickBar.fold = !_locPickBarFoldSync(); _locPickBarFoldSync(); _locPickRequest(); });   // the places' labels keep clear of the bar
+window.addEventListener('resize', _locPickBarFoldSync);
+_locPickBarFoldSync();
